@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { READ_AGAIN } from './useLiveCharts';
 
 /**
  * Owns the chart-request queue after the grid and chart models have produced
@@ -42,10 +43,13 @@ export function useRuntimeChartRequestDispatch({ getState }) {
     chartRequestSeqRef.current = Math.max(chartRequestSeqRef.current, requestVersionRef.current) + 1;
     activeChartRequestRef.current = {
       paneId: nextCandidate.paneId,
-      signature: nextCandidate.signature
+      signature: nextCandidate.signature,
+      again: completedChartRequestSignaturesRef.current[nextCandidate.paneId] === READ_AGAIN
     };
     emitRuntimeRequest('chart', {
       ...nextCandidate.request,
+      // One id per read: an answer with the id of an earlier one is taken for a duplicate and ignored.
+      requestId: `${nextCandidate.signature}#${chartRequestSeqRef.current}`,
       pane_id: nextCandidate.paneId,
       request_signature: nextCandidate.signature,
       version: chartRequestSeqRef.current,

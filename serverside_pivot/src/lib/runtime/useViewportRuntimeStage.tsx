@@ -11,7 +11,7 @@ import { compareFilterOptionValues } from '../utils/filterOptions';
 import { buildThemeCssVars, getStyles, resolveDepthToken, toCssPx, toFiniteNumber } from '../utils/styles';
 import { computeCompactFitThemeOverrides, computeFitToWidthLayout, createTextWidthMeasurer, measureColumnFitMetric, measureHeaderLabel, measureLongestHeaderWord } from '../utils/pivotLayoutUtils';
 import Icons from '../utils/Icons';
-import { MAX_AUTO_SIZE_SAMPLE_ROWS, GRAND_TOTAL_ROW_ID, isGrandTotalRow, resolveTransportRowId, normalizeRowPinningState, getPinnedSideForRow } from '../hooks/usePivotNormalization';
+import { TABLE_OVERLAY_CHART_PANE_ID, MAX_AUTO_SIZE_SAMPLE_ROWS, GRAND_TOTAL_ROW_ID, isGrandTotalRow, resolveTransportRowId, normalizeRowPinningState, getPinnedSideForRow } from '../hooks/usePivotNormalization';
 const DEFAULT_SERVER_SIDE_BLOCK_SIZE = 48;
 const EXPAND_ALL_STATE_KEY = '__ALL__';
 const normalizeLayoutModeValue = value => {
@@ -37,6 +37,8 @@ import { useColumnVirtualizer } from '../hooks/useColumnVirtualizer';
 import { formatDisplayLabel, formatValue, getAllLeafIdsFromColumn, isGroupColumn, resolveColumnDecimalPlaces, stripAggLabelSuffix } from '../utils/helpers';
 import { useColumnDefs } from '../hooks/useColumnDefs';
 import { findSortSpecifier, isAbsoluteSortSpecifier, normalizeSortingState, resolveColumnSortOptions, updateSortingForColumn } from '../utils/sorting';
+import { useLiveTableRows } from '../runtime/useLiveTableRows';
+import { useLiveChartClock, useLiveChartPaneData } from '../runtime/useLiveCharts';
 import { useRuntimeChartModels } from '../runtime/useRuntimeChartModels';
 import { useRuntimeColumnAutoSizing } from '../runtime/useRuntimeColumnAutoSizing';
 import { useRuntimeDataRetry } from './useRuntimeDataRetry';
@@ -1129,6 +1131,7 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
       stage.requestVisibleViewportRefresh();
     }, 0);
   }, [stage.requestVisibleViewportRefresh, stage.serverSide]);
+  useLiveTableRows(stage.liveSubscriptionStore, stage.serverSide, stage.scheduleSilentViewportRefresh);
   useEffect(() => () => {
     if (stage.deferredViewportRefreshTimeoutRef.current !== null) {
       clearTimeout(stage.deferredViewportRefreshTimeoutRef.current);
@@ -2718,11 +2721,21 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
   }, [stage.dataVersion, stage.serverSide, stage.rowCount, stage.rowHeight, stage.parentRef, stage.rowVirtualizer, stage.structuralInFlight, stage.isRequestPending, clearAllPendingRowTransitions]); // fires when expansion response arrives or request state settles
 
   // Debug effect removed (finding #10 — hot-path logging).
+  const liveChartClock = useLiveChartClock(
+    stage.liveSubscriptionStore, stage.chartPanelOpen || stage.chartCanvasPanes.length > 0 || Boolean(stage.chartModal),
+  );
+  stage.liveChartClock = liveChartClock;
+  stage.lockedChartPaneIds = useMemo(() => new Set<string>([
+    ...(stage.chartPanelLocked ? [TABLE_OVERLAY_CHART_PANE_ID] : []),
+    ...stage.chartCanvasPanes.filter((pane) => pane?.locked).map((pane) => pane.id),
+  ]), [stage.chartPanelLocked, stage.chartCanvasPanes]);
   const chartModels = useRuntimeChartModels({
+    liveChartClock,
     buildChartRequestBase: stage.buildChartRequestBase,
     buildChartStateOverrideSnapshot: stage.buildChartStateOverrideSnapshot,
     chartCanvasPanes: stage.chartCanvasPanes,
-    chartPaneDataById: stage.chartPaneDataById,
+    chartPaneDataById: useLiveChartPaneData(
+      stage.liveSubscriptionStore, liveChartClock, stage.chartPaneDataById, stage.lockedChartPaneIds),
     chartPanelColumnLimit: stage.chartPanelColumnLimit,
     chartPanelHierarchyLevel: stage.chartPanelHierarchyLevel,
     chartPanelInteractionMode: stage.chartPanelInteractionMode,

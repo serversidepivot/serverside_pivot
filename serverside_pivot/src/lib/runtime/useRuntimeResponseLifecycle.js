@@ -28,6 +28,7 @@ const dashPayloadTransport = {
   @param {any} p0 @returns {any} */
 export function useRuntimeResponseLifecycle({
   activeChartRequestRef,
+  completedChartRequestSignaturesRef,
   activeExportRequestIdRef,
   activeRuntimePayloadFetchRef,
   cancelledExportRequestIdsRef,
@@ -509,8 +510,13 @@ export function useRuntimeResponseLifecycle({
         }
         return;
       }
-      if (runtimeResponse.status === 'error') {
+      if (runtimeResponse.status === 'error' || runtimeResponse.status === 'stale') {
+        const failed = activeChartRequestRef.current;
         activeChartRequestRef.current = null;
+        // A chart that was read again keeps the rows it has. The live view decides when to retry.
+        if (failed && failed.again) completedChartRequestSignaturesRef.current[failed.paneId] = failed.signature;
+      }
+      if (runtimeResponse.status === 'error') {
         console.error('Chart request failed:', runtimeResponse.message || runtimeResponse);
         if (profilingEnabledRef.current && runtimeResponse.requestId && pivotProfilerRef.current) {
           pivotProfilerRef.current.resolve({

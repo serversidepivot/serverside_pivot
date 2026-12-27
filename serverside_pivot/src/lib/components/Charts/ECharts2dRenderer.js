@@ -11,6 +11,7 @@ import {
     TransformComponent,
 } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
+import { useIsNewDrawing } from './useIsNewDrawing';
 
 // Register only the ECharts pieces used by range, box plot, and nightingale.
 // The default echarts-for-react entry imports every chart type, which is not
@@ -35,7 +36,7 @@ export default function ECharts2dRenderer({ echartsRef, option }) {
             echarts={echarts}
             option={option}
             style={{ width: '100%', height: '100%' }}
-            notMerge={true}
+            notMerge={useIsNewDrawing(option)}
         />
     );
 }

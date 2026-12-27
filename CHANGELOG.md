@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-27
+
+### Fixed
+
+- In a live pivot, every measure stays filled in. Medians, percentiles, distinct counts, standard deviations and variances were right at first, then went blank at the first change. First and last values, ranks, running totals, percentages, row totals, formulas and measures with their own condition could also be blank or wrong. The database now works these values out in the background, one query at a time, while sums, counts and averages keep their speed. A value that is not up to date yet is shown dimmed.
+- Live totals match the database in more cases. They could be wrong after the largest or smallest value of a group was deleted, with some filters (`not_contains`, `is_null`), and when a row was sent with a date as text or with more decimals than its column holds.
+- Live row scopes compare values exactly like SQL.
+- A live view opens for a user whose row scope has several values. It ended in an error.
+- Two live views that differ only in a formula, a percentile or another measure setting no longer share one result.
+- A live value that changes and changes back quickly shows its last value. It could keep the one in between.
+- A live pivot column stays while it has rows. It could disappear when a row without a value was deleted. Columns for empty values have the same name as in the table.
+- A new group appears in an open live table within about two seconds. The totals included it, but its row was missing until the next refresh.
+- Charts beside a live table follow it: docked, floating, immersive and selection charts. They kept their first values. Pause and Freeze hold the charts with the table.
+- The live update interval works in Streamlit and React, from `streamingConfig.cadenceMs` and from the menu, also while the stream is open. It only worked in Dash. Changes between two updates are combined, and none is lost.
+- Clicks on the expand buttons and other small controls in a live table always work. A change that arrived during the press replaced the button, and the click was lost.
+- The arrow that marks a live change no longer covers the first character of the value. In a column that is too narrow for both, only the value is shown.
+
+### Changed
+
+- `POST /v1/runtime/stream` accepts `cadenceMs`, the time between two updates, from 25 to 5,000 milliseconds. `intervalMs` still works. The `set_cadence` action of `POST /v1/runtime/subscription` changes it on an open stream.
+- A live view with a measure condition that the table does not support is refused when it opens.
+
 ## [0.4.10] - 2026-12-25
 
 ### Fixed

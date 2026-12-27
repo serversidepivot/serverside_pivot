@@ -2793,7 +2793,7 @@ export const PivotChartPanel = (props) => {
 };
 
 /** @param {any} p0 @returns {any} */
-export const PivotChartModal = ({ chartState, onClose, theme, position = 'right', onPositionChange }) => {
+export const PivotChartModal = ({ chartState, currentRows = null, onClose, theme, position = 'right', onPositionChange }) => {
     /** @type {[any, (...args: any[]) => any]} */
     const [chartType, setChartType] = useState(chartState && chartState.chartType ? chartState.chartType : 'bar');
     /** @type {[any, (...args: any[]) => any]} */
@@ -2851,7 +2851,7 @@ export const PivotChartModal = ({ chartState, onClose, theme, position = 'right'
         if (!chartState) return null;
         if (chartState.selectionMap && chartState.visibleRows && chartState.visibleCols) {
             if (chartType === 'combo') {
-                return buildComboSelectionChartModel(chartState.selectionMap, chartState.visibleRows, chartState.visibleCols, {
+                return buildComboSelectionChartModel(chartState.selectionMap, currentRows || chartState.visibleRows, chartState.visibleCols, {
                     hierarchyLevel,
                     maxHierarchyLevel: chartState.maxHierarchyLevel || 1,
                     maxRows: rowLimit,
@@ -2862,7 +2862,7 @@ export const PivotChartModal = ({ chartState, onClose, theme, position = 'right'
                     layers: chartLayers,
                 });
             }
-            return buildSelectionChartModel(chartState.selectionMap, chartState.visibleRows, chartState.visibleCols, {
+            return buildSelectionChartModel(chartState.selectionMap, currentRows || chartState.visibleRows, chartState.visibleCols, {
                 orientation,
                 hierarchyLevel,
                 maxHierarchyLevel: chartState.maxHierarchyLevel || 1,
@@ -2874,7 +2874,7 @@ export const PivotChartModal = ({ chartState, onClose, theme, position = 'right'
             });
         }
         return chartState.model;
-    }, [chartLayers, chartState, chartType, hierarchyLevel, orientation, rowLimit, columnLimit, sortMode]);
+    }, [chartLayers, chartState, currentRows, chartType, hierarchyLevel, orientation, rowLimit, columnLimit, sortMode]);
 
     useEffect(() => {
         if (barLayout !== 'stacked') return;

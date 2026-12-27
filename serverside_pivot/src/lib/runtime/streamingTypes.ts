@@ -82,7 +82,7 @@ export interface StreamingConfig {
     readonly streamEndpoint?: string;
     /** Dash fast-lane endpoint (default `/_serverside_pivot/subscription`). */
     readonly dashEndpoint?: string;
-    /** Flush / poll cadence in milliseconds (default 250). */
+    /** Least time between two updates of the view, in milliseconds (default 250). */
     readonly cadenceMs?: number;
     /** Default sort lock mode (`in_place` prevents row jumping during live ticks). */
     readonly sortLock?: SortLockMode;
@@ -155,6 +155,8 @@ export interface StreamCellPatch {
     readonly baseline?: BaselineCellDiff | null;
     /** The children that moved this cell the most since the baseline, for PnL Explain. */
     readonly varianceDrivers?: readonly VarianceDriver[];
+    /** The value is older than the frame's revision: the server is recomputing it. */
+    readonly syncing?: boolean;
 }
 
 export interface StreamRowPatch {
@@ -188,10 +190,18 @@ export interface ProtocolV2Frame {
     readonly seq?: number;
     readonly baseSeq?: number;
     readonly totalRows?: number;
+    /** The rows of the view, expanded groups included. */
+    readonly rowCount?: number;
+    /** Rows of the window that were inserted, removed or moved. */
+    readonly rowOps?: readonly unknown[];
     readonly rows?: readonly Record<string, unknown>[];
     readonly grandTotal?: Record<string, unknown> | null;
     readonly cellPatches?: readonly StreamCellPatch[];
     readonly rowPatches?: readonly StreamRowPatch[];
+    /** The last revision that changed anything in the view. */
+    readonly changedRevision?: number;
+    /** The last revision that added or removed a row or a column of the view. */
+    readonly structureRevision?: number;
     readonly bufferedUpdates?: number;
     readonly paused?: boolean;
     readonly frozenSnapshotId?: string | null;
@@ -223,6 +233,7 @@ export interface CellLiveMeta {
     readonly sparklineHistory: readonly number[];
     readonly varianceDrivers: readonly VarianceDriver[];
     readonly rowLifecycle: RowLifecycleKind;
+    /** The value is older than the revision of its row: a newer one is being computed. */
     readonly softStale: boolean;
     readonly updatedAt: number;
 }
@@ -252,6 +263,11 @@ export interface SubscriptionStatusSnapshot {
     readonly subscriptionId: string | null;
     readonly serverEpochId: string | null;
     readonly sourceRevision: number;
+    /** The last revision that changed the view, and the last that added or removed one of its rows or columns. */
+    readonly changedRevision: number;
+    readonly structureRevision: number;
+    /** The last revision that changed which rows the table has to show, or their order. */
+    readonly rowsRevision: number;
     readonly lastAckSeq: number;
     readonly queryEpoch: number;
     readonly paused: boolean;

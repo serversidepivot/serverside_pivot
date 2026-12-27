@@ -1,4 +1,3 @@
-import { exportPivotTable, exportPivotTableCsv } from '../utils/exportUtils';
 
 /** @type {any} */
 const terminalExportPhases = new Set(['cancelled', 'completed', 'failed', 'interrupted']);
@@ -439,6 +438,9 @@ export function createRuntimeExportCommands({
       try {
         /** @type {any} */
         const displayRows = getDisplayRows();
+        const { exportPivotTable, exportPivotTableCsv } = await import(
+          /* webpackChunkName: "pivot-table-export" */ '../utils/tableFileExport'
+        );
         /** @type {any} */
         const exportWriter = format === 'csv' ? exportPivotTableCsv : exportPivotTable;
         await exportWriter(table, rowCount, displayRows.length > 0 ? displayRows : null, {

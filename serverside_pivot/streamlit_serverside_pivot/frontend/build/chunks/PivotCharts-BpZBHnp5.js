@@ -1,49 +1,49 @@
-import { j as e, I as st, T as tt, a as rr, b as Gr, c as on, d as Nr, n as Ht, e as $t, t as pe, l as an, h as Ce, k as ln, m as Pr, o as cn, p as cr, q as Ir, s as Hr, u as fr, v as Fr, M as dn, w as Wt, x as Yr, y as Or, z as $r, A as un, B as xn, D as pn, E as fn, F as Ur, G as Kr, H as hn, J as gn, K as bn, V as yn, L as vn, N as hr, O as mn, P as jn, Q as kn, R as wn, S as Vr, U as Sn, W as Mn, X as Cn, Y as _r, Z as An, _ as $n, $ as Wn } from "./index-CvKUMfFJ.js";
+import { j as e, I as nt, T as et, a as rr, b as Gr, c as on, d as Nr, n as Pt, e as Ct, t as xe, l as an, h as Ae, k as ln, m as Pr, o as cn, p as cr, q as Ir, s as Hr, u as fr, v as Fr, M as dn, w as At, x as Yr, y as Or, z as $r, A as un, B as xn, D as pn, E as fn, F as Ur, G as Kr, H as hn, J as gn, K as bn, V as yn, L as vn, N as hr, O as mn, P as jn, Q as kn, R as wn, S as Vr, U as Sn, W as Mn, X as Cn, Y as _r, Z as An, _ as $n, $ as Wn } from "./index-oKyar2Ul.js";
 import { a as v, R as pt } from "./charts-DthW1Q8W.js";
-function zn(t, n, i) {
-  const h = Math.min(n.width, Math.max(0, i.width - 16)), m = Math.max(0, i.height - 8 - t.bottom - 6), C = Math.max(0, t.top - 6 - 8), S = n.height > m && C > m, D = S ? C : m, $ = Math.min(n.height, D);
+function zn(t, n, c) {
+  const g = Math.min(n.width, Math.max(0, c.width - 16)), m = Math.max(0, c.height - 8 - t.bottom - 6), C = Math.max(0, t.top - 6 - 8), S = n.height > m && C > m, E = S ? C : m, W = Math.min(n.height, E);
   return {
-    left: Math.max(8, Math.min(t.right - h, i.width - 8 - h)),
-    top: S ? t.top - 6 - $ : t.bottom + 6,
-    maxWidth: Math.max(0, i.width - 16),
-    maxHeight: D
+    left: Math.max(8, Math.min(t.right - g, c.width - 8 - g)),
+    top: S ? t.top - 6 - W : t.bottom + 6,
+    maxWidth: Math.max(0, c.width - 16),
+    maxHeight: E
   };
 }
 function Ln(t, n) {
   var S;
-  const i = v.useRef(null), a = v.useRef(null), [r, h] = v.useState(null), m = (S = i.current) == null ? void 0 : S.ownerDocument, C = (m == null ? void 0 : m.fullscreenElement) || (m == null ? void 0 : m.body);
+  const c = v.useRef(null), i = v.useRef(null), [r, g] = v.useState(null), m = (S = c.current) == null ? void 0 : S.ownerDocument, C = (m == null ? void 0 : m.fullscreenElement) || (m == null ? void 0 : m.body);
   return v.useLayoutEffect(() => {
-    if (!t || !i.current || !a.current) return;
-    const D = i.current, $ = a.current, O = D.ownerDocument, J = O.defaultView, K = () => h(zn(
-      D.getBoundingClientRect(),
-      { width: $.offsetWidth, height: $.scrollHeight + 2 },
+    if (!t || !c.current || !i.current) return;
+    const E = c.current, W = i.current, O = E.ownerDocument, Q = O.defaultView, Z = () => g(zn(
+      E.getBoundingClientRect(),
+      { width: W.offsetWidth, height: W.scrollHeight + 2 },
       { width: O.documentElement.clientWidth, height: O.documentElement.clientHeight }
-    )), s = () => Array.from($.querySelectorAll('[role="menuitem"]:not(:disabled)')), V = (F = !1) => {
-      n(!1), h(null), F && D.focus();
-    }, G = (F) => {
-      var ce;
-      const U = ((ce = F.composedPath) == null ? void 0 : ce.call(F)) || [];
-      [D, $].some((ee) => U.includes(ee) || ee.contains(F.target)) || V();
-    }, xe = (F) => {
-      var U, ce;
-      if (F.key === "Escape")
-        F.preventDefault(), F.stopPropagation(), V(!0);
-      else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(F.key)) {
-        if (!$.contains(F.target) && !((U = F.composedPath) != null && U.call(F).includes(D))) return;
-        F.preventDefault();
-        const ee = s(), ae = ee.indexOf(O.activeElement), Ve = F.key === "Home" ? 0 : F.key === "End" ? ee.length - 1 : (ae + (F.key === "ArrowUp" ? -1 : 1) + ee.length) % ee.length;
-        (ce = ee[Ve]) == null || ce.focus();
-      } else F.key === "Tab" && V(!0);
+    )), s = () => Array.from(W.querySelectorAll('[role="menuitem"]:not(:disabled)')), _ = (Y = !1) => {
+      n(!1), g(null), Y && E.focus();
+    }, X = (Y) => {
+      var de;
+      const T = ((de = Y.composedPath) == null ? void 0 : de.call(Y)) || [];
+      [E, W].some((ee) => T.includes(ee) || ee.contains(Y.target)) || _();
+    }, pe = (Y) => {
+      var T, de;
+      if (Y.key === "Escape")
+        Y.preventDefault(), Y.stopPropagation(), _(!0);
+      else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(Y.key)) {
+        if (!W.contains(Y.target) && !((T = Y.composedPath) != null && T.call(Y).includes(E))) return;
+        Y.preventDefault();
+        const ee = s(), ae = ee.indexOf(O.activeElement), Fe = Y.key === "Home" ? 0 : Y.key === "End" ? ee.length - 1 : (ae + (Y.key === "ArrowUp" ? -1 : 1) + ee.length) % ee.length;
+        (de = ee[Fe]) == null || de.focus();
+      } else Y.key === "Tab" && _(!0);
     };
-    K(), O.addEventListener("mousedown", G, !0), O.addEventListener("keydown", xe, !0), O.addEventListener("scroll", K, !0), J.addEventListener("resize", K);
-    const z = typeof J.ResizeObserver == "function" ? new J.ResizeObserver(K) : null;
-    return z == null || z.observe(D), z == null || z.observe($), () => {
-      O.removeEventListener("mousedown", G, !0), O.removeEventListener("keydown", xe, !0), O.removeEventListener("scroll", K, !0), J.removeEventListener("resize", K), z == null || z.disconnect();
+    Z(), O.addEventListener("mousedown", X, !0), O.addEventListener("keydown", pe, !0), O.addEventListener("scroll", Z, !0), Q.addEventListener("resize", Z);
+    const z = typeof Q.ResizeObserver == "function" ? new Q.ResizeObserver(Z) : null;
+    return z == null || z.observe(E), z == null || z.observe(W), () => {
+      O.removeEventListener("mousedown", X, !0), O.removeEventListener("keydown", pe, !0), O.removeEventListener("scroll", Z, !0), Q.removeEventListener("resize", Z), z == null || z.disconnect();
     };
   }, [t, C, n]), v.useLayoutEffect(() => {
-    var D, $;
-    t && r && (($ = (D = a.current) == null ? void 0 : D.querySelector('[role="menuitem"]:not(:disabled)')) == null || $.focus());
-  }, [t, !!r]), { anchorRef: i, menuRef: a, position: r, portalTarget: C };
+    var E, W;
+    t && r && ((W = (E = i.current) == null ? void 0 : E.querySelector('[role="menuitem"]:not(:disabled)')) == null || W.focus());
+  }, [t, !!r]), { anchorRef: c, menuRef: i, position: r, portalTarget: C };
 }
 const zr = [
   { value: "solid", label: "Solid", dash: "none" },
@@ -51,30 +51,30 @@ const zr = [
   { value: "dotted", label: "Dotted", dash: "2 4" },
   { value: "dot-dash", label: "Dot-Dash", dash: "8 4 2 4" }
 ], gr = (t) => {
-  const n = zr.find((i) => i.value === t);
+  const n = zr.find((c) => c.value === t);
   return n && n.dash !== "none" ? n.dash : void 0;
 }, Wr = [
   { value: "vertical", label: "Vertical", x1: "0", y1: "0", x2: "0", y2: "1" },
   { value: "horizontal", label: "Horizontal", x1: "0", y1: "0", x2: "1", y2: "0" },
   { value: "diagonal", label: "Diagonal", x1: "0", y1: "0", x2: "1", y2: "1" }
 ], Bn = (t, n) => {
-  const i = (Number(n) || 70) / 100;
+  const c = (Number(n) || 70) / 100;
   return [
-    { offset: "0%", stopOpacity: String(Math.min(1, i + 0.2)) },
-    { offset: "100%", stopOpacity: String(i) }
+    { offset: "0%", stopOpacity: String(Math.min(1, c + 0.2)) },
+    { offset: "100%", stopOpacity: String(c) }
   ];
-}, En = ["bottom", "top", "none"], Rn = ({ legendPosition: t, onChange: n, theme: i }) => {
-  const a = (r, h) => ({
-    border: `1px solid ${r === t ? i.primary : i.border}`,
-    background: r === t ? i.select : i.headerSubtleBg || i.hover,
-    color: r === t ? i.primary : i.text,
-    borderRadius: i.radiusSm || "8px",
+}, En = ["bottom", "top", "none"], Rn = ({ legendPosition: t, onChange: n, theme: c }) => {
+  const i = (r, g) => ({
+    border: `1px solid ${r === t ? c.primary : c.border}`,
+    background: r === t ? c.select : c.headerSubtleBg || c.hover,
+    color: r === t ? c.primary : c.text,
+    borderRadius: c.radiusSm || "8px",
     padding: "5px 10px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
   });
-  return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "5px" }, children: En.map((r) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => n(r), style: a(r), children: r.charAt(0).toUpperCase() + r.slice(1) }, r)) });
+  return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "5px" }, children: En.map((r) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => n(r), style: i(r), children: r.charAt(0).toUpperCase() + r.slice(1) }, r)) });
 }, Dn = [
   { value: "none", label: "Natural" },
   { value: "value_desc", label: "Val ↓" },
@@ -83,91 +83,91 @@ const zr = [
   { value: "alpha_desc", label: "Z→A" }
 ], Nn = (t, n) => {
   if (!Array.isArray(t) || n === "none" || !n) return t;
-  const i = [...t];
-  if (n === "alpha_asc") return i.sort((r, h) => String(r.name || "").localeCompare(String(h.name || "")));
-  if (n === "alpha_desc") return i.sort((r, h) => String(h.name || "").localeCompare(String(r.name || "")));
-  const a = (r) => (r.values || []).reduce(
+  const c = [...t];
+  if (n === "alpha_asc") return c.sort((r, g) => String(r.name || "").localeCompare(String(g.name || "")));
+  if (n === "alpha_desc") return c.sort((r, g) => String(g.name || "").localeCompare(String(r.name || "")));
+  const i = (r) => (r.values || []).reduce(
     /** @param {any} [acc] @param {any} [v] @returns {any} */
-    (h, m) => h + (Number.isFinite(Number(m)) ? Number(m) : 0),
+    (g, m) => g + (Number.isFinite(Number(m)) ? Number(m) : 0),
     0
   );
-  return n === "value_desc" ? i.sort((r, h) => a(h) - a(r)) : n === "value_asc" ? i.sort((r, h) => a(r) - a(h)) : i;
-}, Pn = ({ series: t, lineDashStyles: n, onChange: i, seriesColors: a, paletteColors: r, getColorForIndex: h, theme: m, compactInputStyle: C }) => !Array.isArray(t) || t.length === 0 ? null : /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: t.slice(0, 16).map((S, D) => {
-  const $ = a && a[S.name] || h(D, m, r), O = n && n[S.name] || "solid";
+  return n === "value_desc" ? c.sort((r, g) => i(g) - i(r)) : n === "value_asc" ? c.sort((r, g) => i(r) - i(g)) : c;
+}, Pn = ({ series: t, lineDashStyles: n, onChange: c, seriesColors: i, paletteColors: r, getColorForIndex: g, theme: m, compactInputStyle: C }) => !Array.isArray(t) || t.length === 0 ? null : /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: t.slice(0, 16).map((S, E) => {
+  const W = i && i[S.name] || g(E, m, r), O = n && n[S.name] || "solid";
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px" }, children: [
-    /* @__PURE__ */ e.jsx("span", { style: { width: "10px", height: "10px", borderRadius: "50%", background: $, flexShrink: 0 } }),
-    /* @__PURE__ */ e.jsx("span", { style: { fontSize: "11px", color: m.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: S.name || `Series ${D + 1}` }),
+    /* @__PURE__ */ e.jsx("span", { style: { width: "10px", height: "10px", borderRadius: "50%", background: W, flexShrink: 0 } }),
+    /* @__PURE__ */ e.jsx("span", { style: { fontSize: "11px", color: m.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: S.name || `Series ${E + 1}` }),
     /* @__PURE__ */ e.jsx(
-      tt,
+      et,
       {
         size: "sm",
         "aria-label": `${S.name || "Series"} dash style`,
         value: O,
-        onChange: (J) => i({ ...n, [S.name]: J.target.value }),
+        onChange: (Q) => c({ ...n, [S.name]: Q.target.value }),
         style: { ...C, width: "88px", flexShrink: 0 },
-        children: zr.map((J) => /* @__PURE__ */ e.jsx("option", { value: J.value, children: J.label }, J.value))
+        children: zr.map((Q) => /* @__PURE__ */ e.jsx("option", { value: Q.value, children: Q.label }, Q.value))
       }
     )
-  ] }, S.name || D);
-}) }), In = ({ customColors: t, onChange: n, theme: i, compactInputStyle: a }) => {
-  const r = Array.isArray(t) && t.length > 0 ? t : ["#2563EB", "#F97316", "#0F766E", "#7C3AED", "#DC2626", "#0891B2"], h = (S, D) => {
-    const $ = [...r];
-    $[S] = D, n($);
+  ] }, S.name || E);
+}) }), In = ({ customColors: t, onChange: n, theme: c, compactInputStyle: i }) => {
+  const r = Array.isArray(t) && t.length > 0 ? t : ["#2563EB", "#F97316", "#0F766E", "#7C3AED", "#DC2626", "#0891B2"], g = (S, E) => {
+    const W = [...r];
+    W[S] = E, n(W);
   }, m = () => n([...r, "#888888"]), C = (S) => n(r.filter(
     /** @param {any} [_] @param {any} [i] @returns {any} */
-    (D, $) => $ !== S
+    (E, W) => W !== S
   ));
   return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center" }, children: [
     r.map(
       /** @param {any} [hex] @param {any} [i] @returns {any} */
-      (S, D) => /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }, children: [
+      (S, E) => /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", alignItems: "center", gap: "2px" }, children: [
         /* @__PURE__ */ e.jsx(
           "input",
           {
             type: "color",
             value: S,
-            onChange: ($) => h(D, $.target.value),
-            style: { width: "28px", height: "28px", padding: 0, border: `1px solid ${i.border}`, borderRadius: "4px", cursor: "pointer", background: "none" },
-            title: `Color ${D + 1}`
+            onChange: (W) => g(E, W.target.value),
+            style: { width: "28px", height: "28px", padding: 0, border: `1px solid ${c.border}`, borderRadius: "4px", cursor: "pointer", background: "none" },
+            title: `Color ${E + 1}`
           }
         ),
-        r.length > 2 && /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => C(D), title: "Remove color", style: { border: "none", background: "none", color: i.textSec, cursor: "pointer", padding: 0, lineHeight: 1, display: "inline-flex", alignItems: "center" }, children: /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", transform: "scale(0.72)" }, children: /* @__PURE__ */ e.jsx(st.Close, {}) }) })
-      ] }, D)
+        r.length > 2 && /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => C(E), title: "Remove color", style: { border: "none", background: "none", color: c.textSec, cursor: "pointer", padding: 0, lineHeight: 1, display: "inline-flex", alignItems: "center" }, children: /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", transform: "scale(0.72)" }, children: /* @__PURE__ */ e.jsx(nt.Close, {}) }) })
+      ] }, E)
     ),
-    r.length < 12 && /* @__PURE__ */ e.jsx("button", { type: "button", onClick: m, style: { ...a, padding: "5px 8px", flexShrink: 0 }, children: "+" })
+    r.length < 12 && /* @__PURE__ */ e.jsx("button", { type: "button", onClick: m, style: { ...i, padding: "5px 8px", flexShrink: 0 }, children: "+" })
   ] }) });
-}, $e = 16, Hn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+}, ze = 16, Hn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "9", width: "4", height: "6", fill: t, opacity: "0.85", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "6", y: "5", width: "4", height: "10", fill: t, opacity: "0.85", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "11", y: "7", width: "4", height: "8", fill: t, opacity: "0.85", rx: "0.5" })
-] }), Fn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Fn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("polyline", { points: "1,13 5,7 9,10 15,3", stroke: t, strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round" }),
   /* @__PURE__ */ e.jsx("circle", { cx: "1", cy: "13", r: "1.4", fill: t }),
   /* @__PURE__ */ e.jsx("circle", { cx: "5", cy: "7", r: "1.4", fill: t }),
   /* @__PURE__ */ e.jsx("circle", { cx: "9", cy: "10", r: "1.4", fill: t }),
   /* @__PURE__ */ e.jsx("circle", { cx: "15", cy: "3", r: "1.4", fill: t })
-] }), Yn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Yn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("path", { d: "M8,8 L8,1 A7,7 0 0,1 15,8 Z", fill: t, opacity: "0.9" }),
   /* @__PURE__ */ e.jsx("path", { d: "M8,8 L15,8 A7,7 0 0,1 6,15 Z", fill: t, opacity: "0.55" }),
   /* @__PURE__ */ e.jsx("path", { d: "M8,8 L6,15 A7,7 1 1,1 8,1 Z", fill: t, opacity: "0.3" })
-] }), On = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), On = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("circle", { cx: "3", cy: "12", r: "1.8", fill: t, opacity: "0.85" }),
   /* @__PURE__ */ e.jsx("circle", { cx: "7", cy: "5", r: "1.8", fill: t, opacity: "0.85" }),
   /* @__PURE__ */ e.jsx("circle", { cx: "12", cy: "9", r: "1.8", fill: t, opacity: "0.85" }),
   /* @__PURE__ */ e.jsx("circle", { cx: "13", cy: "3", r: "1.8", fill: t, opacity: "0.85" }),
   /* @__PURE__ */ e.jsx("circle", { cx: "5", cy: "11", r: "1.8", fill: t, opacity: "0.85" })
-] }), Vn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Vn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "9", width: "4", height: "6", fill: t, opacity: "0.5", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "6", y: "5", width: "4", height: "10", fill: t, opacity: "0.5", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "11", y: "8", width: "4", height: "7", fill: t, opacity: "0.5", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("polyline", { points: "1,9 5,4 9,7 15,2", stroke: t, strokeWidth: "1.8", strokeLinecap: "round", strokeLinejoin: "round" })
-] }), _n = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), _n = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "4", width: "3", height: "7", fill: t, opacity: "0.85", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "5", y: "8", width: "3", height: "3", fill: t, opacity: "0.5", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "9", y: "5", width: "3", height: "6", fill: t, opacity: "0.85", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "13", y: "10", width: "3", height: "1", fill: t, opacity: "0.4", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("line", { x1: "0", y1: "15", x2: "16", y2: "15", stroke: t, strokeWidth: "0.7", opacity: "0.35" })
-] }), Xn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Xn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "2", y: "6", width: "12", height: "5", fill: "none", stroke: t, strokeWidth: "1.2", rx: "1", opacity: "0.85" }),
   /* @__PURE__ */ e.jsx("line", { x1: "8", y1: "6", x2: "8", y2: "11", stroke: t, strokeWidth: "1.2", opacity: "0.85" }),
   /* @__PURE__ */ e.jsx("line", { x1: "5", y1: "3", x2: "5", y2: "13", stroke: t, strokeWidth: "1.1", opacity: "0.55" }),
@@ -176,10 +176,10 @@ const zr = [
   /* @__PURE__ */ e.jsx("line", { x1: "10", y1: "3", x2: "12", y2: "3", stroke: t, strokeWidth: "1.1", opacity: "0.55" }),
   /* @__PURE__ */ e.jsx("line", { x1: "4", y1: "13", x2: "6", y2: "13", stroke: t, strokeWidth: "1.1", opacity: "0.55" }),
   /* @__PURE__ */ e.jsx("line", { x1: "10", y1: "13", x2: "12", y2: "13", stroke: t, strokeWidth: "1.1", opacity: "0.55" })
-] }), Tn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Tn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("polygon", { points: "8,2 14,6 12,13 4,13 2,6", fill: "none", stroke: t, strokeWidth: "1", opacity: "0.35" }),
   /* @__PURE__ */ e.jsx("polygon", { points: "8,5 11,7.5 9.5,11 6.5,11 5,7.5", fill: t, opacity: "0.65" })
-] }), Gn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Gn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "1", width: "4", height: "4", fill: t, opacity: "0.9", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "6", y: "1", width: "4", height: "4", fill: t, opacity: "0.4", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "11", y: "1", width: "4", height: "4", fill: t, opacity: "0.7", rx: "0.5" }),
@@ -189,12 +189,12 @@ const zr = [
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "11", width: "4", height: "4", fill: t, opacity: "0.6", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "6", y: "11", width: "4", height: "4", fill: t, opacity: "0.95", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "11", y: "11", width: "4", height: "4", fill: t, opacity: "0.35", rx: "0.5" })
-] }), Un = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Un = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "9", width: "5", height: "6", fill: t, opacity: "0.65", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("rect", { x: "7", y: "4", width: "5", height: "11", fill: t, opacity: "0.85", rx: "0.5" }),
   /* @__PURE__ */ e.jsx("polygon", { points: "1,9 4,5 9,5 7,9", fill: t, opacity: "0.45" }),
   /* @__PURE__ */ e.jsx("polygon", { points: "7,4 12,4 12,9 7,9", fill: t, opacity: "0.55" })
-] }), Kn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: $e, height: $e, viewBox: "0 0 16 16", fill: "none", children: [
+] }), Kn = ({ color: t }) => /* @__PURE__ */ e.jsxs("svg", { width: ze, height: ze, viewBox: "0 0 16 16", fill: "none", children: [
   /* @__PURE__ */ e.jsx("rect", { x: "4", y: "1", width: "8", height: "5", fill: t, opacity: "0.85", rx: "1" }),
   /* @__PURE__ */ e.jsx("rect", { x: "1", y: "10", width: "6", height: "5", fill: t, opacity: "0.6", rx: "1" }),
   /* @__PURE__ */ e.jsx("rect", { x: "9", y: "10", width: "6", height: "5", fill: t, opacity: "0.6", rx: "1" }),
@@ -212,26 +212,26 @@ const zr = [
   { name: "Heatmap", Icon: Gn, types: [{ value: "heatmap", label: "Heatmap" }] },
   { name: "3D", Icon: Un, types: [{ value: "bar3d", label: "3D Bar" }, { value: "line3d", label: "3D Line" }, { value: "scatter3d", label: "3D Scatter" }] },
   { name: "Hierarchical", Icon: Kn, types: [{ value: "icicle", label: "Icicle" }, { value: "sunburst", label: "Sunburst" }, { value: "sankey", label: "Sankey" }], hierarchyOnly: !0 }
-], Zn = ({ chartType: t, onChange: n, theme: i, includeHierarchyCharts: a = !0 }) => {
-  const [r, h] = v.useState(null), m = a ? Xr : Xr.filter((C) => !C.hierarchyOnly);
+], Zn = ({ chartType: t, onChange: n, theme: c, includeHierarchyCharts: i = !0 }) => {
+  const [r, g] = v.useState(null), m = i ? Xr : Xr.filter((C) => !C.hierarchyOnly);
   return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "3px" }, children: m.map(
     /** @param {any} p0 @returns {any} */
-    ({ name: C, Icon: S, types: D }) => {
-      const $ = D.some(
+    ({ name: C, Icon: S, types: E }) => {
+      const W = E.some(
         /** @param {any} [t] @returns {any} */
-        (V) => V.value === t
-      ), O = D.find(
+        (_) => _.value === t
+      ), O = E.find(
         /** @param {any} [t] @returns {any} */
-        (V) => V.value === t
-      ), J = D.length === 1, K = r === C || $, s = $ ? i.primary : i.textSec || i.text;
+        (_) => _.value === t
+      ), Q = E.length === 1, Z = r === C || W, s = W ? c.primary : c.textSec || c.text;
       return /* @__PURE__ */ e.jsxs("div", { children: [
         /* @__PURE__ */ e.jsxs(
           "button",
           {
             type: "button",
-            "aria-expanded": J ? void 0 : K,
+            "aria-expanded": Q ? void 0 : Z,
             onClick: () => {
-              J ? n(D[0].value) : h(K && !$ ? null : C);
+              Q ? n(E[0].value) : g(Z && !W ? null : C);
             },
             style: {
               width: "100%",
@@ -239,57 +239,57 @@ const zr = [
               alignItems: "center",
               gap: "7px",
               padding: "5px 8px",
-              border: `1px solid ${$ ? i.primary : i.border}`,
-              background: $ ? i.select : i.headerSubtleBg || i.hover,
-              color: $ ? i.primary : i.text,
-              borderRadius: i.radiusSm || "8px",
+              border: `1px solid ${W ? c.primary : c.border}`,
+              background: W ? c.select : c.headerSubtleBg || c.hover,
+              color: W ? c.primary : c.text,
+              borderRadius: c.radiusSm || "8px",
               fontSize: "11px",
-              fontWeight: $ ? 700 : 600,
+              fontWeight: W ? 700 : 600,
               cursor: "pointer",
               textAlign: "left"
             },
             children: [
               /* @__PURE__ */ e.jsx(S, { color: s }),
               /* @__PURE__ */ e.jsx("span", { style: { flex: 1 }, children: O ? O.label : C }),
-              !J && /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", color: s, transform: K ? "scale(0.8) rotate(0deg)" : "scale(0.8) rotate(-90deg)", transition: "transform 0.15s", flexShrink: 0 }, children: /* @__PURE__ */ e.jsx(st.ChevronDown, {}) })
+              !Q && /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", color: s, transform: Z ? "scale(0.8) rotate(0deg)" : "scale(0.8) rotate(-90deg)", transition: "transform 0.15s", flexShrink: 0 }, children: /* @__PURE__ */ e.jsx(nt.ChevronDown, {}) })
             ]
           }
         ),
-        !J && K && /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: "3px", padding: "4px 0 2px 24px" }, children: D.map(
+        !Q && Z && /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: "3px", padding: "4px 0 2px 24px" }, children: E.map(
           /** @param {any} [t] @returns {any} */
-          (V) => /* @__PURE__ */ e.jsx(
+          (_) => /* @__PURE__ */ e.jsx(
             "button",
             {
               type: "button",
-              "aria-pressed": t === V.value,
+              "aria-pressed": t === _.value,
               onClick: () => {
-                n(V.value), h(null);
+                n(_.value), g(null);
               },
               style: {
-                border: `1px solid ${t === V.value ? i.primary : i.border}`,
-                background: t === V.value ? i.select : i.headerSubtleBg || i.hover,
-                color: t === V.value ? i.primary : i.text,
-                borderRadius: i.radiusSm || "8px",
+                border: `1px solid ${t === _.value ? c.primary : c.border}`,
+                background: t === _.value ? c.select : c.headerSubtleBg || c.hover,
+                color: t === _.value ? c.primary : c.text,
+                borderRadius: c.radiusSm || "8px",
                 padding: "4px 9px",
                 fontSize: "10px",
-                fontWeight: t === V.value ? 700 : 600,
+                fontWeight: t === _.value ? 700 : 600,
                 cursor: "pointer"
               },
-              children: V.label
+              children: _.label
             },
-            V.value
+            _.value
           )
         ) })
       ] }, C);
     }
   ) });
-}, qn = ({ line: t, onUpdate: n, onRemove: i, exportButtonStyle: a, compactInputStyle: r, theme: h }) => /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }, children: [
+}, qn = ({ line: t, onUpdate: n, onRemove: c, exportButtonStyle: i, compactInputStyle: r, theme: g }) => /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }, children: [
   /* @__PURE__ */ e.jsx(
     "button",
     {
       type: "button",
       onClick: () => n({ ...t, orient: t.orient === "v" ? "h" : "v" }),
-      style: { ...a, padding: "4px 7px", flexShrink: 0, fontWeight: 800, color: t.orient === "v" ? h.primary : h.textSec },
+      style: { ...i, padding: "4px 7px", flexShrink: 0, fontWeight: 800, color: t.orient === "v" ? g.primary : g.textSec },
       title: t.orient === "v" ? "Vertical (click for horizontal)" : "Horizontal (click for vertical)",
       children: t.orient === "v" ? "|" : "—"
     }
@@ -318,14 +318,14 @@ const zr = [
     "input",
     {
       type: "color",
-      value: t.color || h.primary || "#2563EB",
+      value: t.color || g.primary || "#2563EB",
       onChange: (m) => n({ ...t, color: m.target.value }),
-      style: { width: "28px", height: "28px", padding: 0, border: `1px solid ${h.border}`, borderRadius: "4px", cursor: "pointer", background: "none", flexShrink: 0 },
+      style: { width: "28px", height: "28px", padding: 0, border: `1px solid ${g.border}`, borderRadius: "4px", cursor: "pointer", background: "none", flexShrink: 0 },
       title: "Line color"
     }
   ),
   /* @__PURE__ */ e.jsx(
-    tt,
+    et,
     {
       size: "sm",
       value: t.dash || "dashed",
@@ -335,59 +335,59 @@ const zr = [
       children: zr.map((m) => /* @__PURE__ */ e.jsx("option", { value: m.value, children: m.label }, m.value))
     }
   ),
-  /* @__PURE__ */ e.jsx("button", { type: "button", onClick: i, title: "Remove reference line", style: { ...a, padding: "4px 7px", color: h.danger || "#ef4444", flexShrink: 0, display: "inline-flex", alignItems: "center" }, children: /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", transform: "scale(0.8)" }, children: /* @__PURE__ */ e.jsx(st.Close, {}) }) })
-] }), Tr = (t, n = 430, i, a) => {
-  const r = Number(t), h = Number(n), m = Number.isFinite(r) ? r : Number.isFinite(h) ? h : 430;
-  return Math.max(i, Math.min(a, Math.floor(m)));
+  /* @__PURE__ */ e.jsx("button", { type: "button", onClick: c, title: "Remove reference line", style: { ...i, padding: "4px 7px", color: g.danger || "#ef4444", flexShrink: 0, display: "inline-flex", alignItems: "center" }, children: /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", transform: "scale(0.8)" }, children: /* @__PURE__ */ e.jsx(nt.Close, {}) }) })
+] }), Tr = (t, n = 430, c, i) => {
+  const r = Number(t), g = Number(n), m = Number.isFinite(r) ? r : Number.isFinite(g) ? g : 430;
+  return Math.max(c, Math.min(i, Math.floor(m)));
 }, Qn = (t) => {
   const n = t.map(
     /** @param {any} [value] @param {any} [index] @returns {any} */
-    ($, O) => [O, Number($)]
+    (W, O) => [O, Number(W)]
   ).filter(
     /** @param {any} p0 @returns {any} */
-    ([, $]) => Number.isFinite($)
+    ([, W]) => Number.isFinite(W)
   );
   if (n.length < 2) return null;
-  const i = n.length, a = n.reduce(
+  const c = n.length, i = n.reduce(
     /** @param {any} sum @param {any} p1 @returns {any} */
-    ($, [O]) => $ + O,
+    (W, [O]) => W + O,
     0
   ), r = n.reduce(
     /** @param {any} sum @param {any} p1 @returns {any} */
-    ($, [, O]) => $ + O,
+    (W, [, O]) => W + O,
     0
-  ), h = n.reduce(
+  ), g = n.reduce(
     /** @param {any} sum @param {any} p1 @returns {any} */
-    ($, [O, J]) => $ + O * J,
+    (W, [O, Q]) => W + O * Q,
     0
   ), m = n.reduce(
     /** @param {any} sum @param {any} p1 @returns {any} */
-    ($, [O]) => $ + O * O,
+    (W, [O]) => W + O * O,
     0
-  ), C = i * m - a * a;
+  ), C = c * m - i * i;
   if (C === 0) return null;
-  const S = (i * h - a * r) / C, D = (r - S * a) / i;
+  const S = (c * g - i * r) / C, E = (r - S * i) / c;
   return t.map(
     /** @param {any} [_] @param {any} [index] @returns {any} */
-    ($, O) => S * O + D
+    (W, O) => S * O + E
   );
 }, Jn = (t, n) => {
-  const i = Math.max(2, Math.floor(Number(n) || 3));
+  const c = Math.max(2, Math.floor(Number(n) || 3));
   return t.map(
     /** @param {any} [_] @param {any} [index] @returns {any} */
-    (a, r) => {
-      const h = t.slice(Math.max(0, r - i + 1), r + 1).map(Number).filter(Number.isFinite);
-      return h.length > 0 ? h.reduce(
+    (i, r) => {
+      const g = t.slice(Math.max(0, r - c + 1), r + 1).map(Number).filter(Number.isFinite);
+      return g.length > 0 ? g.reduce(
         /** @param {any} [sum] @param {any} [value] @returns {any} */
         (m, C) => m + C,
         0
-      ) / h.length : null;
+      ) / g.length : null;
     }
   );
 }, Zr = (t) => Array.isArray(t && t.series) && t.series.length > 1, yr = (t, n) => {
   if (typeof window > "u" || !t) return;
-  const i = window.URL.createObjectURL(t), a = document.createElement("a");
-  a.href = i, a.download = n, document.body.appendChild(a), a.click(), document.body.removeChild(a), window.URL.revokeObjectURL(i);
+  const c = window.URL.createObjectURL(t), i = document.createElement("a");
+  i.href = c, i.download = n, document.body.appendChild(i), i.click(), document.body.removeChild(i), window.URL.revokeObjectURL(c);
 }, vr = (t = {}) => ({
   title: String(t.title || "").trim(),
   legendPosition: t.legendPosition === "top" ? "top" : "bottom",
@@ -398,67 +398,67 @@ const zr = [
   background: t.background || "#ffffff",
   textColor: t.textColor || "#111827",
   secondaryTextColor: t.secondaryTextColor || "#4b5563"
-}), es = (t, n, i, a) => {
-  const r = t ? Array.from(t.querySelectorAll('[data-chart-export-legend-item="true"]')).map((h) => ({
-    label: h.getAttribute("data-chart-export-label") || h.textContent || "",
-    color: h.getAttribute("data-chart-export-color") || a.primary || "#2563eb",
-    hidden: h.getAttribute("data-chart-export-hidden") === "true"
-  })).filter((h) => h.label) : [];
+}), es = (t, n, c, i) => {
+  const r = t ? Array.from(t.querySelectorAll('[data-chart-export-legend-item="true"]')).map((g) => ({
+    label: g.getAttribute("data-chart-export-label") || g.textContent || "",
+    color: g.getAttribute("data-chart-export-color") || i.primary || "#2563eb",
+    hidden: g.getAttribute("data-chart-export-hidden") === "true"
+  })).filter((g) => g.label) : [];
   return vr({
     title: n,
-    legendPosition: i,
+    legendPosition: c,
     legendItems: r,
-    background: a.chartBg || a.surfaceBg || a.background || "#ffffff",
-    textColor: a.text || "#111827",
-    secondaryTextColor: a.textSec || a.text || "#4b5563"
+    background: i.chartBg || i.surfaceBg || i.background || "#ffffff",
+    textColor: i.text || "#111827",
+    secondaryTextColor: i.textSec || i.text || "#4b5563"
   });
-}, qr = (t, n, i) => {
-  const a = [];
-  let r = [], h = 0;
+}, qr = (t, n, c) => {
+  const i = [];
+  let r = [], g = 0;
   return t.forEach(
     /** @param {any} [item] @returns {any} */
     (m) => {
-      const C = Math.max(48, i(m.label) + 30);
-      r.length > 0 && h + C > Math.max(80, n - 24) && (a.push(r), r = [], h = 0), r.push({ ...m, width: C }), h += C;
+      const C = Math.max(48, c(m.label) + 30);
+      r.length > 0 && g + C > Math.max(80, n - 24) && (i.push(r), r = [], g = 0), r.push({ ...m, width: C }), g += C;
     }
-  ), r.length > 0 && a.push(r), a;
+  ), r.length > 0 && i.push(r), i;
 }, br = (t) => {
-  const n = String(t ?? ""), i = typeof t == "string" && /^[=+\-@]/.test(n) ? `'${n}` : n;
-  return i.includes(",") || i.includes('"') || i.includes(`
-`) ? `"${i.replace(/"/g, '""')}"` : i;
-}, ts = (t, n, i) => {
+  const n = String(t ?? ""), c = typeof t == "string" && /^[=+\-@]/.test(n) ? `'${n}` : n;
+  return c.includes(",") || c.includes('"') || c.includes(`
+`) ? `"${c.replace(/"/g, '""')}"` : c;
+}, ts = (t, n, c) => {
   if (!t) return;
-  const a = Array.isArray(t.categories) ? t.categories : [], r = Array.isArray(t.series) ? t.series : [];
-  if (a.length === 0 || r.length === 0) return;
-  const h = ["Category", ...r.map(
+  const i = Array.isArray(t.categories) ? t.categories : [], r = Array.isArray(t.series) ? t.series : [];
+  if (i.length === 0 || r.length === 0) return;
+  const g = ["Category", ...r.map(
     /** @param {any} [seriesItem] @returns {any} */
-    ($) => $.name
-  )].map(br).join(","), m = a.map(
+    (W) => W.name
+  )].map(br).join(","), m = i.map(
     /** @param {any} [category] @param {any} [index] @returns {any} */
-    ($, O) => [$, ...r.map(
+    (W, O) => [W, ...r.map(
       /** @param {any} [seriesItem] @returns {any} */
-      (J) => J.values[O] ?? ""
+      (Q) => Q.values[O] ?? ""
     )].map(br).join(",")
-  ), C = vr(i), S = C.legendItems.length > 0 ? C.legendItems.map(
+  ), C = vr(c), S = C.legendItems.length > 0 ? C.legendItems.map(
     /** @param {any} [item] @returns {any} */
-    ($) => $.label
+    (W) => W.label
   ) : r.map(
     /** @param {any} [item] @returns {any} */
-    ($) => $.name
-  ).filter(Boolean), D = [];
-  C.title && D.push(["Title", C.title].map(br).join(",")), S.length > 0 && D.push(["Legend", ...S].map(br).join(",")), D.length > 0 && D.push(""), yr(new Blob([`\uFEFF${[...D, h, ...m].join(`
+    (W) => W.name
+  ).filter(Boolean), E = [];
+  C.title && E.push(["Title", C.title].map(br).join(",")), S.length > 0 && E.push(["Legend", ...S].map(br).join(",")), E.length > 0 && E.push(""), yr(new Blob([`\uFEFF${[...E, g, ...m].join(`
 `)}`], { type: "text/csv;charset=utf-8" }), `${n}.csv`);
 }, rs = /* @__PURE__ */ new Set(["bar3d", "line3d", "scatter3d", "range", "boxplot", "nightingale"]), ns = /* @__PURE__ */ new Set(["bar3d", "line3d", "scatter3d"]), ss = pt.lazy(() => import(
   /* webpackChunkName: "pivot-echarts-2d" */
-  "./ECharts2dRenderer-AWG53MXG.js"
+  "./ECharts2dRenderer-B_JmokYt.js"
 )), os = pt.lazy(() => import(
   /* webpackChunkName: "pivot-echarts-3d" */
-  "./ECharts3dRenderer-DSw-gNNg.js"
-)), er = ({ chartType: t, echartsRef: n, option: i }) => {
-  const a = ns.has(t) ? os : ss;
-  return /* @__PURE__ */ e.jsx(pt.Suspense, { fallback: /* @__PURE__ */ e.jsx("div", { "aria-label": "Loading chart", style: { width: "100%", height: "100%" } }), children: /* @__PURE__ */ e.jsx(a, { echartsRef: n, option: i }) });
-}, we = ({ message: t, theme: n, chartHeight: i = rr }) => /* @__PURE__ */ e.jsx("div", { style: {
-  minHeight: `${i}px`,
+  "./ECharts3dRenderer-mHOogn4s.js"
+)), er = ({ chartType: t, echartsRef: n, option: c }) => {
+  const i = ns.has(t) ? os : ss;
+  return /* @__PURE__ */ e.jsx(pt.Suspense, { fallback: /* @__PURE__ */ e.jsx("div", { "aria-label": "Loading chart", style: { width: "100%", height: "100%" } }), children: /* @__PURE__ */ e.jsx(i, { echartsRef: n, option: c }) });
+}, Se = ({ message: t, theme: n, chartHeight: c = rr }) => /* @__PURE__ */ e.jsx("div", { style: {
+  minHeight: `${c}px`,
   border: `1px dashed ${n.border}`,
   borderRadius: n.radius || "14px",
   background: n.headerSubtleBg || n.hover,
@@ -470,12 +470,12 @@ const zr = [
   fontSize: "12px",
   textAlign: "center"
 }, children: t }), is = ({ model: t, theme: n }) => {
-  const i = v.useMemo(() => {
+  const c = v.useMemo(() => {
     const r = [];
     return (t && t.series ? t.series : []).forEach(
       /** @param {any} [series] @returns {any} */
-      (h) => {
-        (h.values || []).forEach(
+      (g) => {
+        (g.values || []).forEach(
           /** @param {any} [value] @returns {any} */
           (m) => {
             typeof m == "number" && Number.isFinite(m) && r.push(m);
@@ -484,8 +484,8 @@ const zr = [
       }
     ), r.length === 0 && t && Array.isArray(t.icicleNodes) && t.icicleNodes.forEach(
       /** @param {any} [node] @returns {any} */
-      (h) => {
-        const m = Number(h && h.value);
+      (g) => {
+        const m = Number(g && g.value);
         Number.isFinite(m) && r.push(m);
       }
     ), r.length === 0 ? null : {
@@ -496,8 +496,8 @@ const zr = [
       max: Math.max(...r)
     };
   }, [t]);
-  if (!i) return null;
-  const a = {
+  if (!c) return null;
+  const i = {
     border: `1px solid ${n.border}`,
     background: n.headerSubtleBg || n.hover,
     color: n.textSec,
@@ -507,30 +507,30 @@ const zr = [
     fontWeight: 700
   };
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsxs("span", { style: a, children: [
-      i.categories,
+    /* @__PURE__ */ e.jsxs("span", { style: i, children: [
+      c.categories,
       " categories"
     ] }),
-    /* @__PURE__ */ e.jsxs("span", { style: a, children: [
-      i.seriesCount,
+    /* @__PURE__ */ e.jsxs("span", { style: i, children: [
+      c.seriesCount,
       " series"
     ] }),
-    i.hierarchyNodes > 0 ? /* @__PURE__ */ e.jsxs("span", { style: a, children: [
-      i.hierarchyNodes,
+    c.hierarchyNodes > 0 ? /* @__PURE__ */ e.jsxs("span", { style: i, children: [
+      c.hierarchyNodes,
       " nodes"
     ] }) : null,
-    /* @__PURE__ */ e.jsxs("span", { style: a, children: [
+    /* @__PURE__ */ e.jsxs("span", { style: i, children: [
       "Min ",
-      Fr(i.min)
+      Fr(c.min)
     ] }),
-    /* @__PURE__ */ e.jsxs("span", { style: a, children: [
+    /* @__PURE__ */ e.jsxs("span", { style: i, children: [
       "Max ",
-      Fr(i.max)
+      Fr(c.max)
     ] })
   ] });
-}, jt = ({ items: t, theme: n, hiddenSet: i, onToggle: a, position: r = "bottom", onElementSelect: h }) => {
+}, vt = ({ items: t, theme: n, hiddenSet: c, onToggle: i, position: r = "bottom", onElementSelect: g }) => {
   if (r === "none" || !Array.isArray(t) || t.length === 0) return null;
-  const m = typeof a == "function" && i;
+  const m = typeof i == "function" && c;
   return /* @__PURE__ */ e.jsx("div", { "data-chart-export-legend": "true", style: {
     display: "flex",
     gap: "10px",
@@ -540,7 +540,7 @@ const zr = [
     order: r === "top" ? -1 : 1,
     padding: r === "top" ? "0 0 6px 0" : "6px 0 0 0"
   }, children: t.map((C) => {
-    const S = m && i.has(C.label);
+    const S = m && c.has(C.label);
     return /* @__PURE__ */ e.jsxs(
       "div",
       {
@@ -549,12 +549,12 @@ const zr = [
         "data-chart-export-color": S ? n.border : C.color,
         "data-chart-export-hidden": S ? "true" : "false",
         onClick: () => {
-          m && a(C.label), typeof h == "function" && h("legend", C.label);
+          m && i(C.label), typeof g == "function" && g("legend", C.label);
         },
         role: "button",
         tabIndex: 0,
-        onKeyDown: (D) => {
-          (D.key === "Enter" || D.key === " ") && (D.preventDefault(), m && a(C.label), typeof h == "function" && h("legend", C.label));
+        onKeyDown: (E) => {
+          (E.key === "Enter" || E.key === " ") && (E.preventDefault(), m && i(C.label), typeof g == "function" && g("legend", C.label));
         },
         "aria-pressed": m ? !S : void 0,
         style: {
@@ -576,12 +576,12 @@ const zr = [
       C.label
     );
   }) });
-}, as = (t, n, i, a = 10) => {
-  const h = (Array.isArray(t) ? t.map((G) => Number.isFinite(Number(G)) ? Number(G) : null) : []).map(
+}, as = (t, n, c, i = 10) => {
+  const g = (Array.isArray(t) ? t.map((X) => Number.isFinite(Number(X)) ? Number(X) : null) : []).map(
     /** @param {any} [value] @param {any} [index] @returns {any} */
-    (G, xe) => G === null ? null : { value: G, index: xe }
+    (X, pe) => X === null ? null : { value: X, index: pe }
   ).filter(Boolean);
-  if (h.length === 0)
+  if (g.length === 0)
     return {
       linePath: "",
       areaPath: "",
@@ -593,55 +593,55 @@ const zr = [
       firstValue: null,
       lastValue: null
     };
-  const m = Math.min(...h.map(
+  const m = Math.min(...g.map(
     /** @param {any} [point] @returns {any} */
-    (G) => G.value
-  )), C = Math.max(...h.map(
+    (X) => X.value
+  )), C = Math.max(...g.map(
     /** @param {any} [point] @returns {any} */
-    (G) => G.value
-  )), S = Math.max(1, C - m), D = h.length > 1 ? (n - a * 2) / (h.length - 1) : 0, $ = h.map(
+    (X) => X.value
+  )), S = Math.max(1, C - m), E = g.length > 1 ? (n - i * 2) / (g.length - 1) : 0, W = g.map(
     /** @param {any} [point] @param {any} [pointIndex] @returns {any} */
-    (G, xe) => {
-      const z = a + xe * D, F = (G.value - m) / S, U = i - a - F * Math.max(1, i - a * 2);
+    (X, pe) => {
+      const z = i + pe * E, Y = (X.value - m) / S, T = c - i - Y * Math.max(1, c - i * 2);
       return {
-        ...G,
+        ...X,
         x: z,
-        y: U
+        y: T
       };
     }
-  ), O = $.map(
+  ), O = W.map(
     /** @param {any} [point] @param {any} [pointIndex] @returns {any} */
-    (G, xe) => `${xe === 0 ? "M" : "L"} ${G.x.toFixed(2)} ${G.y.toFixed(2)}`
-  ).join(" "), J = $.length > 1 ? `${O} L ${$[$.length - 1].x.toFixed(2)} ${(i - a).toFixed(2)} L ${$[0].x.toFixed(2)} ${(i - a).toFixed(2)} Z` : "", K = $.find(
+    (X, pe) => `${pe === 0 ? "M" : "L"} ${X.x.toFixed(2)} ${X.y.toFixed(2)}`
+  ).join(" "), Q = W.length > 1 ? `${O} L ${W[W.length - 1].x.toFixed(2)} ${(c - i).toFixed(2)} L ${W[0].x.toFixed(2)} ${(c - i).toFixed(2)} Z` : "", Z = W.find(
     /** @param {any} [point] @returns {any} */
-    (G) => G.value === m
-  ) || $[0], s = $.find(
+    (X) => X.value === m
+  ) || W[0], s = W.find(
     /** @param {any} [point] @returns {any} */
-    (G) => G.value === C
-  ) || $[0], V = $[$.length - 1];
+    (X) => X.value === C
+  ) || W[0], _ = W[W.length - 1];
   return {
     linePath: O,
-    areaPath: J,
-    currentPoint: V,
-    minPoint: K,
+    areaPath: Q,
+    currentPoint: _,
+    minPoint: Z,
     maxPoint: s,
     minValue: m,
     maxValue: C,
-    firstValue: $[0] ? $[0].value : null,
-    lastValue: V ? V.value : null
+    firstValue: W[0] ? W[0].value : null,
+    lastValue: _ ? _.value : null
   };
 }, ls = ({
   model: t,
   theme: n,
-  chartHeight: i,
-  paletteColors: a,
+  chartHeight: c,
+  paletteColors: i,
   valueFormat: r,
-  referenceLines: h = []
+  referenceLines: g = []
 }) => {
   const m = Array.isArray(t && t.series) ? t.series : [], C = Array.isArray(t && t.categories) ? t.categories : [];
   if (m.length === 0)
-    return /* @__PURE__ */ e.jsx(we, { message: t && t.emptyMessage ? t.emptyMessage : "No sparkline data available.", theme: n, chartHeight: i });
-  const S = 110, D = 240, $ = 64;
+    return /* @__PURE__ */ e.jsx(Se, { message: t && t.emptyMessage ? t.emptyMessage : "No sparkline data available.", theme: n, chartHeight: c });
+  const S = 110, E = 240, W = 64;
   return /* @__PURE__ */ e.jsx(
     "div",
     {
@@ -651,18 +651,18 @@ const zr = [
         gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
         gap: "10px",
         minHeight: 0,
-        maxHeight: `${i}px`,
+        maxHeight: `${c}px`,
         overflowY: "auto",
         paddingRight: "2px"
       },
       children: m.map(
         /** @param {any} [series] @param {any} [index] @returns {any} */
-        (O, J) => {
-          const K = Ce(J, n, a), s = as(O.values || [], D, $, 10), V = Array.isArray(O.values) && O.values.length > 1 ? Number(O.values[O.values.length - 2]) : null, G = s.lastValue, xe = Number.isFinite(V) && Number.isFinite(G) ? G - V : null, z = xe === null ? n.textSec : xe >= 0 ? n.isDark ? "#7DD3A7" : "#2E7D5B" : n.isDark ? "#F7A3A3" : "#B45353";
+        (O, Q) => {
+          const Z = Ae(Q, n, i), s = as(O.values || [], E, W, 10), _ = Array.isArray(O.values) && O.values.length > 1 ? Number(O.values[O.values.length - 2]) : null, X = s.lastValue, pe = Number.isFinite(_) && Number.isFinite(X) ? X - _ : null, z = pe === null ? n.textSec : pe >= 0 ? n.isDark ? "#7DD3A7" : "#2E7D5B" : n.isDark ? "#F7A3A3" : "#B45353";
           return /* @__PURE__ */ e.jsxs(
             "div",
             {
-              "data-chart-sparkline-card": O.id || O.name || `spark-${J}`,
+              "data-chart-sparkline-card": O.id || O.name || `spark-${Q}`,
               style: {
                 minHeight: `${S}px`,
                 border: `1px solid ${n.border}`,
@@ -677,67 +677,67 @@ const zr = [
               children: [
                 /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }, children: [
                   /* @__PURE__ */ e.jsxs("div", { style: { minWidth: 0 }, children: [
-                    /* @__PURE__ */ e.jsx("div", { style: { fontSize: "12px", fontWeight: 800, color: n.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: O.name || `Series ${J + 1}` }),
+                    /* @__PURE__ */ e.jsx("div", { style: { fontSize: "12px", fontWeight: 800, color: n.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }, children: O.name || `Series ${Q + 1}` }),
                     /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", color: n.textSec }, children: C.length > 0 ? `${C.length} points` : "Trend" })
                   ] }),
                   /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px", flexShrink: 0 }, children: [
-                    /* @__PURE__ */ e.jsx("div", { style: { fontSize: "12px", fontWeight: 800, color: n.text }, children: G === null ? "—" : Wt(G, r) }),
-                    /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 700, color: z }, children: xe === null ? "No delta" : `${xe >= 0 ? "+" : ""}${Wt(xe, r)}` })
+                    /* @__PURE__ */ e.jsx("div", { style: { fontSize: "12px", fontWeight: 800, color: n.text }, children: X === null ? "—" : At(X, r) }),
+                    /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 700, color: z }, children: pe === null ? "No delta" : `${pe >= 0 ? "+" : ""}${At(pe, r)}` })
                   ] })
                 ] }),
                 /* @__PURE__ */ e.jsxs(
                   "svg",
                   {
-                    viewBox: `0 0 ${D} ${$}`,
+                    viewBox: `0 0 ${E} ${W}`,
                     style: { width: "100%", height: "64px", display: "block" },
-                    "aria-label": `${O.name || `Series ${J + 1}`} sparkline`,
+                    "aria-label": `${O.name || `Series ${Q + 1}`} sparkline`,
                     children: [
-                      s.areaPath ? /* @__PURE__ */ e.jsx("path", { d: s.areaPath, fill: K, opacity: "0.12" }) : null,
+                      s.areaPath ? /* @__PURE__ */ e.jsx("path", { d: s.areaPath, fill: Z, opacity: "0.12" }) : null,
                       s.linePath ? /* @__PURE__ */ e.jsx(
                         "path",
                         {
                           d: s.linePath,
                           fill: "none",
-                          stroke: K,
+                          stroke: Z,
                           strokeWidth: "2.5",
                           strokeLinecap: "round",
                           strokeLinejoin: "round"
                         }
                       ) : null,
-                      s.minPoint ? /* @__PURE__ */ e.jsx("circle", { cx: s.minPoint.x, cy: s.minPoint.y, r: "2.6", fill: n.surfaceBg || n.background || "#fff", stroke: K, strokeWidth: "1.4", opacity: "0.7" }) : null,
-                      s.maxPoint ? /* @__PURE__ */ e.jsx("circle", { cx: s.maxPoint.x, cy: s.maxPoint.y, r: "2.8", fill: n.surfaceBg || n.background || "#fff", stroke: K, strokeWidth: "1.6", opacity: "0.9" }) : null,
-                      s.currentPoint ? /* @__PURE__ */ e.jsx("circle", { cx: s.currentPoint.x, cy: s.currentPoint.y, r: "3.2", fill: K }) : null,
-                      h.map(
+                      s.minPoint ? /* @__PURE__ */ e.jsx("circle", { cx: s.minPoint.x, cy: s.minPoint.y, r: "2.6", fill: n.surfaceBg || n.background || "#fff", stroke: Z, strokeWidth: "1.4", opacity: "0.7" }) : null,
+                      s.maxPoint ? /* @__PURE__ */ e.jsx("circle", { cx: s.maxPoint.x, cy: s.maxPoint.y, r: "2.8", fill: n.surfaceBg || n.background || "#fff", stroke: Z, strokeWidth: "1.6", opacity: "0.9" }) : null,
+                      s.currentPoint ? /* @__PURE__ */ e.jsx("circle", { cx: s.currentPoint.x, cy: s.currentPoint.y, r: "3.2", fill: Z }) : null,
+                      g.map(
                         /** @param {any} [rl] @param {any} [rli] @returns {any} */
-                        (F, U) => {
-                          const ce = Number(F.value);
-                          if (!Number.isFinite(ce) || F.orient === "v" || s.minValue === null || s.maxValue === null) return null;
-                          const ee = s.maxValue - s.minValue || 1, ae = $ - 10 - (ce - s.minValue) / ee * ($ - 20);
-                          if (ae < 0 || ae > $) return null;
-                          const Ve = F.color || n.primary;
+                        (Y, T) => {
+                          const de = Number(Y.value);
+                          if (!Number.isFinite(de) || Y.orient === "v" || s.minValue === null || s.maxValue === null) return null;
+                          const ee = s.maxValue - s.minValue || 1, ae = W - 10 - (de - s.minValue) / ee * (W - 20);
+                          if (ae < 0 || ae > W) return null;
+                          const Fe = Y.color || n.primary;
                           return /* @__PURE__ */ e.jsxs("g", { children: [
-                            /* @__PURE__ */ e.jsx("line", { x1: 10, y1: ae, x2: D - 10, y2: ae, stroke: Ve, strokeWidth: "1", strokeDasharray: "4 2", style: { pointerEvents: "none" } }),
-                            F.label ? /* @__PURE__ */ e.jsx("text", { x: D - 11, y: ae - 2, textAnchor: "end", fontSize: "8", fontWeight: "700", fill: Ve, style: { pointerEvents: "none" }, children: F.label }) : null
-                          ] }, `spark-rl-${U}`);
+                            /* @__PURE__ */ e.jsx("line", { x1: 10, y1: ae, x2: E - 10, y2: ae, stroke: Fe, strokeWidth: "1", strokeDasharray: "4 2", style: { pointerEvents: "none" } }),
+                            Y.label ? /* @__PURE__ */ e.jsx("text", { x: E - 11, y: ae - 2, textAnchor: "end", fontSize: "8", fontWeight: "700", fill: Fe, style: { pointerEvents: "none" }, children: Y.label }) : null
+                          ] }, `spark-rl-${T}`);
                         }
                       )
                     ]
                   }
                 ),
                 /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: "10px", color: n.textSec }, children: [
-                  /* @__PURE__ */ e.jsx("span", { children: C[0] ? pe(String(C[0]), 14) : "Start" }),
+                  /* @__PURE__ */ e.jsx("span", { children: C[0] ? xe(String(C[0]), 14) : "Start" }),
                   /* @__PURE__ */ e.jsxs("span", { children: [
                     "Min ",
-                    s.minValue === null ? "—" : Wt(s.minValue, r),
+                    s.minValue === null ? "—" : At(s.minValue, r),
                     " · ",
                     "Max ",
-                    s.maxValue === null ? "—" : Wt(s.maxValue, r)
+                    s.maxValue === null ? "—" : At(s.maxValue, r)
                   ] }),
-                  /* @__PURE__ */ e.jsx("span", { children: C.length > 0 ? pe(String(C[C.length - 1]), 14) : "End" })
+                  /* @__PURE__ */ e.jsx("span", { children: C.length > 0 ? xe(String(C[C.length - 1]), 14) : "End" })
                 ] })
               ]
             },
-            O.id || O.name || `spark-${J}`
+            O.id || O.name || `spark-${Q}`
           );
         }
       )
@@ -746,149 +746,149 @@ const zr = [
 }, cs = ({
   model: t,
   chartType: n,
-  barLayout: i,
-  axisMode: a,
+  barLayout: c,
+  axisMode: i,
   theme: r,
-  chartHeight: h = rr,
+  chartHeight: g = rr,
   showLegend: m = !0,
   showDataLabels: C = !1,
   onCategoryActivate: S = null,
-  svgRef: D = null,
-  echartsRef: $ = null,
+  svgRef: E = null,
+  echartsRef: W = null,
   colorPalette: O = "default",
-  valueFormat: J = "auto",
-  yAxisTitle: K = "",
+  valueFormat: Q = "auto",
+  yAxisTitle: Z = "",
   yAxisMin: s = "",
-  yAxisMax: V = "",
-  referenceLines: G = [],
-  labelAngle: xe = 0,
+  yAxisMax: _ = "",
+  referenceLines: X = [],
+  labelAngle: pe = 0,
   chartTitle: z = "",
-  onTitleChange: F = null,
-  tickCount: U = 5,
-  markerShape: ce = "circle",
+  onTitleChange: Y = null,
+  tickCount: T = 5,
+  markerShape: de = "circle",
   markerSize: ee = 4,
   showGradient: ae = !1,
-  seriesColors: Ve = {},
+  seriesColors: Fe = {},
   showAnimations: fe = !1,
-  showCalloutLabels: We = !1,
-  subtitle: Ee = "",
-  onReferenceLinesChange: ft = null,
-  showTrendline: rt = !1,
-  trendlineMode: ht = "linear",
-  trendlinePeriod: Ze = 3,
+  showCalloutLabels: Xe = !1,
+  subtitle: Le = "",
+  onReferenceLinesChange: tt = null,
+  showTrendline: Ze = !1,
+  trendlineMode: It = "linear",
+  trendlinePeriod: ct = 3,
   // new props
-  legendPosition: _e = "bottom",
-  labelPosition: qe = "outside",
-  decimalPlaces: Xe = -1,
+  legendPosition: We = "bottom",
+  labelPosition: Ht = "outside",
+  decimalPlaces: ke = -1,
   gradientDirection: nr = "vertical",
   gradientOpacity: sr = 70,
-  trendlineColor: ot = "",
+  trendlineColor: st = "",
   trendlineWidth: Xt = 2,
-  seriesSort: zt = "none",
-  lineDashStyles: Lt = {},
-  yAxisMinRight: gt = "",
+  seriesSort: $t = "none",
+  lineDashStyles: Wt = {},
+  yAxisMinRight: ft = "",
   yAxisMaxRight: Ft = "",
   customPaletteColors: B = [],
-  onElementSelect: ke = null
+  onElementSelect: we = null
 }) => {
   const le = O === "custom" && B.length >= 2 ? B : Gr(O), P = (o) => {
-    if (Xe >= 0 && typeof o == "number" && Number.isFinite(o)) {
-      const c = Wt(o, J);
-      if (!/[KMB%$]/.test(c) || J === "number")
-        return o.toFixed(Xe);
+    if (ke >= 0 && typeof o == "number" && Number.isFinite(o)) {
+      const l = At(o, Q);
+      if (!/[KMB%$]/.test(l) || Q === "number")
+        return o.toFixed(ke);
     }
-    return Wt(o, J);
+    return At(o, Q);
   };
-  v.useMemo(() => !t || !Array.isArray(t.series) || zt === "none" ? t : { ...t, series: Nn(t.series, zt) }, [t, zt]);
-  const Ke = n === "bar" && i === "stacked" && Array.isArray(t.stackedGroups) && t.stackedGroups.length > 0, it = n === "bar" && i === "stacked" && !Ke && on(t), Bt = n === "area" && i === "stacked" && Zr(t), dt = n === "bar" && a === "horizontal", ze = i === "stacked100", Qe = Number.isFinite(Number(xe)) ? Number(xe) : 0, L = h, Te = /* @__PURE__ */ new Map(), ye = (o, c) => {
-    if (Ve && Ve[o]) return Ve[o];
-    const l = String(o);
-    return Te.has(l) || Te.set(l, Number.isFinite(c) ? c : Te.size), Ce(
+  v.useMemo(() => !t || !Array.isArray(t.series) || $t === "none" ? t : { ...t, series: Nn(t.series, $t) }, [t, $t]);
+  const Ke = n === "bar" && c === "stacked" && Array.isArray(t.stackedGroups) && t.stackedGroups.length > 0, ot = n === "bar" && c === "stacked" && !Ke && on(t), zt = n === "area" && c === "stacked" && Zr(t), dt = n === "bar" && i === "horizontal", Be = c === "stacked100", qe = Number.isFinite(Number(pe)) ? Number(pe) : 0, L = g, Te = /* @__PURE__ */ new Map(), ye = (o, l) => {
+    if (Fe && Fe[o]) return Fe[o];
+    const a = String(o);
+    return Te.has(a) || Te.set(a, Number.isFinite(l) ? l : Te.size), Ae(
       /** @type {number} */
-      Te.get(l),
+      Te.get(a),
       r,
       le
     );
-  }, Yt = (o, c, l, u, p = {}) => {
-    if (ce === "none") return null;
-    const g = ee || 4, k = r.surfaceBg || r.background || "#fff", f = { fill: l, stroke: k, strokeWidth: "1.5", opacity: "0.82", ...u, ...p };
-    switch (ce) {
+  }, Yt = (o, l, a, u, p = {}) => {
+    if (de === "none") return null;
+    const h = ee || 4, k = r.surfaceBg || r.background || "#fff", f = { fill: a, stroke: k, strokeWidth: "1.5", opacity: "0.82", ...u, ...p };
+    switch (de) {
       case "square":
-        return /* @__PURE__ */ e.jsx("rect", { x: o - g, y: c - g, width: g * 2, height: g * 2, rx: "2", ...f });
+        return /* @__PURE__ */ e.jsx("rect", { x: o - h, y: l - h, width: h * 2, height: h * 2, rx: "2", ...f });
       case "diamond":
-        return /* @__PURE__ */ e.jsx("polygon", { points: `${o},${c - g} ${o + g},${c} ${o},${c + g} ${o - g},${c}`, ...f });
+        return /* @__PURE__ */ e.jsx("polygon", { points: `${o},${l - h} ${o + h},${l} ${o},${l + h} ${o - h},${l}`, ...f });
       case "cross":
-        return /* @__PURE__ */ e.jsx("path", { d: `M${o - g},${c} L${o + g},${c} M${o},${c - g} L${o},${c + g}`, fill: "none", stroke: l, strokeWidth: "2.5", strokeLinecap: "round", ...u, ...p });
+        return /* @__PURE__ */ e.jsx("path", { d: `M${o - h},${l} L${o + h},${l} M${o},${l - h} L${o},${l + h}`, fill: "none", stroke: a, strokeWidth: "2.5", strokeLinecap: "round", ...u, ...p });
       case "triangle":
-        return /* @__PURE__ */ e.jsx("polygon", { points: `${o},${c - g} ${o + g},${c + g * 0.85} ${o - g},${c + g * 0.85}`, ...f });
+        return /* @__PURE__ */ e.jsx("polygon", { points: `${o},${l - h} ${o + h},${l + h * 0.85} ${o - h},${l + h * 0.85}`, ...f });
       default:
-        return /* @__PURE__ */ e.jsx("circle", { cx: o, cy: c, r: g, ...f });
+        return /* @__PURE__ */ e.jsx("circle", { cx: o, cy: l, r: h, ...f });
     }
-  }, He = v.useMemo(() => !ze || !t || !Array.isArray(t.categories) ? null : t.categories.map(
+  }, Ye = v.useMemo(() => !Be || !t || !Array.isArray(t.categories) ? null : t.categories.map(
     /** @param {any} [_] @param {any} [catIndex] @returns {any} */
-    (o, c) => {
-      let l = 0;
+    (o, l) => {
+      let a = 0;
       return (t.series || []).forEach(
         /** @param {any} [s] @returns {any} */
         (u) => {
-          const p = u.values && u.values[c];
-          typeof p == "number" && Number.isFinite(p) && (l += Math.abs(p));
+          const p = u.values && u.values[l];
+          typeof p == "number" && Number.isFinite(p) && (a += Math.abs(p));
         }
-      ), l || 1;
+      ), a || 1;
     }
-  ), [ze, t]), Le = Array.isArray(t && t.icicleNodes) ? t.icicleNodes : [], at = Math.max(1, Number(t && t.icicleDepth) || 1), Fe = v.useRef(null), [kt, or] = v.useState(Nr), Z = Math.max(dn, Number.isFinite(kt) ? Math.floor(kt) : Nr);
+  ), [Be, t]), Ee = Array.isArray(t && t.icicleNodes) ? t.icicleNodes : [], it = Math.max(1, Number(t && t.icicleDepth) || 1), Oe = v.useRef(null), [mt, or] = v.useState(Nr), K = Math.max(dn, Number.isFinite(mt) ? Math.floor(mt) : Nr);
   v.useEffect(() => {
-    const o = Fe.current;
+    const o = Oe.current;
     if (!o) return;
-    const c = () => {
+    const l = () => {
       const u = o.clientWidth;
       u > 0 && or(u);
     };
-    if (c(), typeof ResizeObserver > "u") return;
-    const l = new ResizeObserver(c);
-    return l.observe(o), () => l.disconnect();
+    if (l(), typeof ResizeObserver > "u") return;
+    const a = new ResizeObserver(l);
+    return a.observe(o), () => a.disconnect();
   }, []);
-  const [be, ve] = v.useState(/* @__PURE__ */ new Set()), Je = v.useCallback((o) => {
+  const [be, ve] = v.useState(/* @__PURE__ */ new Set()), Qe = v.useCallback((o) => {
     ve(
       /** @param {any} [prev] @returns {any} */
-      (c) => {
-        const l = new Set(c);
-        return l.has(o) ? l.delete(o) : l.add(o), l;
+      (l) => {
+        const a = new Set(l);
+        return a.has(o) ? a.delete(o) : a.add(o), a;
       }
     );
-  }, []), [Ae, bt] = v.useState(null), Re = v.useCallback((o) => {
-    const c = o.target, l = c.getAttribute("data-tip-cat");
-    if (!l) {
-      bt(
+  }, []), [$e, ht] = v.useState(null), De = v.useCallback((o) => {
+    const l = o.target, a = l.getAttribute("data-tip-cat");
+    if (!a) {
+      ht(
         /** @param {any} [prev] @returns {any} */
-        (g) => g && null
+        (h) => h && null
       );
       return;
     }
     const p = o.currentTarget.getBoundingClientRect();
-    bt({
+    ht({
       x: o.clientX - p.left,
       y: o.clientY - p.top,
-      category: l,
-      series: c.getAttribute("data-tip-ser") || "",
-      value: c.getAttribute("data-tip-val") || "",
-      color: c.getAttribute("data-tip-color") || ""
+      category: a,
+      series: l.getAttribute("data-tip-ser") || "",
+      value: l.getAttribute("data-tip-val") || "",
+      color: l.getAttribute("data-tip-color") || ""
     });
-  }, []), wt = v.useCallback(() => bt(null), []), lt = v.useCallback((o) => {
-    if (!ke) return;
-    let c = o.target;
-    for (; c && c !== o.currentTarget; ) {
-      const l = c.getAttribute && c.getAttribute("data-chart-element-type");
-      if (l) {
-        ke(l, c.getAttribute("data-chart-element-id") || "");
+  }, []), jt = v.useCallback(() => ht(null), []), at = v.useCallback((o) => {
+    if (!we) return;
+    let l = o.target;
+    for (; l && l !== o.currentTarget; ) {
+      const a = l.getAttribute && l.getAttribute("data-chart-element-type");
+      if (a) {
+        we(a, l.getAttribute("data-chart-element-id") || "");
         return;
       }
-      c = c.parentElement;
+      l = l.parentElement;
     }
-  }, [ke]), Ye = Ae ? /* @__PURE__ */ e.jsxs("div", { style: {
+  }, [we]), Ve = $e ? /* @__PURE__ */ e.jsxs("div", { style: {
     position: "absolute",
-    left: Ae.x + 14 + 160 > Z ? Math.max(0, Ae.x - 174) : Ae.x + 14,
-    top: Ae.y - 10 < 0 ? Ae.y + 14 : Ae.y - 10,
+    left: $e.x + 14 + 160 > K ? Math.max(0, $e.x - 174) : $e.x + 14,
+    top: $e.y - 10 < 0 ? $e.y + 14 : $e.y - 10,
     pointerEvents: "none",
     zIndex: 10,
     background: r.surfaceBg || r.background || "#fff",
@@ -901,123 +901,123 @@ const zr = [
     boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
     whiteSpace: "nowrap"
   }, children: [
-    /* @__PURE__ */ e.jsx("div", { style: { fontWeight: 800, marginBottom: Ae.series ? "2px" : 0 }, children: Ae.category }),
-    Ae.series ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px" }, children: [
-      Ae.color ? /* @__PURE__ */ e.jsx("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: Ae.color, flexShrink: 0 } }) : null,
+    /* @__PURE__ */ e.jsx("div", { style: { fontWeight: 800, marginBottom: $e.series ? "2px" : 0 }, children: $e.category }),
+    $e.series ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px" }, children: [
+      $e.color ? /* @__PURE__ */ e.jsx("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: $e.color, flexShrink: 0 } }) : null,
       /* @__PURE__ */ e.jsxs("span", { children: [
-        Ae.series,
+        $e.series,
         ": ",
-        Ae.value
+        $e.value
       ] })
-    ] }) : Ae.value ? /* @__PURE__ */ e.jsx("div", { children: Ae.value }) : null
-  ] }) : null, [De, Ot] = v.useState(1), [ct, Et] = v.useState({ x: 0, y: 0 }), me = v.useRef(null), [St, yt] = v.useState(null), Tt = v.useCallback((o) => {
+    ] }) : $e.value ? /* @__PURE__ */ e.jsx("div", { children: $e.value }) : null
+  ] }) : null, [Ne, Ot] = v.useState(1), [lt, Lt] = v.useState({ x: 0, y: 0 }), me = v.useRef(null), [kt, gt] = v.useState(null), Tt = v.useCallback((o) => {
     o.preventDefault(), Ot(
       /** @param {any} [prev] @returns {any} */
-      (c) => {
-        const l = o.deltaY < 0 ? c * 1.15 : c / 1.15, u = Math.min(10, Math.max(1, l));
-        return u === 1 && Et({ x: 0, y: 0 }), u;
+      (l) => {
+        const a = o.deltaY < 0 ? l * 1.15 : l / 1.15, u = Math.min(10, Math.max(1, a));
+        return u === 1 && Lt({ x: 0, y: 0 }), u;
       }
     );
-  }, []), Ie = v.useCallback((o) => {
-    De <= 1 || o.button !== 0 || (me.current = { startX: o.clientX, startY: o.clientY, startPan: { ...ct } });
-  }, [De, ct]), Mt = v.useCallback((o) => {
+  }, []), He = v.useCallback((o) => {
+    Ne <= 1 || o.button !== 0 || (me.current = { startX: o.clientX, startY: o.clientY, startPan: { ...lt } });
+  }, [Ne, lt]), wt = v.useCallback((o) => {
     if (!me.current) return;
-    const c = o.clientX - me.current.startX, l = o.clientY - me.current.startY;
-    Et({ x: me.current.startPan.x + c, y: me.current.startPan.y + l });
-  }, []), Oe = v.useCallback(() => {
+    const l = o.clientX - me.current.startX, a = o.clientY - me.current.startY;
+    Lt({ x: me.current.startPan.x + l, y: me.current.startPan.y + a });
+  }, []), _e = v.useCallback(() => {
     me.current = null;
-  }, []), nt = v.useCallback(() => {
-    Ot(1), Et({ x: 0, y: 0 });
+  }, []), rt = v.useCallback(() => {
+    Ot(1), Lt({ x: 0, y: 0 });
   }, []), ut = v.useCallback((o) => {
-    Re(o), Mt(o);
-    const c = D && D.current;
-    if (c && typeof c.getScreenCTM == "function") {
-      const l = c.getScreenCTM();
-      if (l) {
-        const u = c.createSVGPoint();
+    De(o), wt(o);
+    const l = E && E.current;
+    if (l && typeof l.getScreenCTM == "function") {
+      const a = l.getScreenCTM();
+      if (a) {
+        const u = l.createSVGPoint();
         u.x = o.clientX, u.y = o.clientY;
-        const p = u.matrixTransform(l.inverse());
-        yt({ x: p.x, y: p.y });
+        const p = u.matrixTransform(a.inverse());
+        gt({ x: p.x, y: p.y });
       }
     }
-  }, [Re, Mt]), ir = v.useCallback(() => {
-    wt(), Oe(), yt(null);
-  }, [wt, Oe]), je = {
+  }, [De, wt]), ir = v.useCallback(() => {
+    jt(), _e(), gt(null);
+  }, [jt, _e]), je = {
     onMouseMove: ut,
     onMouseLeave: ir,
     onWheel: Tt,
-    onMouseDown: Ie,
-    onMouseUp: Oe,
-    onDoubleClick: nt
-  }, ar = De > 1 ? `scale(${De}) translate(${ct.x / De}px, ${ct.y / De}px)` : void 0, X = De > 1 ? { overflow: "hidden", cursor: "grab" } : void 0, et = De > 1 ? { transform: ar, transformOrigin: "center center" } : void 0, Se = St && n !== "icicle" && n !== "sunburst" && n !== "sankey" ? /* @__PURE__ */ e.jsxs("svg", { style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 5 }, viewBox: `0 0 ${Z} ${L}`, preserveAspectRatio: "xMidYMid meet", children: [
-    /* @__PURE__ */ e.jsx("line", { x1: St.x, y1: 0, x2: St.x, y2: L, stroke: r.textSec, strokeOpacity: "0.3", strokeDasharray: "4 3" }),
-    /* @__PURE__ */ e.jsx("line", { x1: 0, y1: St.y, x2: Z, y2: St.y, stroke: r.textSec, strokeOpacity: "0.3", strokeDasharray: "4 3" })
-  ] }) : null, Be = De > 1.05 ? /* @__PURE__ */ e.jsx("div", { style: { position: "absolute", top: 4, right: 4, zIndex: 12, background: r.surfaceBg || "#fff", border: `1px solid ${r.border}`, borderRadius: r.radiusSm || "8px", padding: "2px 7px", fontSize: "10px", fontWeight: 700, color: r.textSec, pointerEvents: "auto", cursor: "pointer" }, onClick: nt, title: "Reset zoom (or double-click chart)", children: /* @__PURE__ */ e.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: "4px" }, children: [
+    onMouseDown: He,
+    onMouseUp: _e,
+    onDoubleClick: rt
+  }, ar = Ne > 1 ? `scale(${Ne}) translate(${lt.x / Ne}px, ${lt.y / Ne}px)` : void 0, G = Ne > 1 ? { overflow: "hidden", cursor: "grab" } : void 0, Je = Ne > 1 ? { transform: ar, transformOrigin: "center center" } : void 0, Me = kt && n !== "icicle" && n !== "sunburst" && n !== "sankey" ? /* @__PURE__ */ e.jsxs("svg", { style: { position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 5 }, viewBox: `0 0 ${K} ${L}`, preserveAspectRatio: "xMidYMid meet", children: [
+    /* @__PURE__ */ e.jsx("line", { x1: kt.x, y1: 0, x2: kt.x, y2: L, stroke: r.textSec, strokeOpacity: "0.3", strokeDasharray: "4 3" }),
+    /* @__PURE__ */ e.jsx("line", { x1: 0, y1: kt.y, x2: K, y2: kt.y, stroke: r.textSec, strokeOpacity: "0.3", strokeDasharray: "4 3" })
+  ] }) : null, Re = Ne > 1.05 ? /* @__PURE__ */ e.jsx("div", { style: { position: "absolute", top: 4, right: 4, zIndex: 12, background: r.surfaceBg || "#fff", border: `1px solid ${r.border}`, borderRadius: r.radiusSm || "8px", padding: "2px 7px", fontSize: "10px", fontWeight: 700, color: r.textSec, pointerEvents: "auto", cursor: "pointer" }, onClick: rt, title: "Reset zoom (or double-click chart)", children: /* @__PURE__ */ e.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: "4px" }, children: [
     /* @__PURE__ */ e.jsxs("span", { children: [
-      Math.round(De * 100),
+      Math.round(Ne * 100),
       "%"
     ] }),
-    /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", transform: "scale(0.75)" }, children: /* @__PURE__ */ e.jsx(st.Close, {}) })
-  ] }) }) : null, [Ge, lr] = v.useState(!1), [vt, dr] = v.useState(""), Rt = v.useRef(null), [Gt, Ut] = v.useState(null), Kt = v.useRef(null);
+    /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", transform: "scale(0.75)" }, children: /* @__PURE__ */ e.jsx(nt.Close, {}) })
+  ] }) }) : null, [Ge, lr] = v.useState(!1), [bt, dr] = v.useState(""), Bt = v.useRef(null), [Gt, Ut] = v.useState(null), Kt = v.useRef(null);
   v.useEffect(() => {
-    const o = (l) => {
+    const o = (a) => {
       if (!Kt.current) return;
-      const { startX: u, startY: p, startPos: g, containerRect: k } = Kt.current, f = l.clientX - u, M = l.clientY - p, w = Math.max(0, Math.min(k.width - 40, g.x + f)), b = Math.max(0, Math.min(k.height - 20, g.y + M));
+      const { startX: u, startY: p, startPos: h, containerRect: k } = Kt.current, f = a.clientX - u, M = a.clientY - p, w = Math.max(0, Math.min(k.width - 40, h.x + f)), b = Math.max(0, Math.min(k.height - 20, h.y + M));
       Ut({ x: w, y: b });
-    }, c = () => {
+    }, l = () => {
       Kt.current = null;
     };
-    return window.addEventListener("mousemove", o), window.addEventListener("mouseup", c), () => {
-      window.removeEventListener("mousemove", o), window.removeEventListener("mouseup", c);
+    return window.addEventListener("mousemove", o), window.addEventListener("mouseup", l), () => {
+      window.removeEventListener("mousemove", o), window.removeEventListener("mouseup", l);
     };
   }, []);
-  const Dt = (o) => {
+  const Et = (o) => {
     if (Ge) return;
     o.preventDefault();
-    const c = o.currentTarget.parentElement;
-    if (!c) return;
-    const l = c.getBoundingClientRect(), u = Gt || {
-      x: l.width / 2 - 40,
+    const l = o.currentTarget.parentElement;
+    if (!l) return;
+    const a = l.getBoundingClientRect(), u = Gt || {
+      x: a.width / 2 - 40,
       y: 6
     };
     Kt.current = {
       startX: o.clientX,
       startY: o.clientY,
       startPos: u,
-      containerRect: l
+      containerRect: a
     };
   }, mr = () => {
-    typeof F == "function" && (dr(z || ""), lr(!0));
-  }, Nt = () => {
-    typeof F == "function" && F(vt), lr(!1);
+    typeof Y == "function" && (dr(z || ""), lr(!0));
+  }, Rt = () => {
+    typeof Y == "function" && Y(bt), lr(!1);
   };
   v.useEffect(() => {
-    Ge && Rt.current && Rt.current.focus();
+    Ge && Bt.current && Bt.current.focus();
   }, [Ge]);
-  const jr = Gt ? { left: `${Gt.x}px`, top: `${Gt.y}px` } : { left: "50%", top: "6px", transform: "translateX(-50%)" }, Ne = z || Ge ? /* @__PURE__ */ e.jsx(
+  const jr = Gt ? { left: `${Gt.x}px`, top: `${Gt.y}px` } : { left: "50%", top: "6px", transform: "translateX(-50%)" }, Pe = z || Ge ? /* @__PURE__ */ e.jsx(
     "div",
     {
-      onMouseDown: Dt,
+      onMouseDown: Et,
       onDoubleClick: mr,
-      onClick: ke && !Ge ? () => ke("title", "") : void 0,
+      onClick: we && !Ge ? () => we("title", "") : void 0,
       "data-chart-element-type": "title",
       style: {
         position: "absolute",
         ...jr,
         zIndex: 6,
-        cursor: Ge ? "text" : ke ? "pointer" : "grab",
+        cursor: Ge ? "text" : we ? "pointer" : "grab",
         userSelect: Ge ? "auto" : "none"
       },
       children: Ge ? /* @__PURE__ */ e.jsx(
         "input",
         {
-          ref: Rt,
+          ref: Bt,
           type: "text",
-          value: vt,
+          value: bt,
           onChange: (o) => dr(o.target.value),
-          onBlur: Nt,
+          onBlur: Rt,
           onKeyDown: (o) => {
-            o.key === "Enter" && Nt(), o.key === "Escape" && lr(!1);
+            o.key === "Enter" && Rt(), o.key === "Escape" && lr(!1);
           },
           onMouseDown: (o) => o.stopPropagation(),
           style: {
@@ -1047,7 +1047,7 @@ const zr = [
     if (n === "heatmap" || n === "icicle" || n === "sunburst" || n === "sankey" || n === "pie" || n === "donut" || n === "scatter" || n === "waterfall" || n === "combo" || n === "sparkline" || n === "bubble" || n === "radar" || n === "funnel" || n === "histogram" || rs.has(n)) return null;
     const o = Ke ? (t.stackedGroups || []).reduce(
       /** @param {any} [acc] @param {any} [group] @returns {any} */
-      (R, ie) => {
+      (D, ie) => {
         let se = 0, re = 0;
         return (ie.segments || []).forEach(
           /** @param {any} [segment] @returns {any} */
@@ -1055,12 +1055,12 @@ const zr = [
             const te = I && typeof I.value == "number" && Number.isFinite(I.value) ? I.value : null;
             te !== null && (te >= 0 ? se += te : re += te);
           }
-        ), R.push(se, re), R;
+        ), D.push(se, re), D;
       },
       []
-    ) : it ? (t.categories || []).reduce(
+    ) : ot ? (t.categories || []).reduce(
       /** @param {any} [acc] @param {any} [_] @param {any} [categoryIndex] @returns {any} */
-      (R, ie, se) => {
+      (D, ie, se) => {
         let re = 0, I = 0;
         return (t.series || []).forEach(
           /** @param {any} [series] @returns {any} */
@@ -1068,12 +1068,12 @@ const zr = [
             const ue = te && Array.isArray(te.values) ? te.values[se] : null;
             typeof ue != "number" || !Number.isFinite(ue) || (ue >= 0 ? re += ue : I += ue);
           }
-        ), R.push(re, I), R;
+        ), D.push(re, I), D;
       },
       []
-    ) : Bt ? t.categories.reduce(
+    ) : zt ? t.categories.reduce(
       /** @param {any} [acc] @param {any} [_] @param {any} [categoryIndex] @returns {any} */
-      (R, ie, se) => {
+      (D, ie, se) => {
         let re = 0, I = 0;
         return (t.series || []).forEach(
           /** @param {any} [series] @returns {any} */
@@ -1081,107 +1081,107 @@ const zr = [
             const ue = te && Array.isArray(te.values) ? te.values[se] : null;
             typeof ue != "number" || !Number.isFinite(ue) || (ue >= 0 ? re += ue : I += ue);
           }
-        ), R.push(re, I), R;
+        ), D.push(re, I), D;
       },
       []
     ) : (t.series || []).reduce(
       /** @param {any} [acc] @param {any} [series] @returns {any} */
-      (R, ie) => ((ie.values || []).forEach(
+      (D, ie) => ((ie.values || []).forEach(
         /** @param {any} [value] @returns {any} */
         (se) => {
-          typeof se == "number" && Number.isFinite(se) && R.push(se);
+          typeof se == "number" && Number.isFinite(se) && D.push(se);
         }
-      ), R),
+      ), D),
       []
     );
     if (o.length === 0) return null;
-    const c = !Ke && n === "bar" && Array.isArray(t.categoryBands) && t.categoryBands.length === t.categories.length && t.categoryBands.some(
+    const l = !Ke && n === "bar" && Array.isArray(t.categoryBands) && t.categoryBands.length === t.categories.length && t.categoryBands.some(
       /** @param {any} [band] @returns {any} */
-      (R) => R && R.outerLabel
+      (D) => D && D.outerLabel
     );
-    let l = Math.min(...o, 0), u = Math.max(...o, 0);
-    if (ze)
-      l = 0, u = 100;
+    let a = Math.min(...o, 0), u = Math.max(...o, 0);
+    if (Be)
+      a = 0, u = 100;
     else {
-      if (l === u) {
-        const R = Math.abs(u || 1) * 0.15 || 1;
-        l -= R, u += R;
+      if (a === u) {
+        const D = Math.abs(u || 1) * 0.15 || 1;
+        a -= D, u += D;
       }
-      Number.isFinite(Number(s)) && s !== "" && (l = Number(s)), Number.isFinite(Number(V)) && V !== "" && (u = Number(V)), l >= u && (u = l + 1);
+      Number.isFinite(Number(s)) && s !== "" && (a = Number(s)), Number.isFinite(Number(_)) && _ !== "" && (u = Number(_)), a >= u && (u = a + 1);
     }
-    const g = Ht(l, u, 5).map(
+    const h = Pt(a, u, 5).map(
       /** @param {any} [v] @returns {any} */
-      (R) => ze ? `${Math.round(R)}%` : P(R)
+      (D) => Be ? `${Math.round(D)}%` : P(D)
     ).reduce(
       /** @param {any} [maxWidth] @param {any} [label] @returns {any} */
-      (R, ie) => Math.max(R, $t(ie)),
+      (D, ie) => Math.max(D, Ct(ie)),
       0
     ), k = Ke ? (t.stackedGroups || []).map(
       /** @param {any} [group] @returns {any} */
-      (R) => pe(R && R.label, 22)
-    ) : c ? (t.categoryBands || []).map(
+      (D) => xe(D && D.label, 22)
+    ) : l ? (t.categoryBands || []).map(
       /** @param {any} [band] @returns {any} */
-      (R) => pe(R && R.innerLabel, 18)
+      (D) => xe(D && D.innerLabel, 18)
     ) : (t.categories || []).map(
       /** @param {any} [category] @returns {any} */
-      (R) => pe(R, 22)
-    ), f = c ? (t.categoryBands || []).map(
+      (D) => xe(D, 22)
+    ), f = l ? (t.categoryBands || []).map(
       /** @param {any} [band] @returns {any} */
-      (R) => pe(R && R.outerLabel, 18)
+      (D) => xe(D && D.outerLabel, 18)
     ) : [], M = k.reduce(
       /** @param {any} [maxWidth] @param {any} [label] @returns {any} */
-      (R, ie) => Math.max(R, $t(ie)),
+      (D, ie) => Math.max(D, Ct(ie)),
       0
     ), w = f.reduce(
       /** @param {any} [maxWidth] @param {any} [label] @returns {any} */
-      (R, ie) => Math.max(R, $t(ie, 11)),
+      (D, ie) => Math.max(D, Ct(ie, 11)),
       0
     ), b = dt ? Math.max(
-      c ? 176 : 132,
-      c ? w + M + 38 : M + 22
-    ) : Math.max(66, g + 18), H = Qe === 0 ? 40 : Qe <= 30 ? 62 : Qe <= 45 ? 80 : Qe <= 60 ? 98 : 118, _ = dt ? { top: 24, right: 18, bottom: 42, left: b } : { top: 24, right: 18, bottom: c ? 118 : H, left: b }, A = Z - _.left - _.right, j = L - _.top - _.bottom, E = n === "bar" ? 0 : Math.min(Math.max(0, l), u), N = u - l || 1, Y = dt ? null : (
+      l ? 176 : 132,
+      l ? w + M + 38 : M + 22
+    ) : Math.max(66, h + 18), H = qe === 0 ? 40 : qe <= 30 ? 62 : qe <= 45 ? 80 : qe <= 60 ? 98 : 118, V = dt ? { top: 24, right: 18, bottom: 42, left: b } : { top: 24, right: 18, bottom: l ? 118 : H, left: b }, A = K - V.left - V.right, j = L - V.top - V.bottom, R = n === "bar" ? 0 : Math.min(Math.max(0, a), u), N = u - a || 1, F = dt ? null : (
       /** @param {any} [value] @returns {any} */
-      ((R) => _.top + (u - R) / N * j)
-    ), T = dt ? (
+      ((D) => V.top + (u - D) / N * j)
+    ), U = dt ? (
       /** @param {any} [value] @returns {any} */
-      ((R) => _.left + (R - l) / N * A)
-    ) : null, oe = Y ? Y(E) : null, y = T ? T(E) : null, q = Math.max(t.categories.length, 1), ne = (dt ? j : A) / q, W = Math.max(10, ne * 0.72);
+      ((D) => V.left + (D - a) / N * A)
+    ) : null, oe = F ? F(R) : null, y = U ? U(R) : null, q = Math.max(t.categories.length, 1), ne = (dt ? j : A) / q, $ = Math.max(10, ne * 0.72);
     return {
-      margin: _,
+      margin: V,
       plotWidth: A,
       plotHeight: j,
       baselineY: oe,
       baselineX: y,
-      scaleY: Y,
-      scaleX: T,
+      scaleY: F,
+      scaleX: U,
       step: ne,
-      groupWidth: W,
-      minValue: l,
+      groupWidth: $,
+      minValue: a,
       maxValue: u,
-      hasHierarchicalBands: c,
+      hasHierarchicalBands: l,
       horizontalBarMode: dt
     };
-  }, [a, t, n, Bt, Ke, it, dt, L, Z, ze, s, V, Qe, P]), Pt = v.useMemo(() => {
+  }, [i, t, n, zt, Ke, ot, dt, L, K, Be, s, _, qe, P]), Dt = v.useMemo(() => {
     if (!x || x.horizontalBarMode || x.hasHierarchicalBands)
       return { visibleIndexes: null, maxChars: 20, stride: 1 };
     const o = Array.isArray(t && t.categories) ? t.categories : [];
     if (o.length <= 1) return { visibleIndexes: null, maxChars: 20, stride: 1 };
-    const c = x.step < 42 ? 12 : x.step < 70 ? 16 : 20, l = o.reduce(
+    const l = x.step < 42 ? 12 : x.step < 70 ? 16 : 20, a = o.reduce(
       /** @param {any} [width] @param {any} [category] @returns {any} */
-      (w, b) => Math.max(w, $t(pe(b, c), 11)),
+      (w, b) => Math.max(w, Ct(xe(b, l), 11)),
       0
-    ), u = Math.abs(Qe) * (Math.PI / 180), p = Qe === 0 ? l : Math.abs(Math.cos(u)) * l + Math.abs(Math.sin(u)) * 12, g = Math.max(1, Math.ceil((p + 12) / Math.max(x.step, 1)));
-    if (g === 1) return { visibleIndexes: null, maxChars: c, stride: g };
+    ), u = Math.abs(qe) * (Math.PI / 180), p = qe === 0 ? a : Math.abs(Math.cos(u)) * a + Math.abs(Math.sin(u)) * 12, h = Math.max(1, Math.ceil((p + 12) / Math.max(x.step, 1)));
+    if (h === 1) return { visibleIndexes: null, maxChars: l, stride: h };
     const k = /* @__PURE__ */ new Set();
-    for (let w = 0; w < o.length; w += g) k.add(w);
-    const f = o.length - 1, M = Math.floor(f / g) * g;
-    return f - M >= Math.ceil(g * 0.6) && k.add(f), { visibleIndexes: k, maxChars: c, stride: g };
-  }, [Qe, x, t]);
+    for (let w = 0; w < o.length; w += h) k.add(w);
+    const f = o.length - 1, M = Math.floor(f / h) * h;
+    return f - M >= Math.ceil(h * 0.6) && k.add(f), { visibleIndexes: k, maxChars: l, stride: h };
+  }, [qe, x, t]);
   if (n === "sparkline")
     return /* @__PURE__ */ e.jsxs(
       "div",
       {
-        ref: Fe,
+        ref: Oe,
         "data-chart-sparkline-surface": "true",
         style: {
           position: "relative",
@@ -1197,24 +1197,24 @@ const zr = [
               theme: r,
               chartHeight: L,
               paletteColors: le,
-              valueFormat: J,
-              referenceLines: G
+              valueFormat: Q,
+              referenceLines: X
             }
           ),
-          Ne
+          Pe
         ]
       }
     );
   if (n === "icicle") {
-    if (Le.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Icicle charts need hierarchical rows and a numeric measure.", theme: r, chartHeight: L });
-    const o = L / at, c = an(Le, 0, Z, 0, o, []);
-    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
+    if (Ee.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Icicle charts need hierarchical rows and a numeric measure.", theme: r, chartHeight: L });
+    const o = L / it, l = an(Ee, 0, K, 0, o, []);
+    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
       /* @__PURE__ */ e.jsx(
         "svg",
         {
-          ref: D,
-          viewBox: `0 0 ${Z} ${L}`,
+          ref: E,
+          viewBox: `0 0 ${K} ${L}`,
           preserveAspectRatio: "xMidYMid meet",
           style: {
             width: "100%",
@@ -1224,72 +1224,72 @@ const zr = [
           },
           role: "img",
           "aria-label": t.title || "Icicle chart",
-          children: c.map(
+          children: l.map(
             /** @param {any} [node] @param {any} [index] @returns {any} */
-            (l, u) => {
-              const p = Ce(Math.max(0, l.depth - 1), r, le), g = l.width >= 54;
+            (a, u) => {
+              const p = Ae(Math.max(0, a.depth - 1), r, le), h = a.width >= 54;
               return /* @__PURE__ */ e.jsxs(
                 "g",
                 {
                   onClick: () => {
-                    typeof S == "function" && S(l);
+                    typeof S == "function" && S(a);
                   },
                   style: typeof S == "function" ? { cursor: "pointer" } : void 0,
                   children: [
                     /* @__PURE__ */ e.jsx(
                       "rect",
                       {
-                        x: l.x,
-                        y: l.y,
-                        width: Math.max(1, l.width - 1),
-                        height: Math.max(20, l.height - 2),
+                        x: a.x,
+                        y: a.y,
+                        width: Math.max(1, a.width - 1),
+                        height: Math.max(20, a.height - 2),
                         rx: "4",
                         fill: p,
                         opacity: "0.86",
                         stroke: r.surfaceBg || r.background || "#fff",
                         strokeWidth: "1",
-                        "data-tip-cat": l.label || "",
-                        "data-tip-val": typeof l.value == "number" ? P(l.value) : "",
+                        "data-tip-cat": a.label || "",
+                        "data-tip-val": typeof a.value == "number" ? P(a.value) : "",
                         "data-tip-color": p
                       }
                     ),
-                    g ? /* @__PURE__ */ e.jsx(
+                    h ? /* @__PURE__ */ e.jsx(
                       "text",
                       {
-                        x: l.x + 8,
-                        y: l.y + Math.min(l.height - 10, 22),
+                        x: a.x + 8,
+                        y: a.y + Math.min(a.height - 10, 22),
                         textAnchor: "start",
                         fontSize: "11",
                         fontWeight: "700",
                         fill: "#fff",
                         style: { pointerEvents: "none" },
-                        children: pe(l.label, Math.max(6, Math.floor(l.width / 9)))
+                        children: xe(a.label, Math.max(6, Math.floor(a.width / 9)))
                       }
                     ) : null
                   ]
                 },
-                `icicle-node-${l.rowPath || u}`
+                `icicle-node-${a.rowPath || u}`
               );
             }
           )
         }
       ),
-      Ne,
-      Se,
-      Ye,
-      Be
+      Pe,
+      Me,
+      Ve,
+      Re
     ] }) });
   }
   if (n === "sunburst") {
-    if (Le.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Sunburst charts need hierarchical rows and a numeric measure.", theme: r, chartHeight: L });
-    const o = Math.min(Z, L) / 2 - 18, c = Z / 2, l = L / 2, u = o / Math.max(at, 1), p = ln(Le, -Math.PI / 2, Math.PI * 3 / 2, 1, u, []);
-    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
+    if (Ee.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Sunburst charts need hierarchical rows and a numeric measure.", theme: r, chartHeight: L });
+    const o = Math.min(K, L) / 2 - 18, l = K / 2, a = L / 2, u = o / Math.max(it, 1), p = ln(Ee, -Math.PI / 2, Math.PI * 3 / 2, 1, u, []);
+    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
       /* @__PURE__ */ e.jsx(
         "svg",
         {
-          ref: D,
-          viewBox: `0 0 ${Z} ${L}`,
+          ref: E,
+          viewBox: `0 0 ${K} ${L}`,
           preserveAspectRatio: "xMidYMid meet",
           style: {
             width: "100%",
@@ -1301,13 +1301,13 @@ const zr = [
           "aria-label": t.title || "Sunburst chart",
           children: p.map(
             /** @param {any} [node] @param {any} [index] @returns {any} */
-            (g, k) => {
-              const f = Ce(Math.max(0, g.depth - 1), r, le), M = Pr(c, l, g.innerRadius, g.outerRadius, g.startAngle, g.endAngle), w = g.startAngle + (g.endAngle - g.startAngle) / 2, b = g.innerRadius + (g.outerRadius - g.innerRadius) / 2, H = cr(c, l, b, w), _ = g.endAngle - g.startAngle, A = _ > 0.2 && g.outerRadius - g.innerRadius >= 18;
+            (h, k) => {
+              const f = Ae(Math.max(0, h.depth - 1), r, le), M = Pr(l, a, h.innerRadius, h.outerRadius, h.startAngle, h.endAngle), w = h.startAngle + (h.endAngle - h.startAngle) / 2, b = h.innerRadius + (h.outerRadius - h.innerRadius) / 2, H = cr(l, a, b, w), V = h.endAngle - h.startAngle, A = V > 0.2 && h.outerRadius - h.innerRadius >= 18;
               return /* @__PURE__ */ e.jsxs(
                 "g",
                 {
                   onClick: () => {
-                    typeof S == "function" && S(g);
+                    typeof S == "function" && S(h);
                   },
                   style: typeof S == "function" ? { cursor: "pointer" } : void 0,
                   children: [
@@ -1319,8 +1319,8 @@ const zr = [
                         opacity: "0.88",
                         stroke: r.surfaceBg || r.background || "#fff",
                         strokeWidth: "1",
-                        "data-tip-cat": g.label || "",
-                        "data-tip-val": typeof g.value == "number" ? P(g.value) : "",
+                        "data-tip-cat": h.label || "",
+                        "data-tip-val": typeof h.value == "number" ? P(h.value) : "",
                         "data-tip-color": f
                       }
                     ),
@@ -1334,37 +1334,37 @@ const zr = [
                         fontWeight: "700",
                         fill: "#fff",
                         style: { pointerEvents: "none" },
-                        children: pe(g.label, Math.max(5, Math.floor(_ * 24)))
+                        children: xe(h.label, Math.max(5, Math.floor(V * 24)))
                       }
                     ) : null
                   ]
                 },
-                `sunburst-node-${g.rowPath || k}`
+                `sunburst-node-${h.rowPath || k}`
               );
             }
           )
         }
       ),
-      Ne,
-      Se,
-      Ye,
-      Be
+      Pe,
+      Me,
+      Ve,
+      Re
     ] }) });
   }
   if (n === "sankey") {
-    const o = Array.isArray(t && t.sankeyNodes) ? t.sankeyNodes : [], c = Array.isArray(t && t.sankeyLinks) ? t.sankeyLinks : [];
-    if (o.length === 0 || c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Sankey charts need expanded hierarchical rows with child flows.", theme: r, chartHeight: L });
-    const l = cn(o, c, Z, L), u = l.nodes.length > 0 ? Math.max(...l.nodes.map(
+    const o = Array.isArray(t && t.sankeyNodes) ? t.sankeyNodes : [], l = Array.isArray(t && t.sankeyLinks) ? t.sankeyLinks : [];
+    if (o.length === 0 || l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Sankey charts need expanded hierarchical rows with child flows.", theme: r, chartHeight: L });
+    const a = cn(o, l, K, L), u = a.nodes.length > 0 ? Math.max(...a.nodes.map(
       /** @param {any} [n] @returns {any} */
       (p) => p.x
     )) : 0;
-    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
+    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
       /* @__PURE__ */ e.jsxs(
         "svg",
         {
-          ref: D,
-          viewBox: `0 0 ${Z} ${L}`,
+          ref: E,
+          viewBox: `0 0 ${K} ${L}`,
           preserveAspectRatio: "xMidYMid meet",
           style: {
             width: "100%",
@@ -1376,9 +1376,9 @@ const zr = [
           role: "img",
           "aria-label": t.title || "Sankey chart",
           children: [
-            l.links.map(
+            a.links.map(
               /** @param {any} [link] @param {any} [index] @returns {any} */
-              (p, g) => {
+              (p, h) => {
                 const k = p.sourceNode.x + p.sourceNode.width, f = p.targetNode.x, M = k + (f - k) / 2, w = [
                   `M ${k} ${p.sourceY}`,
                   `C ${M} ${p.sourceY}, ${M} ${p.targetY}, ${f} ${p.targetY}`
@@ -1394,14 +1394,14 @@ const zr = [
                     "data-tip-cat": `${p.sourceNode.label || ""} → ${p.targetNode.label || ""}`,
                     "data-tip-val": typeof p.value == "number" ? P(p.value) : ""
                   },
-                  `sankey-link-${p.source}-${p.target}-${g}`
+                  `sankey-link-${p.source}-${p.target}-${h}`
                 );
               }
             ),
-            l.nodes.map(
+            a.nodes.map(
               /** @param {any} [node] @param {any} [index] @returns {any} */
-              (p, g) => {
-                const k = Ce(Math.max(0, p.depth - 1), r, le);
+              (p, h) => {
+                const k = Ae(Math.max(0, p.depth - 1), r, le);
                 return /* @__PURE__ */ e.jsxs(
                   "g",
                   {
@@ -1437,66 +1437,66 @@ const zr = [
                           fill: r.text,
                           fontWeight: "700",
                           style: { pointerEvents: "none" },
-                          children: pe(p.label, 24)
+                          children: xe(p.label, 24)
                         }
                       )
                     ]
                   },
-                  `sankey-node-${p.rowPath || g}`
+                  `sankey-node-${p.rowPath || h}`
                 );
               }
             )
           ]
         }
       ),
-      Ne,
-      Se,
-      Ye,
-      Be
+      Pe,
+      Me,
+      Ve,
+      Re
     ] }) });
   }
   if (n === "pie" || n === "donut") {
-    const o = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null, c = Array.isArray(t && t.categories) ? t.categories : [];
-    if (!o || c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Pie charts need categories and at least one numeric measure.", theme: r, chartHeight: L });
-    const l = c.map(
+    const o = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null, l = Array.isArray(t && t.categories) ? t.categories : [];
+    if (!o || l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Pie charts need categories and at least one numeric measure.", theme: r, chartHeight: L });
+    const a = l.map(
       /** @param {any} [category] @param {any} [index] @returns {any} */
       (A, j) => {
-        const E = o.values[j], N = typeof E == "number" && Number.isFinite(E) ? E : 0;
+        const R = o.values[j], N = typeof R == "number" && Number.isFinite(R) ? R : 0;
         return { category: A, value: Math.abs(N), originalValue: N, index: j };
       }
     ).filter(
       /** @param {any} [slice] @returns {any} */
       (A) => A.value > 0 && !be.has(A.category)
-    ), u = l.reduce(
+    ), u = a.reduce(
       /** @param {any} [sum] @param {any} [slice] @returns {any} */
       (A, j) => A + j.value,
       0
     );
     if (u === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "All values are zero — nothing to display.", theme: r, chartHeight: L });
-    const p = n === "donut", g = Math.min(Z, L) / 2 - 24, k = p ? g * 0.52 : 0, f = Z / 2, M = L / 2, w = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
+      return /* @__PURE__ */ e.jsx(Se, { message: "All values are zero — nothing to display.", theme: r, chartHeight: L });
+    const p = n === "donut", h = Math.min(K, L) / 2 - 24, k = p ? h * 0.52 : 0, f = K / 2, M = L / 2, w = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
     let b = -Math.PI / 2;
-    const H = l.map(
+    const H = a.map(
       /** @param {any} [slice] @returns {any} */
       (A) => {
-        const j = A.value / u, E = j * Math.PI * 2, N = b, Y = b + E;
-        return b = Y, { ...A, startAngle: N, endAngle: Y, fraction: j };
+        const j = A.value / u, R = j * Math.PI * 2, N = b, F = b + R;
+        return b = F, { ...A, startAngle: N, endAngle: F, fraction: j };
       }
-    ), _ = H.map(
+    ), V = H.map(
       /** @param {any} [slice] @returns {any} */
       (A) => ({
         label: `${A.category} (${(A.fraction * 100).toFixed(1)}%)`,
-        color: Ce(A.index, r, le)
+        color: Ae(A.index, r, le)
       })
     );
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
         /* @__PURE__ */ e.jsxs(
           "svg",
           {
-            ref: D,
-            viewBox: `0 0 ${Z} ${L}`,
+            ref: E,
+            viewBox: `0 0 ${K} ${L}`,
             preserveAspectRatio: "xMidYMid meet",
             style: {
               width: "100%",
@@ -1510,7 +1510,7 @@ const zr = [
               H.map(
                 /** @param {any} [slice] @returns {any} */
                 (A) => {
-                  const j = Ce(A.index, r, le), E = Pr(f, M, k, g, A.startAngle, A.endAngle), N = A.startAngle + (A.endAngle - A.startAngle) / 2, Y = p ? k + (g - k) / 2 : g * 0.62, T = cr(f, M, Y, N), oe = A.endAngle - A.startAngle > 0.3, y = cr(f, M, g + (We ? 26 : 14), N), q = A.endAngle - A.startAngle > 0.15, ne = w[A.index] || null;
+                  const j = Ae(A.index, r, le), R = Pr(f, M, k, h, A.startAngle, A.endAngle), N = A.startAngle + (A.endAngle - A.startAngle) / 2, F = p ? k + (h - k) / 2 : h * 0.62, U = cr(f, M, F, N), oe = A.endAngle - A.startAngle > 0.3, y = cr(f, M, h + (Xe ? 26 : 14), N), q = A.endAngle - A.startAngle > 0.15, ne = w[A.index] || null;
                   return /* @__PURE__ */ e.jsxs(
                     "g",
                     {
@@ -1522,7 +1522,7 @@ const zr = [
                         /* @__PURE__ */ e.jsx(
                           "path",
                           {
-                            d: E,
+                            d: R,
                             fill: j,
                             opacity: "0.9",
                             stroke: r.surfaceBg || r.background || "#fff",
@@ -1536,8 +1536,8 @@ const zr = [
                         oe ? /* @__PURE__ */ e.jsxs(
                           "text",
                           {
-                            x: T.x,
-                            y: T.y,
+                            x: U.x,
+                            y: U.y,
                             textAnchor: "middle",
                             dominantBaseline: "central",
                             fontSize: "10",
@@ -1550,13 +1550,13 @@ const zr = [
                             ]
                           }
                         ) : null,
-                        (C || We) && q ? /* @__PURE__ */ e.jsxs("g", { children: [
-                          We ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+                        (C || Xe) && q ? /* @__PURE__ */ e.jsxs("g", { children: [
+                          Xe ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                             /* @__PURE__ */ e.jsx(
                               "line",
                               {
-                                x1: cr(f, M, g * 0.97, N).x,
-                                y1: cr(f, M, g * 0.97, N).y,
+                                x1: cr(f, M, h * 0.97, N).x,
+                                y1: cr(f, M, h * 0.97, N).y,
                                 x2: y.x,
                                 y2: y.y,
                                 stroke: j,
@@ -1574,7 +1574,7 @@ const zr = [
                                 fontWeight: "700",
                                 fill: r.textSec,
                                 style: { pointerEvents: "none" },
-                                children: pe(A.category, 14)
+                                children: xe(A.category, 14)
                               }
                             )
                           ] }) : null,
@@ -1582,7 +1582,7 @@ const zr = [
                             "text",
                             {
                               x: y.x,
-                              y: We ? y.y + 14 : y.y,
+                              y: Xe ? y.y + 14 : y.y,
                               textAnchor: N > Math.PI / 2 && N < 3 * Math.PI / 2 ? "end" : "start",
                               dominantBaseline: "central",
                               fontSize: "9",
@@ -1616,22 +1616,22 @@ const zr = [
             ]
           }
         ),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: _, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: V, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "bubble") {
     const o = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (I) => !be.has(I.name)
-    ) : [], c = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
+    ) : [], l = Array.isArray(t && t.categories) ? t.categories : [], a = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
     if (o.length < 2)
-      return /* @__PURE__ */ e.jsx(we, { message: "Bubble charts need at least two measures (X and Y). A third measure sets bubble size.", theme: r, chartHeight: L });
-    const u = o[0], p = o[1], g = o[2] || null, k = (u.values || []).filter(
+      return /* @__PURE__ */ e.jsx(Se, { message: "Bubble charts need at least two measures (X and Y). A third measure sets bubble size.", theme: r, chartHeight: L });
+    const u = o[0], p = o[1], h = o[2] || null, k = (u.values || []).filter(
       /** @param {any} [v] @returns {any} */
       (I) => typeof I == "number" && Number.isFinite(I)
     ), f = (p.values || []).filter(
@@ -1639,7 +1639,7 @@ const zr = [
       (I) => typeof I == "number" && Number.isFinite(I)
     );
     if (k.length === 0 || f.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Not enough numeric data for a bubble chart.", theme: r, chartHeight: L });
+      return /* @__PURE__ */ e.jsx(Se, { message: "Not enough numeric data for a bubble chart.", theme: r, chartHeight: L });
     let M = Math.min(...k), w = Math.max(...k), b = Math.min(...f), H = Math.max(...f);
     if (M === w) {
       const I = Math.abs(w || 1) * 0.15 || 1;
@@ -1649,55 +1649,55 @@ const zr = [
       const I = Math.abs(H || 1) * 0.15 || 1;
       b -= I, H += I;
     }
-    const _ = (w - M) * 0.08, A = (H - b) * 0.08;
-    M -= _, w += _, b -= A, H += A;
-    const j = g ? (g.values || []).filter(
+    const V = (w - M) * 0.08, A = (H - b) * 0.08;
+    M -= V, w += V, b -= A, H += A;
+    const j = h ? (h.values || []).filter(
       /** @param {any} [v] @returns {any} */
       (I) => typeof I == "number" && Number.isFinite(I)
-    ) : [], E = j.length ? Math.min(...j) : 0, Y = (j.length ? Math.max(...j) : 1) - E || 1, T = (I) => {
-      if (!g) return 7;
-      const te = g.values && g.values[I];
-      return typeof te != "number" || !Number.isFinite(te) ? 7 : 4 + (te - E) / Y * 20;
-    }, y = { top: 24, right: 20, bottom: 64, left: Math.max(52, $t(P(H), 11) + 16) }, q = Z - y.left - y.right, ne = L - y.top - y.bottom, W = (I) => y.left + (I - M) / (w - M) * q, R = (I) => y.top + (H - I) / (H - b) * ne, ie = Ht(M, w, 5), se = Ht(b, H, 5), re = ye(p.name, 0);
+    ) : [], R = j.length ? Math.min(...j) : 0, F = (j.length ? Math.max(...j) : 1) - R || 1, U = (I) => {
+      if (!h) return 7;
+      const te = h.values && h.values[I];
+      return typeof te != "number" || !Number.isFinite(te) ? 7 : 4 + (te - R) / F * 20;
+    }, y = { top: 24, right: 20, bottom: 64, left: Math.max(52, Ct(P(H), 11) + 16) }, q = K - y.left - y.right, ne = L - y.top - y.bottom, $ = (I) => y.left + (I - M) / (w - M) * q, D = (I) => y.top + (H - I) / (H - b) * ne, ie = Pt(M, w, 5), se = Pt(b, H, 5), re = ye(p.name, 0);
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
-        /* @__PURE__ */ e.jsxs("svg", { ref: D, viewBox: `0 0 ${Z} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", overflow: "visible", ...et }, children: [
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
+        /* @__PURE__ */ e.jsxs("svg", { ref: E, viewBox: `0 0 ${K} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", overflow: "visible", ...Je }, children: [
           se.map(
             /** @param {any} [tick] @param {any} [i] @returns {any} */
             (I, te) => /* @__PURE__ */ e.jsxs("g", { children: [
-              /* @__PURE__ */ e.jsx("line", { x1: y.left, y1: R(I), x2: Z - y.right, y2: R(I), stroke: r.border, strokeDasharray: "3 4" }),
-              /* @__PURE__ */ e.jsx("text", { x: y.left - 8, y: R(I) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, children: P(I) })
+              /* @__PURE__ */ e.jsx("line", { x1: y.left, y1: D(I), x2: K - y.right, y2: D(I), stroke: r.border, strokeDasharray: "3 4" }),
+              /* @__PURE__ */ e.jsx("text", { x: y.left - 8, y: D(I) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, children: P(I) })
             ] }, `y-${te}`)
           ),
           ie.map(
             /** @param {any} [tick] @param {any} [i] @returns {any} */
             (I, te) => /* @__PURE__ */ e.jsxs("g", { children: [
-              /* @__PURE__ */ e.jsx("line", { x1: W(I), y1: y.top, x2: W(I), y2: L - y.bottom, stroke: r.border, strokeDasharray: "3 4" }),
-              /* @__PURE__ */ e.jsx("text", { x: W(I), y: L - y.bottom + 18, textAnchor: "middle", fontSize: "11", fill: r.textSec, children: P(I) })
+              /* @__PURE__ */ e.jsx("line", { x1: $(I), y1: y.top, x2: $(I), y2: L - y.bottom, stroke: r.border, strokeDasharray: "3 4" }),
+              /* @__PURE__ */ e.jsx("text", { x: $(I), y: L - y.bottom + 18, textAnchor: "middle", fontSize: "11", fill: r.textSec, children: P(I) })
             ] }, `x-${te}`)
           ),
-          /* @__PURE__ */ e.jsx("line", { x1: y.left, y1: L - y.bottom, x2: Z - y.right, y2: L - y.bottom, stroke: r.border }),
+          /* @__PURE__ */ e.jsx("line", { x1: y.left, y1: L - y.bottom, x2: K - y.right, y2: L - y.bottom, stroke: r.border }),
           /* @__PURE__ */ e.jsx("line", { x1: y.left, y1: y.top, x2: y.left, y2: L - y.bottom, stroke: r.border }),
-          /* @__PURE__ */ e.jsx("text", { x: Z / 2, y: L - 8, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, children: u.name }),
-          K ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (y.top + L - y.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(y.top + L - y.bottom) / 2})`, children: K }) : null,
+          /* @__PURE__ */ e.jsx("text", { x: K / 2, y: L - 8, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, children: u.name }),
+          Z ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (y.top + L - y.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(y.top + L - y.bottom) / 2})`, children: Z }) : null,
           (u.values || []).map(
             /** @param {any} [xVal] @param {any} [i] @returns {any} */
             (I, te) => {
               const ue = p.values[te];
               if (typeof I != "number" || !Number.isFinite(I) || typeof ue != "number" || !Number.isFinite(ue)) return null;
-              const Pe = T(te), qt = c[te] || `Point ${te + 1}`, mt = g ? ` | ${g.name}: ${P(g.values[te])}` : "", Qt = { "data-tip-cat": qt, "data-tip-ser": `${p.name} (X:${P(I)})${mt}`, "data-tip-val": P(ue), "data-tip-color": re }, It = l[te];
+              const Ie = U(te), qt = l[te] || `Point ${te + 1}`, yt = h ? ` | ${h.name}: ${P(h.values[te])}` : "", Qt = { "data-tip-cat": qt, "data-tip-ser": `${p.name} (X:${P(I)})${yt}`, "data-tip-val": P(ue), "data-tip-color": re }, Nt = a[te];
               return /* @__PURE__ */ e.jsx(
                 "circle",
                 {
-                  cx: W(I),
-                  cy: R(ue),
-                  r: Pe,
+                  cx: $(I),
+                  cy: D(ue),
+                  r: Ie,
                   fill: re,
                   opacity: "0.72",
                   stroke: r.surfaceBg || r.background || "#fff",
                   strokeWidth: "1.5",
-                  style: typeof S == "function" && It ? { cursor: "pointer" } : void 0,
-                  onClick: typeof S == "function" && It ? () => S(It) : void 0,
+                  style: typeof S == "function" && Nt ? { cursor: "pointer" } : void 0,
+                  onClick: typeof S == "function" && Nt ? () => S(Nt) : void 0,
                   ...Qt
                 },
                 `bubble-${te}`
@@ -1709,209 +1709,209 @@ const zr = [
             (I, te) => {
               const ue = p.values[te];
               if (typeof I != "number" || !Number.isFinite(I) || typeof ue != "number" || !Number.isFinite(ue)) return null;
-              const Pe = T(te);
-              return /* @__PURE__ */ e.jsx("text", { x: W(I), y: R(ue) - Pe - 4, textAnchor: "middle", fontSize: "9", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: c[te] || P(ue) }, `bubble-lbl-${te}`);
+              const Ie = U(te);
+              return /* @__PURE__ */ e.jsx("text", { x: $(I), y: D(ue) - Ie - 4, textAnchor: "middle", fontSize: "9", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: l[te] || P(ue) }, `bubble-lbl-${te}`);
             }
           )
         ] }),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: [{ label: `${u.name} vs ${p.name}${g ? ` (size: ${g.name})` : ""}`, color: re }], theme: r, hiddenSet: be, onToggle: Je, position: _e }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: [{ label: `${u.name} vs ${p.name}${h ? ` (size: ${h.name})` : ""}`, color: re }], theme: r, hiddenSet: be, onToggle: Qe, position: We }) : null
     ] });
   }
   if (n === "radar") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (A) => !be.has(A.name)
     ) : [];
     if (o.length < 3)
-      return /* @__PURE__ */ e.jsx(we, { message: "Radar charts need at least 3 categories (spokes).", theme: r, chartHeight: L });
-    if (c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Radar charts need at least one measure series.", theme: r, chartHeight: L });
-    const l = c.flatMap(
+      return /* @__PURE__ */ e.jsx(Se, { message: "Radar charts need at least 3 categories (spokes).", theme: r, chartHeight: L });
+    if (l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Radar charts need at least one measure series.", theme: r, chartHeight: L });
+    const a = l.flatMap(
       /** @param {any} [s] @returns {any} */
       (A) => (A.values || []).filter(
         /** @param {any} [v] @returns {any} */
         (j) => typeof j == "number" && Number.isFinite(j)
       )
-    ), u = l.length ? Math.max(...l, 0) : 1, p = 60, g = Z / 2, k = L / 2, f = Math.min(g, k) - p, M = o.length, w = 2 * Math.PI / M, b = (A, j) => {
-      const E = A * w - Math.PI / 2, N = f * (j / (u || 1));
-      return { x: g + N * Math.cos(E), y: k + N * Math.sin(E) };
+    ), u = a.length ? Math.max(...a, 0) : 1, p = 60, h = K / 2, k = L / 2, f = Math.min(h, k) - p, M = o.length, w = 2 * Math.PI / M, b = (A, j) => {
+      const R = A * w - Math.PI / 2, N = f * (j / (u || 1));
+      return { x: h + N * Math.cos(R), y: k + N * Math.sin(R) };
     }, H = (A) => {
-      const j = A * w - Math.PI / 2, E = f + 18;
-      return { x: g + E * Math.cos(j), y: k + E * Math.sin(j) };
-    }, _ = c.map(
+      const j = A * w - Math.PI / 2, R = f + 18;
+      return { x: h + R * Math.cos(j), y: k + R * Math.sin(j) };
+    }, V = l.map(
       /** @param {any} [s] @param {any} [i] @returns {any} */
       (A, j) => ({ label: A.name, color: ye(A.name, j) })
     );
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
-        /* @__PURE__ */ e.jsxs("svg", { ref: D, viewBox: `0 0 ${Z} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", ...et }, children: [
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
+        /* @__PURE__ */ e.jsxs("svg", { ref: E, viewBox: `0 0 ${K} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", ...Je }, children: [
           [0.25, 0.5, 0.75, 1].map((A) => {
             const j = o.map(
               /** @param {any} [_] @param {any} [i] @returns {any} */
-              (E, N) => b(N, u * A)
+              (R, N) => b(N, u * A)
             );
             return /* @__PURE__ */ e.jsx("polygon", { points: j.map(
               /** @param {any} [p] @returns {any} */
-              (E) => `${E.x},${E.y}`
+              (R) => `${R.x},${R.y}`
             ).join(" "), fill: "none", stroke: r.border, strokeWidth: "1" }, `grid-${A}`);
           }),
           o.map(
             /** @param {any} [_] @param {any} [i] @returns {any} */
             (A, j) => {
-              const E = b(j, u);
-              return /* @__PURE__ */ e.jsx("line", { x1: g, y1: k, x2: E.x, y2: E.y, stroke: r.border, strokeWidth: "1" }, `spoke-${j}`);
+              const R = b(j, u);
+              return /* @__PURE__ */ e.jsx("line", { x1: h, y1: k, x2: R.x, y2: R.y, stroke: r.border, strokeWidth: "1" }, `spoke-${j}`);
             }
           ),
           o.map(
             /** @param {any} [cat] @param {any} [i] @returns {any} */
             (A, j) => {
-              const E = H(j), N = Math.abs(E.x - g) < 10 ? "middle" : E.x < g ? "end" : "start";
-              return /* @__PURE__ */ e.jsx("text", { x: E.x, y: E.y + 4, textAnchor: N, fontSize: "10", fill: r.textSec, children: pe(A, 14) }, `spoke-lbl-${j}`);
+              const R = H(j), N = Math.abs(R.x - h) < 10 ? "middle" : R.x < h ? "end" : "start";
+              return /* @__PURE__ */ e.jsx("text", { x: R.x, y: R.y + 4, textAnchor: N, fontSize: "10", fill: r.textSec, children: xe(A, 14) }, `spoke-lbl-${j}`);
             }
           ),
-          c.map(
+          l.map(
             /** @param {any} [ser] @param {any} [si] @returns {any} */
             (A, j) => {
-              const E = ye(A.name, j), N = o.map(
+              const R = ye(A.name, j), N = o.map(
                 /** @param {any} [_] @param {any} [i] @returns {any} */
-                (T, oe) => {
+                (U, oe) => {
                   const y = A.values && A.values[oe];
                   return b(oe, typeof y == "number" && Number.isFinite(y) ? y : 0);
                 }
-              ), Y = N.map(
+              ), F = N.map(
                 /** @param {any} [p] @returns {any} */
-                (T) => `${T.x},${T.y}`
+                (U) => `${U.x},${U.y}`
               ).join(" ");
               return /* @__PURE__ */ e.jsxs("g", { children: [
-                /* @__PURE__ */ e.jsx("polygon", { points: Y, fill: E, fillOpacity: "0.18", stroke: E, strokeWidth: "2", style: { pointerEvents: "none" } }),
+                /* @__PURE__ */ e.jsx("polygon", { points: F, fill: R, fillOpacity: "0.18", stroke: R, strokeWidth: "2", style: { pointerEvents: "none" } }),
                 N.map(
                   /** @param {any} [p] @param {any} [i] @returns {any} */
-                  (T, oe) => {
-                    const y = A.values && A.values[oe], q = { "data-tip-cat": o[oe], "data-tip-ser": A.name, "data-tip-val": P(y), "data-tip-color": E };
-                    return /* @__PURE__ */ e.jsx("circle", { cx: T.x, cy: T.y, r: "4", fill: E, stroke: r.surfaceBg || "#fff", strokeWidth: "1.5", ...q }, `radar-dot-${j}-${oe}`);
+                  (U, oe) => {
+                    const y = A.values && A.values[oe], q = { "data-tip-cat": o[oe], "data-tip-ser": A.name, "data-tip-val": P(y), "data-tip-color": R };
+                    return /* @__PURE__ */ e.jsx("circle", { cx: U.x, cy: U.y, r: "4", fill: R, stroke: r.surfaceBg || "#fff", strokeWidth: "1.5", ...q }, `radar-dot-${j}-${oe}`);
                   }
                 )
               ] }, `radar-${j}`);
             }
           ),
-          [0.5, 1].map((A) => /* @__PURE__ */ e.jsx("text", { x: g + 4, y: k - f * A + 4, fontSize: "9", fill: r.textSec, children: P(u * A) }, `scale-${A}`))
+          [0.5, 1].map((A) => /* @__PURE__ */ e.jsx("text", { x: h + 4, y: k - f * A + 4, fontSize: "9", fill: r.textSec, children: P(u * A) }, `scale-${A}`))
         ] }),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: _, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: V, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "funnel") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null;
-    if (!c || o.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Funnel charts need categories and at least one measure.", theme: r, chartHeight: L });
-    const l = o.map(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null;
+    if (!l || o.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Funnel charts need categories and at least one measure.", theme: r, chartHeight: L });
+    const a = o.map(
       /** @param {any} [_] @param {any} [i] @returns {any} */
       (w, b) => {
-        const H = c.values && c.values[b];
+        const H = l.values && l.values[b];
         return typeof H == "number" && Number.isFinite(H) ? Math.abs(H) : 0;
       }
-    ), u = Math.max(...l, 1), p = { top: 24, right: 20, bottom: 24, left: 20 }, g = Z - p.left - p.right, f = (L - p.top - p.bottom) / o.length, M = o.map(
+    ), u = Math.max(...a, 1), p = { top: 24, right: 20, bottom: 24, left: 20 }, h = K - p.left - p.right, f = (L - p.top - p.bottom) / o.length, M = o.map(
       /** @param {any} [cat] @param {any} [i] @returns {any} */
       (w, b) => ({ label: w, color: ye(w, b) })
     );
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
-        /* @__PURE__ */ e.jsx("svg", { ref: D, viewBox: `0 0 ${Z} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", ...et }, children: o.map(
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
+        /* @__PURE__ */ e.jsx("svg", { ref: E, viewBox: `0 0 ${K} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", ...Je }, children: o.map(
           /** @param {any} [cat] @param {any} [i] @returns {any} */
           (w, b) => {
-            const H = l[b] / u, _ = b + 1 < o.length ? l[b + 1] / u : l[b] / u * 0.5, A = g * H, j = g * _, E = Z / 2, N = p.top + b * f, Y = ye(w, b), T = [
-              `${E - A / 2},${N}`,
-              `${E + A / 2},${N}`,
-              `${E + j / 2},${N + f - 1}`,
-              `${E - j / 2},${N + f - 1}`
+            const H = a[b] / u, V = b + 1 < o.length ? a[b + 1] / u : a[b] / u * 0.5, A = h * H, j = h * V, R = K / 2, N = p.top + b * f, F = ye(w, b), U = [
+              `${R - A / 2},${N}`,
+              `${R + A / 2},${N}`,
+              `${R + j / 2},${N + f - 1}`,
+              `${R - j / 2},${N + f - 1}`
             ].join(" ");
             return /* @__PURE__ */ e.jsxs("g", { children: [
               /* @__PURE__ */ e.jsx(
                 "polygon",
                 {
-                  points: T,
-                  fill: Y,
+                  points: U,
+                  fill: F,
                   opacity: "0.88",
                   stroke: r.surfaceBg || "#fff",
                   strokeWidth: "1.5",
                   "data-tip-cat": w,
-                  "data-tip-ser": c.name,
-                  "data-tip-val": P(l[b]),
-                  "data-tip-color": Y
+                  "data-tip-ser": l.name,
+                  "data-tip-val": P(a[b]),
+                  "data-tip-color": F
                 }
               ),
-              /* @__PURE__ */ e.jsxs("text", { x: E, y: N + f / 2 + 4, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: "#fff", style: { pointerEvents: "none" }, children: [
-                pe(w, Math.max(4, Math.floor(A / 7))),
+              /* @__PURE__ */ e.jsxs("text", { x: R, y: N + f / 2 + 4, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: "#fff", style: { pointerEvents: "none" }, children: [
+                xe(w, Math.max(4, Math.floor(A / 7))),
                 " ",
-                C ? `— ${P(l[b])}` : ""
+                C ? `— ${P(a[b])}` : ""
               ] })
             ] }, `funnel-${b}`);
           }
         ) }),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: M, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: M, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "histogram") {
     const o = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null;
     if (!o)
-      return /* @__PURE__ */ e.jsx(we, { message: "Histogram needs at least one numeric measure.", theme: r, chartHeight: L });
-    const c = (o.values || []).filter(
+      return /* @__PURE__ */ e.jsx(Se, { message: "Histogram needs at least one numeric measure.", theme: r, chartHeight: L });
+    const l = (o.values || []).filter(
       /** @param {any} [v] @returns {any} */
       (N) => typeof N == "number" && Number.isFinite(N)
     );
-    if (c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "No numeric values for histogram.", theme: r, chartHeight: L });
-    const l = Math.max(4, Math.min(20, Math.ceil(1 + Math.log2(c.length)))), u = Math.min(...c), g = (Math.max(...c) - u) / l || 1, k = Array.from({ length: l }, (N, Y) => ({
-      low: u + Y * g,
-      high: u + (Y + 1) * g,
+    if (l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "No numeric values for histogram.", theme: r, chartHeight: L });
+    const a = Math.max(4, Math.min(20, Math.ceil(1 + Math.log2(l.length)))), u = Math.min(...l), h = (Math.max(...l) - u) / a || 1, k = Array.from({ length: a }, (N, F) => ({
+      low: u + F * h,
+      high: u + (F + 1) * h,
       count: 0
     }));
-    c.forEach(
+    l.forEach(
       /** @param {any} [v] @returns {any} */
       (N) => {
-        const Y = Math.min(Math.floor((N - u) / g), l - 1);
-        k[Y].count++;
+        const F = Math.min(Math.floor((N - u) / h), a - 1);
+        k[F].count++;
       }
     );
     const f = Math.max(...k.map(
       /** @param {any} [b] @returns {any} */
       (N) => N.count
-    ), 1), w = { top: 24, right: 16, bottom: 44, left: Math.max(46, $t(String(f), 11) + 16) }, b = Z - w.left - w.right, H = L - w.top - w.bottom, _ = b / l, A = (N) => w.top + (f - N) / f * H, j = ye(o.name, 0), E = Ht(0, f, U || 5);
-    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
-      /* @__PURE__ */ e.jsxs("svg", { ref: D, viewBox: `0 0 ${Z} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", ...et }, children: [
-        E.map(
+    ), 1), w = { top: 24, right: 16, bottom: 44, left: Math.max(46, Ct(String(f), 11) + 16) }, b = K - w.left - w.right, H = L - w.top - w.bottom, V = b / a, A = (N) => w.top + (f - N) / f * H, j = ye(o.name, 0), R = Pt(0, f, T || 5);
+    return /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
+      /* @__PURE__ */ e.jsxs("svg", { ref: E, viewBox: `0 0 ${K} ${L}`, width: "100%", preserveAspectRatio: "xMidYMid meet", style: { display: "block", ...Je }, children: [
+        R.map(
           /** @param {any} [tick] @param {any} [i] @returns {any} */
-          (N, Y) => /* @__PURE__ */ e.jsxs("g", { children: [
-            /* @__PURE__ */ e.jsx("line", { x1: w.left, y1: A(N), x2: Z - w.right, y2: A(N), stroke: r.border, strokeDasharray: "3 4" }),
+          (N, F) => /* @__PURE__ */ e.jsxs("g", { children: [
+            /* @__PURE__ */ e.jsx("line", { x1: w.left, y1: A(N), x2: K - w.right, y2: A(N), stroke: r.border, strokeDasharray: "3 4" }),
             /* @__PURE__ */ e.jsx("text", { x: w.left - 8, y: A(N) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, children: N })
-          ] }, `htick-${Y}`)
+          ] }, `htick-${F}`)
         ),
-        /* @__PURE__ */ e.jsx("line", { x1: w.left, y1: w.top + H, x2: Z - w.right, y2: w.top + H, stroke: r.textSec, strokeWidth: "1" }),
+        /* @__PURE__ */ e.jsx("line", { x1: w.left, y1: w.top + H, x2: K - w.right, y2: w.top + H, stroke: r.textSec, strokeWidth: "1" }),
         k.map(
           /** @param {any} [bin] @param {any} [i] @returns {any} */
-          (N, Y) => {
-            const T = w.left + Y * _, oe = A(N.count), y = Math.max(1, w.top + H - oe);
+          (N, F) => {
+            const U = w.left + F * V, oe = A(N.count), y = Math.max(1, w.top + H - oe);
             return /* @__PURE__ */ e.jsxs("g", { children: [
               /* @__PURE__ */ e.jsx(
                 "rect",
                 {
-                  x: T,
+                  x: U,
                   y: oe,
-                  width: Math.max(1, _ - 1),
+                  width: Math.max(1, V - 1),
                   height: y,
                   fill: j,
                   opacity: "0.88",
@@ -1921,42 +1921,42 @@ const zr = [
                   "data-tip-color": j
                 }
               ),
-              C && N.count > 0 ? /* @__PURE__ */ e.jsx("text", { x: T + _ / 2, y: oe - 4, textAnchor: "middle", fontSize: "9", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: N.count }) : null
-            ] }, `hbar-${Y}`);
+              C && N.count > 0 ? /* @__PURE__ */ e.jsx("text", { x: U + V / 2, y: oe - 4, textAnchor: "middle", fontSize: "9", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: N.count }) : null
+            ] }, `hbar-${F}`);
           }
         ),
         k.filter(
           /** @param {any} [_] @param {any} [i] @returns {any} */
-          (N, Y) => Y % Math.max(1, Math.floor(l / 6)) === 0 || Y === l - 1
+          (N, F) => F % Math.max(1, Math.floor(a / 6)) === 0 || F === a - 1
         ).map(
           /** @param {any} [bin] @param {any} [i] @returns {any} */
-          (N, Y) => /* @__PURE__ */ e.jsx("text", { x: w.left + k.indexOf(N) * _ + _ / 2, y: w.top + H + 18, textAnchor: "middle", fontSize: "10", fill: r.textSec, children: P(N.low) }, `hlbl-${Y}`)
+          (N, F) => /* @__PURE__ */ e.jsx("text", { x: w.left + k.indexOf(N) * V + V / 2, y: w.top + H + 18, textAnchor: "middle", fontSize: "10", fill: r.textSec, children: P(N.low) }, `hlbl-${F}`)
         )
       ] }),
-      Ne,
-      Se,
-      Ye,
-      Be
+      Pe,
+      Me,
+      Ve,
+      Re
     ] }) });
   }
   if (n === "boxplot") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (w) => !be.has(w.name)
-    ) : [], l = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", g = r.gridLine || r.border || "#eee";
-    if (c.length < 5)
-      return /* @__PURE__ */ e.jsx(we, { message: "Box Plot needs 5 measures: Min, Q1, Median, Q3, Max.", theme: r, chartHeight: L });
+    ) : [], a = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", h = r.gridLine || r.border || "#eee";
+    if (l.length < 5)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Box Plot needs 5 measures: Min, Q1, Median, Q3, Max.", theme: r, chartHeight: L });
     const k = o.map(
       /** @param {any} [_] @param {any} [ci] @returns {any} */
       (w, b) => [
-        c[0].values[b] ?? 0,
-        c[1].values[b] ?? 0,
-        c[2].values[b] ?? 0,
-        c[3].values[b] ?? 0,
-        c[4].values[b] ?? 0
+        l[0].values[b] ?? 0,
+        l[1].values[b] ?? 0,
+        l[2].values[b] ?? 0,
+        l[3].values[b] ?? 0,
+        l[4].values[b] ?? 0
       ]
-    ), f = ye(c[2].name, 0), M = {
-      backgroundColor: l,
+    ), f = ye(l[2].name, 0), M = {
+      backgroundColor: a,
       tooltip: {
         trigger: "axis",
         /** @param {any} [params] @returns {any} */
@@ -1970,29 +1970,29 @@ const zr = [
       },
       xAxis: { type: "category", data: o.map(
         /** @param {any} [c] @returns {any} */
-        (w) => pe(String(w), 14)
+        (w) => xe(String(w), 14)
       ), axisLabel: { color: u, fontSize: 10 }, axisLine: { lineStyle: { color: p } } },
-      yAxis: { type: "value", axisLabel: { color: u, fontSize: 10, formatter: P }, axisLine: { lineStyle: { color: p } }, splitLine: { lineStyle: { color: g } }, name: K || "", nameTextStyle: { color: u } },
+      yAxis: { type: "value", axisLabel: { color: u, fontSize: 10, formatter: P }, axisLine: { lineStyle: { color: p } }, splitLine: { lineStyle: { color: h } }, name: Z || "", nameTextStyle: { color: u } },
       grid: { left: 60, right: 20, top: 20, bottom: 60 },
       series: [{ type: "boxplot", data: k, itemStyle: { color: f, borderColor: f } }]
     };
-    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: h, background: l, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: $, option: M }) });
+    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: g, background: a, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: W, option: M }) });
   }
   if (n === "nightingale") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (k) => !be.has(k.name)
-    ) : [], l = r.chartBg || r.surface || "#fff", u = r.text || "#333";
-    if (o.length === 0 || c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Nightingale charts need categories and at least one measure.", theme: r, chartHeight: L });
+    ) : [], a = r.chartBg || r.surface || "#fff", u = r.text || "#333";
+    if (o.length === 0 || l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Nightingale charts need categories and at least one measure.", theme: r, chartHeight: L });
     const p = o.map(
       /** @param {any} [cat] @param {any} [ci] @returns {any} */
       (k, f) => {
-        const M = c[0] && c[0].values ? c[0].values[f] ?? 0 : 0;
+        const M = l[0] && l[0].values ? l[0].values[f] ?? 0 : 0;
         return { name: String(k), value: M, itemStyle: { color: ye(String(k), f) } };
       }
-    ), g = {
-      backgroundColor: l,
+    ), h = {
+      backgroundColor: a,
       tooltip: {
         trigger: "item",
         /** @param {any} [p] @returns {any} */
@@ -2021,128 +2021,128 @@ const zr = [
       polar: { radius: ["10%", "75%"] },
       angleAxis: { type: "category", data: o.map(
         /** @param {any} [c] @returns {any} */
-        (k) => pe(String(k), 12)
+        (k) => xe(String(k), 12)
       ), axisLabel: { color: u, fontSize: 9 } },
       radiusAxis: { axisLabel: { color: u, fontSize: 9, formatter: P } }
     };
-    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: h, background: l, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: $, option: g }) });
+    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: g, background: a, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: W, option: h }) });
   }
   if (n === "heatmap") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
-      (Y) => !be.has(Y.name)
+      (F) => !be.has(F.name)
     ) : [];
-    if (o.length === 0 || c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Heatmap needs categories and at least one measure.", theme: r, chartHeight: L });
-    const l = c.flatMap(
+    if (o.length === 0 || l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Heatmap needs categories and at least one measure.", theme: r, chartHeight: L });
+    const a = l.flatMap(
       /** @param {any} [s] @returns {any} */
-      (Y) => (Y.values || []).filter(
+      (F) => (F.values || []).filter(
         /** @param {any} [v] @returns {any} */
-        (T) => typeof T == "number" && Number.isFinite(T)
+        (U) => typeof U == "number" && Number.isFinite(U)
       )
-    ), u = l.length ? Math.min(...l) : 0, g = (l.length ? Math.max(...l) : 1) - u || 1, k = (Y) => {
-      const T = Math.max(0, Math.min(1, (Y - u) / g)), oe = Math.round(59 + T * 180), y = Math.round(130 - T * 62), q = Math.round(246 - T * 178);
+    ), u = a.length ? Math.min(...a) : 0, h = (a.length ? Math.max(...a) : 1) - u || 1, k = (F) => {
+      const U = Math.max(0, Math.min(1, (F - u) / h)), oe = Math.round(59 + U * 180), y = Math.round(130 - U * 62), q = Math.round(246 - U * 178);
       return `rgb(${oe},${y},${q})`;
-    }, f = 2, M = Math.min(140, Math.max(60, c.reduce(
+    }, f = 2, M = Math.min(140, Math.max(60, l.reduce(
       /** @param {any} [m] @param {any} [s] @returns {any} */
-      (Y, T) => Math.max(Y, $t(T.name, 11)),
+      (F, U) => Math.max(F, Ct(U.name, 11)),
       0
-    ) + 10)), w = 32, b = Z, H = L, _ = b - M - 8, A = H - w - 8, j = Math.max(20, _ / o.length), E = Math.max(20, A / c.length), N = c.map(
+    ) + 10)), w = 32, b = K, H = L, V = b - M - 8, A = H - w - 8, j = Math.max(20, V / o.length), R = Math.max(20, A / l.length), N = l.map(
       /** @param {any} [s] @param {any} [i] @returns {any} */
-      (Y, T) => ({ label: Y.name, color: Ce(T, r, le) })
+      (F, U) => ({ label: F.name, color: Ae(U, r, le) })
     );
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
         /* @__PURE__ */ e.jsxs(
           "svg",
           {
-            ref: D,
+            ref: E,
             viewBox: `0 0 ${b} ${H}`,
             preserveAspectRatio: "xMidYMid meet",
-            style: { width: "100%", height: "auto", display: "block", maxWidth: "100%", ...et },
+            style: { width: "100%", height: "auto", display: "block", maxWidth: "100%", ...Je },
             role: "img",
             "aria-label": t.title || "Heatmap",
             children: [
               o.map(
                 /** @param {any} [cat] @param {any} [ci] @returns {any} */
-                (Y, T) => /* @__PURE__ */ e.jsx(
+                (F, U) => /* @__PURE__ */ e.jsx(
                   "text",
                   {
-                    x: M + T * j + j / 2,
+                    x: M + U * j + j / 2,
                     y: w - 6,
                     textAnchor: "middle",
                     fontSize: "10",
                     fill: r.textSec,
                     style: { pointerEvents: "none" },
-                    children: pe(Y, Math.max(4, Math.floor(j / 6.5)))
+                    children: xe(F, Math.max(4, Math.floor(j / 6.5)))
                   },
-                  `hm-col-${T}`
+                  `hm-col-${U}`
                 )
               ),
-              c.map(
+              l.map(
                 /** @param {any} [ser] @param {any} [si] @returns {any} */
-                (Y, T) => /* @__PURE__ */ e.jsx(
+                (F, U) => /* @__PURE__ */ e.jsx(
                   "text",
                   {
                     x: M - 6,
-                    y: w + T * E + E / 2 + 4,
+                    y: w + U * R + R / 2 + 4,
                     textAnchor: "end",
                     fontSize: "11",
                     fill: r.textSec,
                     style: { pointerEvents: "none" },
-                    children: pe(Y.name, Math.max(6, Math.floor(M / 6.5)))
+                    children: xe(F.name, Math.max(6, Math.floor(M / 6.5)))
                   },
-                  `hm-row-${T}`
+                  `hm-row-${U}`
                 )
               ),
-              c.map(
+              l.map(
                 /** @param {any} [ser] @param {any} [si] @returns {any} */
-                (Y, T) => o.map(
+                (F, U) => o.map(
                   /** @param {any} [cat] @param {any} [ci] @returns {any} */
                   (oe, y) => {
-                    const q = Y.values && Y.values[y];
+                    const q = F.values && F.values[y];
                     if (q == null) return null;
-                    const ne = k(q), W = M + y * j, R = w + T * E;
+                    const ne = k(q), $ = M + y * j, D = w + U * R;
                     return /* @__PURE__ */ e.jsx(
                       "rect",
                       {
-                        x: W + f,
-                        y: R + f,
+                        x: $ + f,
+                        y: D + f,
                         width: Math.max(1, j - f * 2),
-                        height: Math.max(1, E - f * 2),
+                        height: Math.max(1, R - f * 2),
                         rx: "3",
                         fill: ne,
                         "data-tip-cat": oe,
-                        "data-tip-ser": Y.name,
+                        "data-tip-ser": F.name,
                         "data-tip-val": P(q),
                         "data-tip-color": ne
                       },
-                      `hm-cell-${T}-${y}`
+                      `hm-cell-${U}-${y}`
                     );
                   }
                 )
               ),
-              C && c.map(
+              C && l.map(
                 /** @param {any} [ser] @param {any} [si] @returns {any} */
-                (Y, T) => o.map(
+                (F, U) => o.map(
                   /** @param {any} [cat] @param {any} [ci] @returns {any} */
                   (oe, y) => {
-                    const q = Y.values && Y.values[y];
-                    if (q == null || j < 36 || E < 18) return null;
-                    const W = Math.max(0, Math.min(1, (q - u) / g)) > 0.5 ? "#fff" : r.text;
+                    const q = F.values && F.values[y];
+                    if (q == null || j < 36 || R < 18) return null;
+                    const $ = Math.max(0, Math.min(1, (q - u) / h)) > 0.5 ? "#fff" : r.text;
                     return /* @__PURE__ */ e.jsx(
                       "text",
                       {
                         x: M + y * j + j / 2,
-                        y: w + T * E + E / 2 + 4,
+                        y: w + U * R + R / 2 + 4,
                         textAnchor: "middle",
                         fontSize: "9",
                         fontWeight: "700",
-                        fill: W,
+                        fill: $,
                         style: { pointerEvents: "none" },
                         children: P(q)
                       },
-                      `hm-label-${T}-${y}`
+                      `hm-label-${U}-${y}`
                     );
                   }
                 )
@@ -2150,36 +2150,36 @@ const zr = [
             ]
           }
         ),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: N, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: N, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "bar3d") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (f) => !be.has(f.name)
-    ) : [], l = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", g = [];
-    c.forEach(
+    ) : [], a = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", h = [];
+    l.forEach(
       /** @param {any} [ser] @param {any} [si] @returns {any} */
       (f, M) => {
         o.forEach(
           /** @param {any} [cat] @param {any} [ci] @returns {any} */
           (w, b) => {
             const H = f.values[b];
-            H != null && g.push([b, M, H]);
+            H != null && h.push([b, M, H]);
           }
         );
       }
     );
     const k = {
-      backgroundColor: l,
+      backgroundColor: a,
       legend: {
         show: m,
-        data: c.map(
+        data: l.map(
           /** @param {any} [s] @returns {any} */
           (f) => f.name
         ),
@@ -2189,7 +2189,7 @@ const zr = [
       tooltip: {
         /** @param {any} [params] @returns {any} */
         formatter: (f) => {
-          const M = o[f.value[0]] || "", w = c[f.value[1]] ? c[f.value[1]].name : "";
+          const M = o[f.value[0]] || "", w = l[f.value[1]] ? l[f.value[1]].name : "";
           return `${M} / ${w}: <b>${P(f.value[2])}</b>`;
         }
       },
@@ -2203,7 +2203,7 @@ const zr = [
         type: "category",
         data: o.map(
           /** @param {any} [c] @returns {any} */
-          (f) => pe(String(f), 12)
+          (f) => xe(String(f), 12)
         ),
         axisLabel: { color: u, fontSize: 10 },
         axisLine: { lineStyle: { color: p } },
@@ -2211,9 +2211,9 @@ const zr = [
       },
       yAxis3D: {
         type: "category",
-        data: c.map(
+        data: l.map(
           /** @param {any} [s] @returns {any} */
-          (f) => pe(String(f.name), 12)
+          (f) => xe(String(f.name), 12)
         ),
         axisLabel: { color: u, fontSize: 10 },
         axisLine: { lineStyle: { color: p } }
@@ -2222,14 +2222,14 @@ const zr = [
         type: "value",
         axisLabel: { color: u, fontSize: 10, formatter: P },
         axisLine: { lineStyle: { color: p } },
-        name: K || "",
+        name: Z || "",
         nameTextStyle: { color: u }
       },
       series: [{
         type: "bar3D",
-        data: g.map((f) => ({
+        data: h.map((f) => ({
           value: f,
-          itemStyle: { color: Ce(f[1], r, le), opacity: 0.9 }
+          itemStyle: { color: Ae(f[1], r, le), opacity: 0.9 }
         })),
         shading: "lambert",
         label: {
@@ -2241,13 +2241,13 @@ const zr = [
         emphasis: { label: { show: !0 }, itemStyle: { opacity: 1 } }
       }]
     };
-    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: h, background: l, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: $, option: k }) });
+    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: g, background: a, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: W, option: k }) });
   }
   if (n === "line3d") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (f) => !be.has(f.name)
-    ) : [], l = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", g = c.map(
+    ) : [], a = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", h = l.map(
       /** @param {any} [ser] @param {any} [si] @returns {any} */
       (f, M) => ({
         type: "line3D",
@@ -2258,19 +2258,19 @@ const zr = [
             return [b, M, H ?? 0];
           }
         ),
-        lineStyle: { color: Ce(M, r, le), width: 3, opacity: 0.9 },
+        lineStyle: { color: Ae(M, r, le), width: 3, opacity: 0.9 },
         name: f.name
       })
     ), k = {
-      backgroundColor: l,
-      legend: { show: m, data: c.map(
+      backgroundColor: a,
+      legend: { show: m, data: l.map(
         /** @param {any} [s] @returns {any} */
         (f) => f.name
       ), textStyle: { color: u }, type: "scroll" },
       tooltip: {
         /** @param {any} [params] @returns {any} */
         formatter: (f) => {
-          const M = o[f.value[0]] || "", w = c[f.value[1]] ? c[f.value[1]].name : "";
+          const M = o[f.value[0]] || "", w = l[f.value[1]] ? l[f.value[1]].name : "";
           return `${M} / ${w}: <b>${P(f.value[2])}</b>`;
         }
       },
@@ -2284,16 +2284,16 @@ const zr = [
         type: "category",
         data: o.map(
           /** @param {any} [c] @returns {any} */
-          (f) => pe(String(f), 12)
+          (f) => xe(String(f), 12)
         ),
         axisLabel: { color: u, fontSize: 10 },
         axisLine: { lineStyle: { color: p } }
       },
       yAxis3D: {
         type: "category",
-        data: c.map(
+        data: l.map(
           /** @param {any} [s] @returns {any} */
-          (f) => pe(String(f.name), 12)
+          (f) => xe(String(f.name), 12)
         ),
         axisLabel: { color: u, fontSize: 10 },
         axisLine: { lineStyle: { color: p } }
@@ -2302,28 +2302,28 @@ const zr = [
         type: "value",
         axisLabel: { color: u, fontSize: 10, formatter: P },
         axisLine: { lineStyle: { color: p } },
-        name: K || "",
+        name: Z || "",
         nameTextStyle: { color: u }
       },
-      series: g
+      series: h
     };
-    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: h, background: l, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: $, option: k }) });
+    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: g, background: a, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: W, option: k }) });
   }
   if (n === "scatter3d") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (b) => !be.has(b.name)
-    ) : [], l = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc";
-    if (c.length < 2)
-      return /* @__PURE__ */ e.jsx(we, { message: "3D Scatter needs at least two numeric measures (X and Y).", theme: r, chartHeight: L });
-    const g = c[0], k = c[1], f = c[2] || null, M = o.map(
+    ) : [], a = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc";
+    if (l.length < 2)
+      return /* @__PURE__ */ e.jsx(Se, { message: "3D Scatter needs at least two numeric measures (X and Y).", theme: r, chartHeight: L });
+    const h = l[0], k = l[1], f = l[2] || null, M = o.map(
       /** @param {any} [cat] @param {any} [ci] @returns {any} */
       (b, H) => ({
-        value: [g.values[H] ?? 0, k.values[H] ?? 0, f ? f.values[H] ?? 0 : H],
+        value: [h.values[H] ?? 0, k.values[H] ?? 0, f ? f.values[H] ?? 0 : H],
         name: String(b)
       })
     ), w = {
-      backgroundColor: l,
+      backgroundColor: a,
       tooltip: {
         /** @param {any} [params] @returns {any} */
         formatter: (b) => `${o[b.dataIndex] || ""}<br/>X=${P(b.value[0])}, Y=${P(b.value[1])}, Z=${P(b.value[2])}`
@@ -2336,7 +2336,7 @@ const zr = [
       },
       xAxis3D: {
         type: "value",
-        name: g.name,
+        name: h.name,
         axisLabel: { color: u, fontSize: 10, formatter: P },
         axisLine: { lineStyle: { color: p } },
         nameTextStyle: { color: u }
@@ -2359,7 +2359,7 @@ const zr = [
         type: "scatter3D",
         data: M,
         symbolSize: 8,
-        itemStyle: { color: Ce(0, r, le), opacity: 0.85 },
+        itemStyle: { color: Ae(0, r, le), opacity: 0.85 },
         label: {
           show: C,
           /** @param {any} [params] @returns {any} */
@@ -2369,21 +2369,21 @@ const zr = [
         emphasis: { itemStyle: { opacity: 1 } }
       }]
     };
-    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: h, background: l, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: $, option: w }) });
+    return /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: g, background: a, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: W, option: w }) });
   }
   if (n === "range") {
-    const o = Array.isArray(t && t.categories) ? t.categories : [], c = Array.isArray(t && t.series) ? t.series.filter(
+    const o = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
       (b) => !be.has(b.name)
-    ) : [], l = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", g = r.gridLine || r.border || "#eee";
-    if (c.length < 2)
-      return /* @__PURE__ */ e.jsx(we, { message: "Range chart needs at least two measures (low and high values).", theme: r, chartHeight: L });
+    ) : [], a = r.chartBg || r.surface || "#fff", u = r.text || "#333", p = r.border || "#ccc", h = r.gridLine || r.border || "#eee";
+    if (l.length < 2)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Range chart needs at least two measures (low and high values).", theme: r, chartHeight: L });
     const k = [];
-    for (let b = 0; b + 1 < c.length; b += 2)
-      k.push({ low: c[b], high: c[b + 1] });
+    for (let b = 0; b + 1 < l.length; b += 2)
+      k.push({ low: l[b], high: l[b + 1] });
     const f = [];
     k.forEach((b, H) => {
-      const _ = Ce(H, r, le);
+      const V = Ae(H, r, le);
       f.push({
         type: "bar",
         name: `_base_${H}`,
@@ -2404,14 +2404,14 @@ const zr = [
           (A, j) => Math.abs((b.high.values[j] ?? 0) - (b.low.values[j] ?? 0))
         ),
         stack: `range_${H}`,
-        itemStyle: { color: _, opacity: 0.9 },
+        itemStyle: { color: V, opacity: 0.9 },
         label: {
           show: C,
           position: "inside",
           /** @param {any} [params] @returns {any} */
           formatter: (A) => {
-            const j = A.dataIndex, E = b.low.values[j] ?? 0, N = b.high.values[j] ?? 0;
-            return `${P(Math.min(E, N))}–${P(Math.max(E, N))}`;
+            const j = A.dataIndex, R = b.low.values[j] ?? 0, N = b.high.values[j] ?? 0;
+            return `${P(Math.min(R, N))}–${P(Math.max(R, N))}`;
           },
           color: u,
           fontSize: 10
@@ -2425,14 +2425,14 @@ const zr = [
         }
       });
     });
-    const M = k.map((b, H) => ({ label: `${b.low.name} – ${b.high.name}`, color: Ce(H, r, le) })), w = {
-      backgroundColor: l,
+    const M = k.map((b, H) => ({ label: `${b.low.name} – ${b.high.name}`, color: Ae(H, r, le) })), w = {
+      backgroundColor: a,
       tooltip: { trigger: "axis" },
       xAxis: {
         type: "category",
         data: o.map(
           /** @param {any} [c] @returns {any} */
-          (b) => pe(String(b), 14)
+          (b) => xe(String(b), 14)
         ),
         axisLabel: { color: u, fontSize: 10 },
         axisLine: { lineStyle: { color: p } },
@@ -2440,119 +2440,119 @@ const zr = [
       },
       yAxis: {
         type: "value",
-        name: K || "",
+        name: Z || "",
         axisLabel: { color: u, fontSize: 10, formatter: P },
         axisLine: { lineStyle: { color: p } },
-        splitLine: { lineStyle: { color: g } },
+        splitLine: { lineStyle: { color: h } },
         nameTextStyle: { color: u }
       },
       grid: { left: 60, right: 20, top: 20, bottom: 60 },
       series: f
     };
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: h, background: l, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: $, option: w }) }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: M, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      /* @__PURE__ */ e.jsx("div", { style: { width: "100%", height: g, background: a, borderRadius: r.radiusSm || "8px", overflow: "hidden" }, children: /* @__PURE__ */ e.jsx(er, { chartType: n, echartsRef: W, option: w }) }),
+      m ? /* @__PURE__ */ e.jsx(vt, { items: M, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "scatter") {
     const o = Array.isArray(t && t.series) ? t.series.filter(
       /** @param {any} [s] @returns {any} */
-      (W) => !be.has(W.name)
-    ) : [], c = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
+      ($) => !be.has($.name)
+    ) : [], l = Array.isArray(t && t.categories) ? t.categories : [], a = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
     if (o.length < 2)
-      return /* @__PURE__ */ e.jsx(we, { message: "Scatter charts need at least two numeric measures (X and Y).", theme: r, chartHeight: L });
-    const u = o[0], p = o.slice(1), g = (u.values || []).filter(
+      return /* @__PURE__ */ e.jsx(Se, { message: "Scatter charts need at least two numeric measures (X and Y).", theme: r, chartHeight: L });
+    const u = o[0], p = o.slice(1), h = (u.values || []).filter(
       /** @param {any} [v] @returns {any} */
-      (W) => typeof W == "number" && Number.isFinite(W)
+      ($) => typeof $ == "number" && Number.isFinite($)
     ), k = p.flatMap(
       /** @param {any} [s] @returns {any} */
-      (W) => (W.values || []).filter(
+      ($) => ($.values || []).filter(
         /** @param {any} [v] @returns {any} */
-        (R) => typeof R == "number" && Number.isFinite(R)
+        (D) => typeof D == "number" && Number.isFinite(D)
       )
     );
-    if (g.length === 0 || k.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Not enough numeric data for a scatter chart.", theme: r, chartHeight: L });
-    let f = Math.min(...g), M = Math.max(...g), w = Math.min(...k), b = Math.max(...k);
+    if (h.length === 0 || k.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Not enough numeric data for a scatter chart.", theme: r, chartHeight: L });
+    let f = Math.min(...h), M = Math.max(...h), w = Math.min(...k), b = Math.max(...k);
     if (f === M) {
-      const W = Math.abs(M || 1) * 0.15 || 1;
-      f -= W, M += W;
+      const $ = Math.abs(M || 1) * 0.15 || 1;
+      f -= $, M += $;
     }
     if (w === b) {
-      const W = Math.abs(b || 1) * 0.15 || 1;
-      w -= W, b += W;
+      const $ = Math.abs(b || 1) * 0.15 || 1;
+      w -= $, b += $;
     }
-    const H = (M - f) * 0.06, _ = (b - w) * 0.06;
-    f -= H, M += H, w -= _, b += _;
-    const j = { top: 24, right: 20, bottom: 64, left: Math.max(52, $t(P(b), 11) + 16) }, E = Z - j.left - j.right, N = L - j.top - j.bottom, Y = (W) => j.left + (W - f) / (M - f) * E, T = (W) => j.top + (b - W) / (b - w) * N, oe = Ht(f, M, 5), y = Ht(w, b, 5), q = p.map(
+    const H = (M - f) * 0.06, V = (b - w) * 0.06;
+    f -= H, M += H, w -= V, b += V;
+    const j = { top: 24, right: 20, bottom: 64, left: Math.max(52, Ct(P(b), 11) + 16) }, R = K - j.left - j.right, N = L - j.top - j.bottom, F = ($) => j.left + ($ - f) / (M - f) * R, U = ($) => j.top + (b - $) / (b - w) * N, oe = Pt(f, M, 5), y = Pt(w, b, 5), q = p.map(
       /** @param {any} [s] @param {any} [i] @returns {any} */
-      (W, R) => ({ label: W.name, color: ye(W.name, R) })
+      ($, D) => ({ label: $.name, color: ye($.name, D) })
     ), ne = typeof S == "function";
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
       /* @__PURE__ */ e.jsxs("div", { style: { position: "relative", width: "100%" }, ...je, children: [
         /* @__PURE__ */ e.jsxs(
           "svg",
           {
-            ref: D,
-            viewBox: `0 0 ${Z} ${L}`,
+            ref: E,
+            viewBox: `0 0 ${K} ${L}`,
             width: "100%",
             preserveAspectRatio: "xMidYMid meet",
             style: { display: "block", overflow: "visible" },
             children: [
               y.map(
                 /** @param {any} [tick] @param {any} [i] @returns {any} */
-                (W, R) => /* @__PURE__ */ e.jsxs("g", { children: [
-                  /* @__PURE__ */ e.jsx("line", { x1: j.left, y1: T(W), x2: Z - j.right, y2: T(W), stroke: r.border, strokeDasharray: "3 4" }),
-                  /* @__PURE__ */ e.jsx("text", { x: j.left - 8, y: T(W) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, style: { pointerEvents: "none" }, children: P(W) })
-                ] }, `y-tick-${R}`)
+                ($, D) => /* @__PURE__ */ e.jsxs("g", { children: [
+                  /* @__PURE__ */ e.jsx("line", { x1: j.left, y1: U($), x2: K - j.right, y2: U($), stroke: r.border, strokeDasharray: "3 4" }),
+                  /* @__PURE__ */ e.jsx("text", { x: j.left - 8, y: U($) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, style: { pointerEvents: "none" }, children: P($) })
+                ] }, `y-tick-${D}`)
               ),
               oe.map(
                 /** @param {any} [tick] @param {any} [i] @returns {any} */
-                (W, R) => /* @__PURE__ */ e.jsxs("g", { children: [
-                  /* @__PURE__ */ e.jsx("line", { x1: Y(W), y1: j.top, x2: Y(W), y2: L - j.bottom, stroke: r.border, strokeDasharray: "3 4" }),
-                  /* @__PURE__ */ e.jsx("text", { x: Y(W), y: L - j.bottom + 18, textAnchor: "middle", fontSize: "11", fill: r.textSec, style: { pointerEvents: "none" }, children: P(W) })
-                ] }, `x-tick-${R}`)
+                ($, D) => /* @__PURE__ */ e.jsxs("g", { children: [
+                  /* @__PURE__ */ e.jsx("line", { x1: F($), y1: j.top, x2: F($), y2: L - j.bottom, stroke: r.border, strokeDasharray: "3 4" }),
+                  /* @__PURE__ */ e.jsx("text", { x: F($), y: L - j.bottom + 18, textAnchor: "middle", fontSize: "11", fill: r.textSec, style: { pointerEvents: "none" }, children: P($) })
+                ] }, `x-tick-${D}`)
               ),
-              /* @__PURE__ */ e.jsx("line", { x1: j.left, y1: L - j.bottom, x2: Z - j.right, y2: L - j.bottom, stroke: r.border }),
+              /* @__PURE__ */ e.jsx("line", { x1: j.left, y1: L - j.bottom, x2: K - j.right, y2: L - j.bottom, stroke: r.border }),
               /* @__PURE__ */ e.jsx("line", { x1: j.left, y1: j.top, x2: j.left, y2: L - j.bottom, stroke: r.border }),
-              /* @__PURE__ */ e.jsx("text", { x: Z / 2, y: L - 8, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: u.name }),
-              K ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (j.top + L - j.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(j.top + L - j.bottom) / 2})`, style: { pointerEvents: "none" }, children: K }) : null,
+              /* @__PURE__ */ e.jsx("text", { x: K / 2, y: L - 8, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: u.name }),
+              Z ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (j.top + L - j.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(j.top + L - j.bottom) / 2})`, style: { pointerEvents: "none" }, children: Z }) : null,
               p.map(
                 /** @param {any} [series] @param {any} [seriesIndex] @returns {any} */
-                (W, R) => {
-                  const ie = ye(W.name, R);
-                  return (W.values || []).map(
+                ($, D) => {
+                  const ie = ye($.name, D);
+                  return ($.values || []).map(
                     /** @param {any} [yVal] @param {any} [pointIndex] @returns {any} */
                     (se, re) => {
                       const I = u.values[re];
                       if (typeof I != "number" || !Number.isFinite(I) || typeof se != "number" || !Number.isFinite(se)) return null;
-                      const te = Y(I), ue = T(se), Pe = c[re] || `Point ${re + 1}`, qt = l[re], mt = {
-                        "data-tip-cat": Pe,
-                        "data-tip-ser": `${W.name} (${u.name}=${P(I)})`,
+                      const te = F(I), ue = U(se), Ie = l[re] || `Point ${re + 1}`, qt = a[re], yt = {
+                        "data-tip-cat": Ie,
+                        "data-tip-ser": `${$.name} (${u.name}=${P(I)})`,
                         "data-tip-val": P(se),
                         "data-tip-color": ie
                       };
-                      return pt.cloneElement(Yt(te, ue, ie, mt, {
+                      return pt.cloneElement(Yt(te, ue, ie, yt, {
                         style: ne && qt ? { cursor: "pointer" } : void 0,
                         onClick: ne && qt ? () => S(qt) : void 0
-                      }), { key: `scatter-${R}-${re}` });
+                      }), { key: `scatter-${D}-${re}` });
                     }
                   );
                 }
               ),
               C ? p.map(
                 /** @param {any} [series] @param {any} [seriesIndex] @returns {any} */
-                (W, R) => {
-                  const ie = ye(W.name, R);
-                  return (W.values || []).map(
+                ($, D) => {
+                  const ie = ye($.name, D);
+                  return ($.values || []).map(
                     /** @param {any} [yVal] @param {any} [pointIndex] @returns {any} */
                     (se, re) => {
                       const I = u.values[re];
                       return typeof I != "number" || !Number.isFinite(I) || typeof se != "number" || !Number.isFinite(se) ? null : /* @__PURE__ */ e.jsx(
                         "text",
                         {
-                          x: Y(I),
-                          y: T(se) - 8,
+                          x: F(I),
+                          y: U(se) - 8,
                           textAnchor: "middle",
                           fontSize: "10",
                           fontWeight: "700",
@@ -2560,7 +2560,7 @@ const zr = [
                           style: { pointerEvents: "none" },
                           children: P(se)
                         },
-                        `scatter-label-${R}-${re}`
+                        `scatter-label-${D}-${re}`
                       );
                     }
                   );
@@ -2569,74 +2569,74 @@ const zr = [
             ]
           }
         ),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: q, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: q, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "waterfall") {
-    const o = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null, c = Array.isArray(t && t.categories) ? t.categories : [], l = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
-    if (!o || c.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: "Waterfall charts need categories and at least one numeric measure.", theme: r, chartHeight: L });
-    const u = c.map(
+    const o = Array.isArray(t && t.series) && t.series.length > 0 ? t.series[0] : null, l = Array.isArray(t && t.categories) ? t.categories : [], a = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [];
+    if (!o || l.length === 0)
+      return /* @__PURE__ */ e.jsx(Se, { message: "Waterfall charts need categories and at least one numeric measure.", theme: r, chartHeight: L });
+    const u = l.map(
       /** @param {any} [_] @param {any} [i] @returns {any} */
-      (W, R) => {
-        const ie = o.values[R];
+      ($, D) => {
+        const ie = o.values[D];
         return typeof ie == "number" && Number.isFinite(ie) ? ie : 0;
       }
     ), p = [];
-    let g = 0;
-    for (let W = 0; W < u.length; W++) {
-      const R = g;
-      g += u[W], p.push({ label: c[W], start: R, end: g, increment: u[W], type: u[W] >= 0 ? "positive" : "negative" });
+    let h = 0;
+    for (let $ = 0; $ < u.length; $++) {
+      const D = h;
+      h += u[$], p.push({ label: l[$], start: D, end: h, increment: u[$], type: u[$] >= 0 ? "positive" : "negative" });
     }
-    p.push({ label: "Total", start: 0, end: g, increment: g, type: "total" });
-    const k = p.map((W) => W.start).concat(p.map((W) => W.end));
+    p.push({ label: "Total", start: 0, end: h, increment: h, type: "total" });
+    const k = p.map(($) => $.start).concat(p.map(($) => $.end));
     let f = Math.min(...k, 0), M = Math.max(...k, 0);
     if (f === M) {
-      const W = Math.abs(M || 1) * 0.15 || 1;
-      f -= W, M += W;
+      const $ = Math.abs(M || 1) * 0.15 || 1;
+      f -= $, M += $;
     }
     const w = (M - f) * 0.08;
     f -= w, M += w;
-    const b = Ht(f, M, 5), _ = { top: 24, right: 20, bottom: 84, left: Math.max(52, $t(P(M), 11) + 16) }, A = Z - _.left - _.right, j = L - _.top - _.bottom, E = (W) => _.top + (M - W) / (M - f) * j, N = A / p.length, Y = Math.max(14, Math.min(60, N * 0.6)), T = "#059669", oe = "#DC2626", y = Ce(0, r, le), q = typeof S == "function", ne = [
-      { label: "Increase", color: T },
+    const b = Pt(f, M, 5), V = { top: 24, right: 20, bottom: 84, left: Math.max(52, Ct(P(M), 11) + 16) }, A = K - V.left - V.right, j = L - V.top - V.bottom, R = ($) => V.top + (M - $) / (M - f) * j, N = A / p.length, F = Math.max(14, Math.min(60, N * 0.6)), U = "#059669", oe = "#DC2626", y = Ae(0, r, le), q = typeof S == "function", ne = [
+      { label: "Increase", color: U },
       { label: "Decrease", color: oe },
       { label: "Total", color: y }
     ];
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative" }, ...je, children: [
         /* @__PURE__ */ e.jsxs(
           "svg",
           {
-            ref: D,
-            viewBox: `0 0 ${Z} ${L}`,
+            ref: E,
+            viewBox: `0 0 ${K} ${L}`,
             width: "100%",
             preserveAspectRatio: "xMidYMid meet",
             style: { display: "block", overflow: "visible" },
             children: [
               b.map(
                 /** @param {any} [tick] @param {any} [i] @returns {any} */
-                (W, R) => /* @__PURE__ */ e.jsxs("g", { children: [
-                  /* @__PURE__ */ e.jsx("line", { x1: _.left, y1: E(W), x2: Z - _.right, y2: E(W), stroke: r.border, strokeDasharray: "3 4" }),
-                  /* @__PURE__ */ e.jsx("text", { x: _.left - 8, y: E(W) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, style: { pointerEvents: "none" }, children: P(W) })
-                ] }, `wf-tick-${R}`)
+                ($, D) => /* @__PURE__ */ e.jsxs("g", { children: [
+                  /* @__PURE__ */ e.jsx("line", { x1: V.left, y1: R($), x2: K - V.right, y2: R($), stroke: r.border, strokeDasharray: "3 4" }),
+                  /* @__PURE__ */ e.jsx("text", { x: V.left - 8, y: R($) + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, style: { pointerEvents: "none" }, children: P($) })
+                ] }, `wf-tick-${D}`)
               ),
-              /* @__PURE__ */ e.jsx("line", { x1: _.left, y1: E(0), x2: Z - _.right, y2: E(0), stroke: r.textSec, strokeOpacity: "0.5" }),
-              K ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (_.top + L - _.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(_.top + L - _.bottom) / 2})`, style: { pointerEvents: "none" }, children: K }) : null,
-              p.map((W, R) => {
-                const ie = _.left + R * N + N / 2, se = ie - Y / 2, re = E(Math.max(W.start, W.end)), I = E(Math.min(W.start, W.end)), te = Math.max(1, I - re), ue = W.type === "total" ? y : W.type === "positive" ? T : oe, Pe = R < l.length ? l[R] : null;
+              /* @__PURE__ */ e.jsx("line", { x1: V.left, y1: R(0), x2: K - V.right, y2: R(0), stroke: r.textSec, strokeOpacity: "0.5" }),
+              Z ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (V.top + L - V.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(V.top + L - V.bottom) / 2})`, style: { pointerEvents: "none" }, children: Z }) : null,
+              p.map(($, D) => {
+                const ie = V.left + D * N + N / 2, se = ie - F / 2, re = R(Math.max($.start, $.end)), I = R(Math.min($.start, $.end)), te = Math.max(1, I - re), ue = $.type === "total" ? y : $.type === "positive" ? U : oe, Ie = D < a.length ? a[D] : null;
                 return /* @__PURE__ */ e.jsxs("g", { children: [
-                  R > 0 ? /* @__PURE__ */ e.jsx(
+                  D > 0 ? /* @__PURE__ */ e.jsx(
                     "line",
                     {
-                      x1: _.left + (R - 1) * N + N / 2 + Y / 2,
-                      y1: R === p.length - 1 ? E(W.end) : E(W.start),
+                      x1: V.left + (D - 1) * N + N / 2 + F / 2,
+                      y1: D === p.length - 1 ? R($.end) : R($.start),
                       x2: se,
-                      y2: R === p.length - 1 ? E(W.end) : E(W.start),
+                      y2: D === p.length - 1 ? R($.end) : R($.start),
                       stroke: r.textSec,
                       strokeDasharray: "2 2",
                       strokeOpacity: "0.5"
@@ -2647,17 +2647,17 @@ const zr = [
                     {
                       x: se,
                       y: re,
-                      width: Y,
+                      width: F,
                       height: te,
                       rx: "3",
                       fill: ue,
                       opacity: "0.9",
-                      "data-tip-cat": W.label,
-                      "data-tip-ser": W.type === "total" ? "Total" : (W.increment >= 0 ? "+" : "") + P(W.increment),
-                      "data-tip-val": P(W.end),
+                      "data-tip-cat": $.label,
+                      "data-tip-ser": $.type === "total" ? "Total" : ($.increment >= 0 ? "+" : "") + P($.increment),
+                      "data-tip-val": P($.end),
                       "data-tip-color": ue,
-                      style: q && Pe ? { cursor: "pointer" } : void 0,
-                      onClick: q && Pe ? () => S(Pe) : void 0
+                      style: q && Ie ? { cursor: "pointer" } : void 0,
+                      onClick: q && Ie ? () => S(Ie) : void 0
                     }
                   ),
                   C ? /* @__PURE__ */ e.jsx(
@@ -2670,33 +2670,33 @@ const zr = [
                       fontWeight: "700",
                       fill: r.textSec,
                       style: { pointerEvents: "none" },
-                      children: W.type === "total" ? P(W.end) : (W.increment >= 0 ? "+" : "") + P(W.increment)
+                      children: $.type === "total" ? P($.end) : ($.increment >= 0 ? "+" : "") + P($.increment)
                     }
                   ) : null,
                   /* @__PURE__ */ e.jsx(
                     "text",
                     {
                       x: ie,
-                      y: L - _.bottom + 16,
+                      y: L - V.bottom + 16,
                       textAnchor: "middle",
                       fontSize: "10",
                       fontWeight: "600",
                       fill: r.textSec,
                       style: { pointerEvents: "none" },
-                      children: pe(W.label, 12)
+                      children: xe($.label, 12)
                     }
                   )
-                ] }, `wf-bar-${R}`);
+                ] }, `wf-bar-${D}`);
               })
             ]
           }
         ),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: ne, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: ne, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (n === "combo") {
@@ -2708,11 +2708,11 @@ const zr = [
       )
     );
     if (o.length === 0)
-      return /* @__PURE__ */ e.jsx(we, { message: t.emptyMessage || "No combo layers are configured.", theme: r, chartHeight: L });
-    const c = o.some(
+      return /* @__PURE__ */ e.jsx(Se, { message: t.emptyMessage || "No combo layers are configured.", theme: r, chartHeight: L });
+    const l = o.some(
       /** @param {any} [layer] @returns {any} */
       (y) => y.axis === "right"
-    ), l = { top: 24, right: c ? 76 : 20, bottom: 96, left: 72 }, u = Math.max(1, Array.isArray(t.categories) ? t.categories.length : 0), p = Math.max(1, (Z - l.left - l.right) / u), g = Math.max(22, Math.min(72, p * 0.72)), k = o.filter(
+    ), a = { top: 24, right: l ? 76 : 20, bottom: 96, left: 72 }, u = Math.max(1, Array.isArray(t.categories) ? t.categories.length : 0), p = Math.max(1, (K - a.left - a.right) / u), h = Math.max(22, Math.min(72, p * 0.72)), k = o.filter(
       /** @param {any} [layer] @returns {any} */
       (y) => y.type === "bar"
     ), f = o.filter(
@@ -2730,8 +2730,8 @@ const zr = [
         (y) => y.values
       ),
       L,
-      l
-    ), b = c ? Ir(
+      a
+    ), b = l ? Ir(
       o.filter(
         /** @param {any} [layer] @returns {any} */
         (y) => y.axis === "right"
@@ -2740,34 +2740,34 @@ const zr = [
         (y) => y.values
       ),
       L,
-      l
-    ) : w, H = Array.isArray(t.categoryTargets) ? t.categoryTargets : [], _ = o.map(
+      a
+    ) : w, H = Array.isArray(t.categoryTargets) ? t.categoryTargets : [], V = o.map(
       /** @param {any} [layer] @param {any} [index] @returns {any} */
       (y, q) => ({
         label: y.name,
-        color: y.color || Ce(q, r, le)
+        color: y.color || Ae(q, r, le)
       })
-    ), A = (y) => y.axis === "right" ? b.scaleY : w.scaleY, j = (y) => y.axis === "right" ? b.baselineY : w.baselineY, E = (y) => (
+    ), A = (y) => y.axis === "right" ? b.scaleY : w.scaleY, j = (y) => y.axis === "right" ? b.baselineY : w.baselineY, R = (y) => (
       /** @param {any} [v] @returns {any} */
-      ((q) => Wt(q, y.valueFormat || J || "auto"))
+      ((q) => At(q, y.valueFormat || Q || "auto"))
     ), N = o.find(
       /** @param {any} [layer] @returns {any} */
       (y) => y.axis === "right"
-    ), Y = N ? E(N) : P, T = 4, oe = Math.max(8, (g - (Math.max(k.length, 1) - 1) * T) / Math.max(k.length, 1));
+    ), F = N ? R(N) : P, U = 4, oe = Math.max(8, (h - (Math.max(k.length, 1) - 1) * U) / Math.max(k.length, 1));
     return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-      /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
+      /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
         /* @__PURE__ */ e.jsxs(
           "svg",
           {
-            ref: D,
-            viewBox: `0 0 ${Z} ${L}`,
+            ref: E,
+            viewBox: `0 0 ${K} ${L}`,
             preserveAspectRatio: "xMidYMid meet",
             style: {
               width: "100%",
               height: "auto",
               display: "block",
               maxWidth: "100%",
-              ...et
+              ...Je
             },
             role: "img",
             "aria-label": t.title || "Combo chart",
@@ -2780,8 +2780,8 @@ const zr = [
                     /* @__PURE__ */ e.jsx(
                       "line",
                       {
-                        x1: l.left,
-                        x2: Z - l.right,
+                        x1: a.left,
+                        x2: K - a.right,
                         y1: ne,
                         y2: ne,
                         stroke: r.border,
@@ -2792,7 +2792,7 @@ const zr = [
                     /* @__PURE__ */ e.jsx(
                       "text",
                       {
-                        x: l.left - 10,
+                        x: a.left - 10,
                         y: ne + 4,
                         textAnchor: "end",
                         fontSize: "11",
@@ -2803,30 +2803,30 @@ const zr = [
                   ] }, `combo-left-tick-${q}`);
                 }
               ),
-              c ? b.tickValues.map(
+              l ? b.tickValues.map(
                 /** @param {any} [tickValue] @param {any} [index] @returns {any} */
                 (y, q) => {
                   const ne = b.scaleY(y);
                   return /* @__PURE__ */ e.jsx(
                     "text",
                     {
-                      x: Z - l.right + 10,
+                      x: K - a.right + 10,
                       y: ne + 4,
                       textAnchor: "start",
                       fontSize: "11",
                       fill: r.textSec,
-                      children: Y(y)
+                      children: F(y)
                     },
                     `combo-right-tick-${q}`
                   );
                 }
               ) : null,
-              K ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (l.top + L - l.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(l.top + L - l.bottom) / 2})`, style: { pointerEvents: "none" }, children: K }) : null,
+              Z ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (a.top + L - a.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(a.top + L - a.bottom) / 2})`, style: { pointerEvents: "none" }, children: Z }) : null,
               /* @__PURE__ */ e.jsx(
                 "line",
                 {
-                  x1: l.left,
-                  x2: Z - l.right,
+                  x1: a.left,
+                  x2: K - a.right,
                   y1: w.baselineY,
                   y2: w.baselineY,
                   stroke: r.textSec,
@@ -2837,10 +2837,10 @@ const zr = [
                 /** @param {any} [layer] @param {any} [barLayerIndex] @returns {any} */
                 (y, q) => t.categories.map(
                   /** @param {any} [category] @param {any} [categoryIndex] @returns {any} */
-                  (ne, W) => {
-                    const R = y.values[W];
-                    if (R == null) return null;
-                    const ie = l.left + W * p + (p - g) / 2, se = A(y), re = j(y), I = se(R), te = y.color || Ce(q, r, le), ue = ie + q * (oe + T), Pe = E(y);
+                  (ne, $) => {
+                    const D = y.values[$];
+                    if (D == null) return null;
+                    const ie = a.left + $ * p + (p - h) / 2, se = A(y), re = j(y), I = se(D), te = y.color || Ae(q, r, le), ue = ie + q * (oe + U), Ie = R(y);
                     return /* @__PURE__ */ e.jsxs(pt.Fragment, { children: [
                       /* @__PURE__ */ e.jsx(
                         "rect",
@@ -2854,7 +2854,7 @@ const zr = [
                           opacity: "0.9",
                           "data-tip-cat": ne,
                           "data-tip-ser": y.name,
-                          "data-tip-val": Pe(R),
+                          "data-tip-val": Ie(D),
                           "data-tip-color": te
                         }
                       ),
@@ -2862,13 +2862,13 @@ const zr = [
                         "text",
                         {
                           x: ue + oe / 2,
-                          y: R >= 0 ? Math.min(I, re) - 4 : Math.max(I, re) + 12,
+                          y: D >= 0 ? Math.min(I, re) - 4 : Math.max(I, re) + 12,
                           textAnchor: "middle",
                           fontSize: "9",
                           fontWeight: "700",
                           fill: r.textSec,
                           style: { pointerEvents: "none" },
-                          children: Pe(R)
+                          children: Ie(D)
                         }
                       ) : null
                     ] }, `${y.id}-${ne}-${q}`);
@@ -2883,18 +2883,18 @@ const zr = [
                     (re, I) => {
                       const te = y.values[I];
                       if (te == null) return null;
-                      const ue = l.left + I * p + p / 2, Pe = A(y);
+                      const ue = a.left + I * p + p / 2, Ie = A(y);
                       return {
                         x: ue,
-                        y: Pe(te),
+                        y: Ie(te),
                         baseY: j(y),
                         rawValue: te
                       };
                     }
-                  ), W = Hr(ne), R = fr(ne), ie = y.color || Ce(k.length + q, r, le), se = E(y);
+                  ), $ = Hr(ne), D = fr(ne), ie = y.color || Ae(k.length + q, r, le), se = R(y);
                   return /* @__PURE__ */ e.jsxs("g", { children: [
-                    W ? /* @__PURE__ */ e.jsx("path", { d: W, fill: ie, opacity: "0.16", style: { pointerEvents: "none" } }) : null,
-                    R ? /* @__PURE__ */ e.jsx("path", { d: R, fill: "none", stroke: ie, strokeWidth: "2.5", strokeLinejoin: "round", strokeLinecap: "round", strokeDasharray: gr(Lt[y.name]), style: { pointerEvents: "none" } }) : null,
+                    $ ? /* @__PURE__ */ e.jsx("path", { d: $, fill: ie, opacity: "0.16", style: { pointerEvents: "none" } }) : null,
+                    D ? /* @__PURE__ */ e.jsx("path", { d: D, fill: "none", stroke: ie, strokeWidth: "2.5", strokeLinejoin: "round", strokeLinecap: "round", strokeDasharray: gr(Wt[y.name]), style: { pointerEvents: "none" } }) : null,
                     ne.map(
                       /** @param {any} [point] @param {any} [pointIndex] @returns {any} */
                       (re, I) => re ? /* @__PURE__ */ e.jsxs(pt.Fragment, { children: [
@@ -2927,14 +2927,14 @@ const zr = [
                     (se, re) => {
                       const I = y.values[re];
                       return I == null ? null : {
-                        x: l.left + re * p + p / 2,
+                        x: a.left + re * p + p / 2,
                         y: A(y)(I),
                         rawValue: I
                       };
                     }
-                  ), W = fr(ne), R = y.color || Ce(k.length + f.length + q, r, le), ie = E(y);
+                  ), $ = fr(ne), D = y.color || Ae(k.length + f.length + q, r, le), ie = R(y);
                   return /* @__PURE__ */ e.jsxs("g", { children: [
-                    W ? /* @__PURE__ */ e.jsx("path", { d: W, fill: "none", stroke: R, strokeWidth: "3", strokeLinejoin: "round", strokeLinecap: "round", strokeDasharray: gr(Lt[y.name]), style: { pointerEvents: "none" } }) : null,
+                    $ ? /* @__PURE__ */ e.jsx("path", { d: $, fill: "none", stroke: D, strokeWidth: "3", strokeLinejoin: "round", strokeLinecap: "round", strokeDasharray: gr(Wt[y.name]), style: { pointerEvents: "none" } }) : null,
                     ne.map(
                       /** @param {any} [point] @param {any} [pointIndex] @returns {any} */
                       (se, re) => se ? /* @__PURE__ */ e.jsxs(pt.Fragment, { children: [
@@ -2944,13 +2944,13 @@ const zr = [
                             cx: se.x,
                             cy: se.y,
                             r: "4",
-                            fill: R,
+                            fill: D,
                             stroke: r.surfaceBg || r.background || "#fff",
                             strokeWidth: "2",
                             "data-tip-cat": t.categories[re],
                             "data-tip-ser": y.name,
                             "data-tip-val": ie(se.rawValue),
-                            "data-tip-color": R
+                            "data-tip-color": D
                           }
                         ),
                         C ? /* @__PURE__ */ e.jsx("text", { x: se.x, y: se.y - 8, textAnchor: "middle", fontSize: "9", fontWeight: "700", fill: r.textSec, style: { pointerEvents: "none" }, children: ie(se.rawValue) }) : null
@@ -2962,16 +2962,16 @@ const zr = [
               t.categories.map(
                 /** @param {any} [category] @param {any} [categoryIndex] @returns {any} */
                 (y, q) => {
-                  const ne = l.left + q * p + p / 2;
+                  const ne = a.left + q * p + p / 2;
                   return /* @__PURE__ */ e.jsx(
                     "text",
                     {
                       x: ne,
-                      y: L - l.bottom + 28,
+                      y: L - a.bottom + 28,
                       textAnchor: "middle",
                       fontSize: "11",
                       fill: r.textSec,
-                      children: pe(y, 18)
+                      children: xe(y, 18)
                     },
                     `combo-label-${q}`
                   );
@@ -2984,10 +2984,10 @@ const zr = [
                   return ne ? /* @__PURE__ */ e.jsx(
                     "rect",
                     {
-                      x: l.left + q * p,
-                      y: l.top,
+                      x: a.left + q * p,
+                      y: a.top,
                       width: p,
-                      height: L - l.top - l.bottom,
+                      height: L - a.top - a.bottom,
                       fill: "transparent",
                       style: { cursor: "pointer" },
                       onClick: () => S(ne)
@@ -2999,93 +2999,93 @@ const zr = [
             ]
           }
         ),
-        Ne,
-        Se,
-        Ye,
-        Be
+        Pe,
+        Me,
+        Ve,
+        Re
       ] }),
-      m ? /* @__PURE__ */ e.jsx(jt, { items: _, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+      m ? /* @__PURE__ */ e.jsx(vt, { items: V, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
     ] });
   }
   if (!x)
-    return /* @__PURE__ */ e.jsx(we, { message: "No numeric data available for this chart.", theme: r, chartHeight: L });
-  const kr = Ht(x.minValue, x.maxValue, U || 5), Ct = Ke ? Array.from(new Set(
+    return /* @__PURE__ */ e.jsx(Se, { message: "No numeric data available for this chart.", theme: r, chartHeight: L });
+  const kr = Pt(x.minValue, x.maxValue, T || 5), St = Ke ? Array.from(new Set(
     (t.stackedGroups || []).reduce(
       /** @param {any} [labels] @param {any} [group] @returns {any} */
-      (o, c) => ((c.segments || []).forEach(
+      (o, l) => ((l.segments || []).forEach(
         /** @param {any} [segment] @returns {any} */
-        (l) => {
-          l && l.label && o.push(l.label);
+        (a) => {
+          a && a.label && o.push(a.label);
         }
       ), o),
       []
     )
-  )) : [], ur = Ct.reduce(
+  )) : [], ur = St.reduce(
     /** @param {any} [acc] @param {any} [label] @param {any} [index] @returns {any} */
-    (o, c, l) => (o[c] = Ce(l, r, le), o),
+    (o, l, a) => (o[l] = Ae(a, r, le), o),
     {}
-  ), At = Ke ? Ct.map(
+  ), Mt = Ke ? St.map(
     /** @param {any} [label] @returns {any} */
-    (o) => ({ label: o, color: ur[o] || Ce(0, r, le) })
+    (o) => ({ label: o, color: ur[o] || Ae(0, r, le) })
   ) : (t.series || []).map(
     /** @param {any} [series] @param {any} [index] @returns {any} */
-    (o, c) => ({
+    (o, l) => ({
       label: o.name,
-      color: ye(o.name, c)
+      color: ye(o.name, l)
     })
   ), Zt = x.hasHierarchicalBands ? t.categoryBands.reduce(
     /** @param {any} [groups] @param {any} [band] @param {any} [index] @returns {any} */
-    (o, c, l) => {
+    (o, l, a) => {
       const u = o[o.length - 1];
-      return u && u.groupKey === c.groupKey ? (u.endIndex = l, o) : (o.push({
-        groupKey: c.groupKey,
-        outerLabel: c.outerLabel,
-        startIndex: l,
-        endIndex: l
+      return u && u.groupKey === l.groupKey ? (u.endIndex = a, o) : (o.push({
+        groupKey: l.groupKey,
+        outerLabel: l.outerLabel,
+        startIndex: a,
+        endIndex: a
       }), o);
     },
     []
   ) : [], Vt = Array.isArray(t && t.categoryTargets) ? t.categoryTargets : [], wr = typeof S == "function" && Vt.length === t.categories.length;
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "10px" }, children: [
-    /* @__PURE__ */ e.jsxs("div", { ref: Fe, style: { width: "100%", minWidth: 0, position: "relative", ...X }, ...je, children: [
+    /* @__PURE__ */ e.jsxs("div", { ref: Oe, style: { width: "100%", minWidth: 0, position: "relative", ...G }, ...je, children: [
       /* @__PURE__ */ e.jsxs(
         "svg",
         {
-          ref: D,
-          viewBox: `0 0 ${Z} ${L}`,
+          ref: E,
+          viewBox: `0 0 ${K} ${L}`,
           preserveAspectRatio: "xMidYMid meet",
           style: {
             width: "100%",
             height: "auto",
             display: "block",
             maxWidth: "100%",
-            ...et
+            ...Je
           },
           role: "img",
           "aria-label": t.title,
-          onClick: ke ? lt : void 0,
+          onClick: we ? at : void 0,
           children: [
             ae ? /* @__PURE__ */ e.jsx("defs", { children: (t.series || []).map(
               /** @param {any} [ser] @param {any} [si] @returns {any} */
-              (o, c) => {
-                const l = ye(o.name, c), u = Wr.find((g) => g.value === nr) || Wr[0], p = Bn(l, sr);
-                return /* @__PURE__ */ e.jsxs("linearGradient", { id: `pg-grad-${c}`, x1: u.x1, y1: u.y1, x2: u.x2, y2: u.y2, children: [
-                  /* @__PURE__ */ e.jsx("stop", { offset: p[0].offset, stopColor: l, stopOpacity: p[0].stopOpacity }),
-                  /* @__PURE__ */ e.jsx("stop", { offset: p[1].offset, stopColor: l, stopOpacity: p[1].stopOpacity })
-                ] }, `grad-${c}`);
+              (o, l) => {
+                const a = ye(o.name, l), u = Wr.find((h) => h.value === nr) || Wr[0], p = Bn(a, sr);
+                return /* @__PURE__ */ e.jsxs("linearGradient", { id: `pg-grad-${l}`, x1: u.x1, y1: u.y1, x2: u.x2, y2: u.y2, children: [
+                  /* @__PURE__ */ e.jsx("stop", { offset: p[0].offset, stopColor: a, stopOpacity: p[0].stopOpacity }),
+                  /* @__PURE__ */ e.jsx("stop", { offset: p[1].offset, stopColor: a, stopOpacity: p[1].stopOpacity })
+                ] }, `grad-${l}`);
               }
             ) }) : null,
             kr.map(
               /** @param {any} [tickValue] @param {any} [index] @returns {any} */
-              (o, c) => {
-                const l = x.scaleY ? x.scaleY(o) : null, u = x.scaleX ? x.scaleX(o) : null, p = ze ? `${Math.round(o)}%` : P(o);
+              (o, l) => {
+                const a = x.scaleY ? x.scaleY(o) : null, u = x.scaleX ? x.scaleX(o) : null, p = Be ? `${Math.round(o)}%` : P(o);
                 return /* @__PURE__ */ e.jsx("g", { children: x.horizontalBarMode ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                   /* @__PURE__ */ e.jsx("line", { x1: u, y1: x.margin.top, x2: u, y2: L - x.margin.bottom, stroke: r.border, strokeDasharray: "3 4" }),
-                  /* @__PURE__ */ e.jsx("text", { x: u, y: L - x.margin.bottom + 18, textAnchor: "middle", fontSize: "11", fill: r.textSec, "data-chart-element-type": "axis", "data-chart-element-id": "x", style: ke ? { cursor: "pointer" } : void 0, children: p })
+                  /* @__PURE__ */ e.jsx("text", { x: u, y: L - x.margin.bottom + 18, textAnchor: "middle", fontSize: "11", fill: r.textSec, "data-chart-element-type": "axis", "data-chart-element-id": "x", style: we ? { cursor: "pointer" } : void 0, children: p })
                 ] }) : /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                  /* @__PURE__ */ e.jsx("line", { x1: x.margin.left, y1: l, x2: Z - x.margin.right, y2: l, stroke: r.border, strokeDasharray: "3 4" }),
-                  /* @__PURE__ */ e.jsx("text", { x: x.margin.left - 8, y: l + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, "data-chart-element-type": "axis", "data-chart-element-id": "y", style: ke ? { cursor: "pointer" } : void 0, children: p })
-                ] }) }, `tick-${c}`);
+                  /* @__PURE__ */ e.jsx("line", { x1: x.margin.left, y1: a, x2: K - x.margin.right, y2: a, stroke: r.border, strokeDasharray: "3 4" }),
+                  /* @__PURE__ */ e.jsx("text", { x: x.margin.left - 8, y: a + 4, textAnchor: "end", fontSize: "11", fill: r.textSec, "data-chart-element-type": "axis", "data-chart-element-id": "y", style: we ? { cursor: "pointer" } : void 0, children: p })
+                ] }) }, `tick-${l}`);
               }
             ),
             /* @__PURE__ */ e.jsx(
@@ -3093,30 +3093,30 @@ const zr = [
               {
                 x1: x.horizontalBarMode ? x.baselineX : x.margin.left,
                 y1: x.horizontalBarMode ? x.margin.top : x.baselineY,
-                x2: x.horizontalBarMode ? x.baselineX : Z - x.margin.right,
+                x2: x.horizontalBarMode ? x.baselineX : K - x.margin.right,
                 y2: x.horizontalBarMode ? L - x.margin.bottom : x.baselineY,
                 stroke: r.textSec,
                 strokeWidth: "1"
               }
             ),
-            K ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (x.margin.top + L - x.margin.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(x.margin.top + L - x.margin.bottom) / 2})`, style: { pointerEvents: "none" }, children: K }) : null,
-            Array.isArray(G) && G.length > 0 && G.map((o, c) => {
-              const l = Number(o.value);
-              if (!Number.isFinite(l)) return null;
-              const u = o.color || r.primary, p = o.orient === "v", g = gr(o.dash || "dashed") || "6 3";
+            Z ? /* @__PURE__ */ e.jsx("text", { x: 14, y: (x.margin.top + L - x.margin.bottom) / 2, textAnchor: "middle", fontSize: "11", fontWeight: "700", fill: r.textSec, transform: `rotate(-90, 14, ${(x.margin.top + L - x.margin.bottom) / 2})`, style: { pointerEvents: "none" }, children: Z }) : null,
+            Array.isArray(X) && X.length > 0 && X.map((o, l) => {
+              const a = Number(o.value);
+              if (!Number.isFinite(a)) return null;
+              const u = o.color || r.primary, p = o.orient === "v", h = gr(o.dash || "dashed") || "6 3";
               if (p) {
-                const f = x.margin.left + l * x.step;
-                return f < x.margin.left - 2 || f > Z - x.margin.right + 2 ? null : /* @__PURE__ */ e.jsxs("g", { children: [
-                  /* @__PURE__ */ e.jsx("line", { x1: f, y1: x.margin.top, x2: f, y2: L - x.margin.bottom, stroke: u, strokeWidth: "1.5", strokeDasharray: g, style: { pointerEvents: "none" } }),
+                const f = x.margin.left + a * x.step;
+                return f < x.margin.left - 2 || f > K - x.margin.right + 2 ? null : /* @__PURE__ */ e.jsxs("g", { children: [
+                  /* @__PURE__ */ e.jsx("line", { x1: f, y1: x.margin.top, x2: f, y2: L - x.margin.bottom, stroke: u, strokeWidth: "1.5", strokeDasharray: h, style: { pointerEvents: "none" } }),
                   o.label ? /* @__PURE__ */ e.jsx("text", { x: f + 4, y: x.margin.top + 12, textAnchor: "start", fontSize: "10", fontWeight: "700", fill: u, style: { pointerEvents: "none" }, children: o.label }) : null
-                ] }, `ref-line-${c}`);
+                ] }, `ref-line-${l}`);
               }
               if (!x.scaleY) return null;
-              const k = x.scaleY(l);
+              const k = x.scaleY(a);
               return k < x.margin.top - 2 || k > L - x.margin.bottom + 2 ? null : /* @__PURE__ */ e.jsxs("g", { children: [
-                /* @__PURE__ */ e.jsx("line", { x1: x.margin.left, y1: k, x2: Z - x.margin.right, y2: k, stroke: u, strokeWidth: "1.5", strokeDasharray: g, style: { pointerEvents: "none" } }),
-                o.label ? /* @__PURE__ */ e.jsx("text", { x: Z - x.margin.right - 4, y: k - 4, textAnchor: "end", fontSize: "10", fontWeight: "700", fill: u, style: { pointerEvents: "none" }, children: o.label }) : null,
-                typeof ft == "function" ? /* @__PURE__ */ e.jsx(
+                /* @__PURE__ */ e.jsx("line", { x1: x.margin.left, y1: k, x2: K - x.margin.right, y2: k, stroke: u, strokeWidth: "1.5", strokeDasharray: h, style: { pointerEvents: "none" } }),
+                o.label ? /* @__PURE__ */ e.jsx("text", { x: K - x.margin.right - 4, y: k - 4, textAnchor: "end", fontSize: "10", fontWeight: "700", fill: u, style: { pointerEvents: "none" }, children: o.label }) : null,
+                typeof tt == "function" ? /* @__PURE__ */ e.jsx(
                   "circle",
                   {
                     cx: x.margin.left + 22,
@@ -3128,40 +3128,40 @@ const zr = [
                     style: { cursor: "ns-resize" },
                     onMouseDown: (f) => {
                       f.preventDefault(), f.stopPropagation();
-                      const M = f.clientY, w = l, { plotHeight: b, maxValue: H, minValue: _ } = x, A = H - _;
+                      const M = f.clientY, w = a, { plotHeight: b, maxValue: H, minValue: V } = x, A = H - V;
                       if (A <= 0) return;
                       const j = (N) => {
-                        const Y = w - (N.clientY - M) / b * A;
-                        ft(
+                        const F = w - (N.clientY - M) / b * A;
+                        tt(
                           /** @param {any} [prev] @returns {any} */
-                          (T) => T.map(
+                          (U) => U.map(
                             /** @param {any} [l] @param {any} [j] @returns {any} */
-                            (oe, y) => y === c ? { ...oe, value: String(Math.round(Y * 1e3) / 1e3) } : oe
+                            (oe, y) => y === l ? { ...oe, value: String(Math.round(F * 1e3) / 1e3) } : oe
                           )
                         );
-                      }, E = () => {
-                        window.removeEventListener("mousemove", j), window.removeEventListener("mouseup", E);
+                      }, R = () => {
+                        window.removeEventListener("mousemove", j), window.removeEventListener("mouseup", R);
                       };
-                      window.addEventListener("mousemove", j), window.addEventListener("mouseup", E);
+                      window.addEventListener("mousemove", j), window.addEventListener("mouseup", R);
                     }
                   }
                 ) : null
-              ] }, `ref-line-${c}`);
+              ] }, `ref-line-${l}`);
             }),
-            rt && !x.horizontalBarMode && (n === "bar" || n === "line" || n === "area" || n === "scatter") && Array.isArray(t.series) && t.series.length > 0 && x.scaleY ? t.series.filter(
+            Ze && !x.horizontalBarMode && (n === "bar" || n === "line" || n === "area" || n === "scatter") && Array.isArray(t.series) && t.series.length > 0 && x.scaleY ? t.series.filter(
               /** @param {any} [s] @returns {any} */
-              (c) => !be.has(c.name)
+              (l) => !be.has(l.name)
             ).map(
               /** @param {any} [ser] @param {any} [tsi] @returns {any} */
-              (c, l) => {
-                const u = c.values || [], p = ht === "moving_avg" ? Jn(u, Ze) : Qn(u);
+              (l, a) => {
+                const u = l.values || [], p = It === "moving_avg" ? Jn(u, ct) : Qn(u);
                 if (!p) return null;
-                const g = p.map(
+                const h = p.map(
                   /** @param {any} [v] @param {any} [i] @returns {any} */
                   (w, b) => Number.isFinite(w) ? { x: x.margin.left + b * x.step + x.step / 2, y: x.scaleY(w) } : null
-                ), k = fr(g);
+                ), k = fr(h);
                 if (!k) return null;
-                const f = ye(c.name, l), M = ot || f;
+                const f = ye(l.name, a), M = st || f;
                 return /* @__PURE__ */ e.jsx(
                   "path",
                   {
@@ -3174,51 +3174,51 @@ const zr = [
                     opacity: "0.78",
                     style: { pointerEvents: "none" }
                   },
-                  `trendline-${l}`
+                  `trendline-${a}`
                 );
               }
             ) : null,
             x.hasHierarchicalBands && Zt.map(
               /** @param {any} [group] @param {any} [groupIndex] @returns {any} */
-              (o, c) => {
-                if (c === Zt.length - 1) return null;
-                const l = x.horizontalBarMode ? x.margin.top + (o.endIndex + 1) * x.step : x.margin.left + (o.endIndex + 1) * x.step;
+              (o, l) => {
+                if (l === Zt.length - 1) return null;
+                const a = x.horizontalBarMode ? x.margin.top + (o.endIndex + 1) * x.step : x.margin.left + (o.endIndex + 1) * x.step;
                 return /* @__PURE__ */ e.jsx(
                   "line",
                   {
-                    x1: x.horizontalBarMode ? x.margin.left : l,
-                    y1: x.horizontalBarMode ? l : x.margin.top,
-                    x2: x.horizontalBarMode ? Z - x.margin.right : l,
-                    y2: x.horizontalBarMode ? l : L - x.margin.bottom + 58,
+                    x1: x.horizontalBarMode ? x.margin.left : a,
+                    y1: x.horizontalBarMode ? a : x.margin.top,
+                    x2: x.horizontalBarMode ? K - x.margin.right : a,
+                    y2: x.horizontalBarMode ? a : L - x.margin.bottom + 58,
                     stroke: r.border,
                     strokeDasharray: "4 4"
                   },
-                  `group-divider-${o.groupKey}-${c}`
+                  `group-divider-${o.groupKey}-${l}`
                 );
               }
             ),
             Ke && (t.stackedGroups || []).map(
               /** @param {any} [group] @param {any} [groupIndex] @returns {any} */
-              (o, c) => {
-                const l = x.horizontalBarMode ? x.margin.top + c * x.step + (x.step - x.groupWidth) / 2 : x.margin.left + c * x.step + (x.step - x.groupWidth) / 2, u = Math.max(14, x.groupWidth * 0.64);
-                let p = 0, g = 0;
+              (o, l) => {
+                const a = x.horizontalBarMode ? x.margin.top + l * x.step + (x.step - x.groupWidth) / 2 : x.margin.left + l * x.step + (x.step - x.groupWidth) / 2, u = Math.max(14, x.groupWidth * 0.64);
+                let p = 0, h = 0;
                 return /* @__PURE__ */ e.jsxs("g", { children: [
                   (o.segments || []).map(
                     /** @param {any} [segment] @returns {any} */
                     (k) => {
                       const f = k && typeof k.value == "number" && Number.isFinite(k.value) ? k.value : null;
                       if (f === null) return null;
-                      const M = f >= 0 ? p : g, w = M + f;
-                      f >= 0 ? p = w : g = w;
-                      const b = ur[k.label] || Ce(0, r, le);
+                      const M = f >= 0 ? p : h, w = M + f;
+                      f >= 0 ? p = w : h = w;
+                      const b = ur[k.label] || Ae(0, r, le);
                       if (x.horizontalBarMode) {
-                        const E = x.scaleX(M), N = x.scaleX(w);
+                        const R = x.scaleX(M), N = x.scaleX(w);
                         return /* @__PURE__ */ e.jsx(
                           "rect",
                           {
-                            x: Math.min(E, N),
-                            y: l,
-                            width: Math.max(1, Math.abs(N - E)),
+                            x: Math.min(R, N),
+                            y: a,
+                            width: Math.max(1, Math.abs(N - R)),
                             height: u,
                             rx: "3",
                             fill: b,
@@ -3231,11 +3231,11 @@ const zr = [
                           `${o.key}-${k.path || k.label}`
                         );
                       }
-                      const H = x.scaleY(M), _ = x.scaleY(w), A = Math.min(H, _), j = Math.max(1, Math.abs(_ - H));
+                      const H = x.scaleY(M), V = x.scaleY(w), A = Math.min(H, V), j = Math.max(1, Math.abs(V - H));
                       return /* @__PURE__ */ e.jsx(
                         "rect",
                         {
-                          x: l,
+                          x: a,
                           y: A,
                           width: u,
                           height: j,
@@ -3255,21 +3255,21 @@ const zr = [
                     "text",
                     {
                       x: x.margin.left - 10,
-                      y: l + u / 2 + 4,
+                      y: a + u / 2 + 4,
                       textAnchor: "end",
                       fontSize: "11",
                       fill: r.textSec,
-                      children: pe(o.label, 22)
+                      children: xe(o.label, 22)
                     }
                   ) : /* @__PURE__ */ e.jsx(
                     "text",
                     {
-                      x: l + u / 2,
+                      x: a + u / 2,
                       y: L - x.margin.bottom + 30,
                       textAnchor: "middle",
                       fontSize: "11",
                       fill: r.textSec,
-                      children: pe(o.label, 20)
+                      children: xe(o.label, 20)
                     }
                   )
                 ] }, `stacked-group-${o.key}`);
@@ -3277,28 +3277,28 @@ const zr = [
             ),
             !Ke && n === "bar" && t.categories.map(
               /** @param {any} [category] @param {any} [categoryIndex] @returns {any} */
-              (o, c) => {
-                const l = x.horizontalBarMode ? x.margin.top + c * x.step + (x.step - x.groupWidth) / 2 : x.margin.left + c * x.step + (x.step - x.groupWidth) / 2, u = it || ze ? Math.max(14, x.groupWidth * 0.64) : Math.max(6, x.groupWidth / Math.max(t.series.length, 1) - 4);
-                let p = 0, g = 0;
+              (o, l) => {
+                const a = x.horizontalBarMode ? x.margin.top + l * x.step + (x.step - x.groupWidth) / 2 : x.margin.left + l * x.step + (x.step - x.groupWidth) / 2, u = ot || Be ? Math.max(14, x.groupWidth * 0.64) : Math.max(6, x.groupWidth / Math.max(t.series.length, 1) - 4);
+                let p = 0, h = 0;
                 return /* @__PURE__ */ e.jsx("g", { children: t.series.map(
                   /** @param {any} [series] @param {any} [seriesIndex] @returns {any} */
                   (k, f) => {
                     if (be.has(k.name)) return null;
-                    const M = k.values[c];
+                    const M = k.values[l];
                     if (M == null) return null;
                     const w = ye(k.name, f), b = ae ? `url(#pg-grad-${f})` : w;
-                    if (it || ze) {
-                      const j = ze && He ? He[c] : null, E = ze && j ? M / j * 100 : M, N = E >= 0 ? p : g, Y = N + E;
-                      E >= 0 ? p = Y : g = Y;
-                      const T = ze ? `${(Math.abs(M / j) * 100).toFixed(1)}% (${P(M)})` : P(M), oe = { "data-tip-cat": o, "data-tip-ser": k.name, "data-tip-val": T, "data-tip-color": w };
+                    if (ot || Be) {
+                      const j = Be && Ye ? Ye[l] : null, R = Be && j ? M / j * 100 : M, N = R >= 0 ? p : h, F = N + R;
+                      R >= 0 ? p = F : h = F;
+                      const U = Be ? `${(Math.abs(M / j) * 100).toFixed(1)}% (${P(M)})` : P(M), oe = { "data-tip-cat": o, "data-tip-ser": k.name, "data-tip-val": U, "data-tip-color": w };
                       if (x.horizontalBarMode) {
-                        const ne = x.scaleX(N), W = x.scaleX(Y);
+                        const ne = x.scaleX(N), $ = x.scaleX(F);
                         return /* @__PURE__ */ e.jsx(
                           "rect",
                           {
-                            x: Math.min(ne, W),
-                            y: l,
-                            width: Math.max(1, Math.abs(W - ne)),
+                            x: Math.min(ne, $),
+                            y: a,
+                            width: Math.max(1, Math.abs($ - ne)),
                             height: u,
                             rx: "3",
                             fill: b,
@@ -3306,14 +3306,14 @@ const zr = [
                             style: { transition: fe ? "width 0.35s ease, x 0.35s ease" : void 0 },
                             ...oe
                           },
-                          `${k.name}-${f}-${o}-${c}`
+                          `${k.name}-${f}-${o}-${l}`
                         );
                       }
-                      const y = x.scaleY(N), q = x.scaleY(Y);
+                      const y = x.scaleY(N), q = x.scaleY(F);
                       return /* @__PURE__ */ e.jsx(
                         "rect",
                         {
-                          x: l,
+                          x: a,
                           y: Math.min(y, q),
                           width: u,
                           height: Math.max(1, Math.abs(q - y)),
@@ -3323,17 +3323,17 @@ const zr = [
                           style: { transition: fe ? "height 0.35s ease, y 0.35s ease" : void 0 },
                           ...oe
                         },
-                        `${k.name}-${f}-${o}-${c}`
+                        `${k.name}-${f}-${o}-${l}`
                       );
                     }
                     if (x.horizontalBarMode) {
-                      const j = x.scaleX(M), E = l + f * (u + 4);
+                      const j = x.scaleX(M), R = a + f * (u + 4);
                       return /* @__PURE__ */ e.jsxs(pt.Fragment, { children: [
                         /* @__PURE__ */ e.jsx(
                           "rect",
                           {
                             x: Math.min(j, x.baselineX),
-                            y: E,
+                            y: R,
                             width: Math.max(1, Math.abs(x.baselineX - j)),
                             height: u,
                             rx: "3",
@@ -3350,7 +3350,7 @@ const zr = [
                           "text",
                           {
                             x: M >= 0 ? Math.max(j, x.baselineX) + 4 : Math.min(j, x.baselineX) - 4,
-                            y: E + u / 2 + 3,
+                            y: R + u / 2 + 3,
                             textAnchor: M >= 0 ? "start" : "end",
                             fontSize: "9",
                             fontWeight: "700",
@@ -3359,9 +3359,9 @@ const zr = [
                             children: P(M)
                           }
                         ) : null
-                      ] }, `${k.name}-${f}-${o}-${c}`);
+                      ] }, `${k.name}-${f}-${o}-${l}`);
                     }
-                    const H = x.scaleY(M), _ = Math.max(1, Math.abs(x.baselineY - H)), A = l + f * (u + 4);
+                    const H = x.scaleY(M), V = Math.max(1, Math.abs(x.baselineY - H)), A = a + f * (u + 4);
                     return /* @__PURE__ */ e.jsxs(pt.Fragment, { children: [
                       /* @__PURE__ */ e.jsx(
                         "rect",
@@ -3369,11 +3369,11 @@ const zr = [
                           x: A,
                           y: Math.min(H, x.baselineY),
                           width: u,
-                          height: _,
+                          height: V,
                           rx: "3",
                           fill: b,
                           opacity: "0.9",
-                          style: { transition: fe ? "height 0.35s ease, y 0.35s ease" : void 0, cursor: ke ? "pointer" : void 0 },
+                          style: { transition: fe ? "height 0.35s ease, y 0.35s ease" : void 0, cursor: we ? "pointer" : void 0 },
                           "data-tip-cat": o,
                           "data-tip-ser": k.name,
                           "data-tip-val": P(M),
@@ -3395,28 +3395,28 @@ const zr = [
                           children: P(M)
                         }
                       ) : null
-                    ] }, `${k.name}-${f}-${o}-${c}`);
+                    ] }, `${k.name}-${f}-${o}-${l}`);
                   }
-                ) }, `bar-group-${o}-${c}`);
+                ) }, `bar-group-${o}-${l}`);
               }
             ),
             (n === "line" || n === "area") && (() => {
-              const o = t.categories.map(() => 0), c = t.categories.map(() => 0);
+              const o = t.categories.map(() => 0), l = t.categories.map(() => 0);
               return t.series.map(
                 /** @param {any} [series] @param {any} [seriesIndex] @returns {any} */
-                (l, u) => {
-                  if (be.has(l.name)) return null;
-                  const p = ye(l.name, u), g = t.categories.map(
+                (a, u) => {
+                  if (be.has(a.name)) return null;
+                  const p = ye(a.name, u), h = t.categories.map(
                     /** @param {any} [_] @param {any} [categoryIndex] @returns {any} */
                     (M, w) => {
-                      const b = l.values[w];
+                      const b = a.values[w];
                       if (b == null) return null;
                       const H = x.margin.left + w * x.step + x.step / 2;
-                      if (Bt || ze) {
-                        const _ = ze && He ? He[w] : null, A = ze && _ ? b / _ * 100 : b, j = A >= 0 ? o[w] : c[w], E = j + A;
-                        return A >= 0 ? o[w] = E : c[w] = E, {
+                      if (zt || Be) {
+                        const V = Be && Ye ? Ye[w] : null, A = Be && V ? b / V * 100 : b, j = A >= 0 ? o[w] : l[w], R = j + A;
+                        return A >= 0 ? o[w] = R : l[w] = R, {
                           x: H,
-                          y: x.scaleY(E),
+                          y: x.scaleY(R),
                           baseY: x.scaleY(j),
                           rawValue: b
                         };
@@ -3428,16 +3428,16 @@ const zr = [
                         rawValue: b
                       };
                     }
-                  ), k = fr(g), f = n === "area" ? Hr(g) : "";
+                  ), k = fr(h), f = n === "area" ? Hr(h) : "";
                   return /* @__PURE__ */ e.jsxs("g", { children: [
-                    n === "area" && f && /* @__PURE__ */ e.jsx("path", { d: f, fill: ae ? `url(#pg-grad-${u})` : p, opacity: Bt || ze ? "0.46" : "0.16", style: { pointerEvents: "none" } }),
-                    k && /* @__PURE__ */ e.jsx("path", { d: k, fill: "none", stroke: p, strokeWidth: "3", strokeLinejoin: "round", strokeLinecap: "round", strokeDasharray: gr(Lt[l.name]), style: { pointerEvents: "none" } }),
-                    g.map(
+                    n === "area" && f && /* @__PURE__ */ e.jsx("path", { d: f, fill: ae ? `url(#pg-grad-${u})` : p, opacity: zt || Be ? "0.46" : "0.16", style: { pointerEvents: "none" } }),
+                    k && /* @__PURE__ */ e.jsx("path", { d: k, fill: "none", stroke: p, strokeWidth: "3", strokeLinejoin: "round", strokeLinecap: "round", strokeDasharray: gr(Wt[a.name]), style: { pointerEvents: "none" } }),
+                    h.map(
                       /** @param {any} [point] @param {any} [pointIndex] @returns {any} */
                       (M, w) => M ? /* @__PURE__ */ e.jsxs(pt.Fragment, { children: [
                         pt.cloneElement(Yt(M.x, M.y, p, {
                           "data-tip-cat": t.categories[w],
-                          "data-tip-ser": l.name,
+                          "data-tip-ser": a.name,
                           "data-tip-val": P(M.rawValue),
                           "data-tip-color": p
                         }), { key: `marker-${u}-${w}` }),
@@ -3454,40 +3454,40 @@ const zr = [
                             children: P(M.rawValue)
                           }
                         ) : null
-                      ] }, `${l.name}-${w}`) : null
+                      ] }, `${a.name}-${w}`) : null
                     )
-                  ] }, `${l.name}-${n}`);
+                  ] }, `${a.name}-${n}`);
                 }
               );
             })(),
             wr && t.categories.map(
               /** @param {any} [_] @param {any} [categoryIndex] @returns {any} */
-              (o, c) => {
-                const l = Vt[c];
-                return l ? x.horizontalBarMode ? /* @__PURE__ */ e.jsx(
+              (o, l) => {
+                const a = Vt[l];
+                return a ? x.horizontalBarMode ? /* @__PURE__ */ e.jsx(
                   "rect",
                   {
                     x: x.margin.left,
-                    y: x.margin.top + c * x.step,
-                    width: Z - x.margin.left - x.margin.right,
+                    y: x.margin.top + l * x.step,
+                    width: K - x.margin.left - x.margin.right,
                     height: x.step,
                     fill: "transparent",
                     style: { cursor: "pointer" },
-                    onClick: () => S(l)
+                    onClick: () => S(a)
                   },
-                  `category-hit-horizontal-${c}`
+                  `category-hit-horizontal-${l}`
                 ) : /* @__PURE__ */ e.jsx(
                   "rect",
                   {
-                    x: x.margin.left + c * x.step,
+                    x: x.margin.left + l * x.step,
                     y: x.margin.top,
                     width: x.step,
                     height: L - x.margin.top - x.margin.bottom,
                     fill: "transparent",
                     style: { cursor: "pointer" },
-                    onClick: () => S(l)
+                    onClick: () => S(a)
                   },
-                  `category-hit-vertical-${c}`
+                  `category-hit-vertical-${l}`
                 ) : null;
               }
             ),
@@ -3495,7 +3495,7 @@ const zr = [
               Zt.map(
                 /** @param {any} [group] @returns {any} */
                 (o) => {
-                  const c = x.margin.top + o.startIndex * x.step, l = x.margin.top + (o.endIndex + 1) * x.step, u = (c + l) / 2;
+                  const l = x.margin.top + o.startIndex * x.step, a = x.margin.top + (o.endIndex + 1) * x.step, u = (l + a) / 2;
                   return /* @__PURE__ */ e.jsx("g", { children: /* @__PURE__ */ e.jsx(
                     "text",
                     {
@@ -3505,51 +3505,51 @@ const zr = [
                       fontSize: "11",
                       fontWeight: "700",
                       fill: r.text,
-                      children: pe(o.outerLabel, 18)
+                      children: xe(o.outerLabel, 18)
                     }
                   ) }, `outer-label-horizontal-${o.groupKey}`);
                 }
               ),
               t.categoryBands.map(
                 /** @param {any} [band] @param {any} [categoryIndex] @returns {any} */
-                (o, c) => {
-                  const l = x.margin.top + c * x.step + x.step / 2, u = o && o.innerLabel ? String(o.innerLabel) : "";
+                (o, l) => {
+                  const a = x.margin.top + l * x.step + x.step / 2, u = o && o.innerLabel ? String(o.innerLabel) : "";
                   return u ? /* @__PURE__ */ e.jsx(
                     "text",
                     {
                       x: x.margin.left - 10,
-                      y: l + 4,
+                      y: a + 4,
                       textAnchor: "end",
                       fontSize: "11",
                       fill: r.textSec,
-                      children: pe(u, 18)
+                      children: xe(u, 18)
                     },
-                    `inner-label-horizontal-${c}`
+                    `inner-label-horizontal-${l}`
                   ) : null;
                 }
               )
             ] }) : t.categories.map(
               /** @param {any} [category] @param {any} [categoryIndex] @returns {any} */
-              (o, c) => {
-                const l = x.margin.top + c * x.step + x.step / 2;
+              (o, l) => {
+                const a = x.margin.top + l * x.step + x.step / 2;
                 return /* @__PURE__ */ e.jsx(
                   "text",
                   {
                     x: x.margin.left - 10,
-                    y: l + 4,
+                    y: a + 4,
                     textAnchor: "end",
                     fontSize: "11",
                     fill: r.textSec,
-                    children: pe(o, 22)
+                    children: xe(o, 22)
                   },
-                  `label-horizontal-${c}`
+                  `label-horizontal-${l}`
                 );
               }
             ) : x.hasHierarchicalBands ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
               Zt.map(
                 /** @param {any} [group] @returns {any} */
                 (o) => {
-                  const c = x.margin.left + o.startIndex * x.step, l = x.margin.left + (o.endIndex + 1) * x.step, u = (c + l) / 2;
+                  const l = x.margin.left + o.startIndex * x.step, a = x.margin.left + (o.endIndex + 1) * x.step, u = (l + a) / 2;
                   return /* @__PURE__ */ e.jsx("g", { children: /* @__PURE__ */ e.jsx(
                     "text",
                     {
@@ -3559,49 +3559,49 @@ const zr = [
                       fontSize: "11",
                       fontWeight: "700",
                       fill: r.text,
-                      children: pe(o.outerLabel, 22)
+                      children: xe(o.outerLabel, 22)
                     }
                   ) }, `outer-label-${o.groupKey}`);
                 }
               ),
               t.categoryBands.map(
                 /** @param {any} [band] @param {any} [categoryIndex] @returns {any} */
-                (o, c) => {
-                  const l = x.margin.left + c * x.step + x.step / 2, u = o && o.innerLabel ? String(o.innerLabel) : "";
+                (o, l) => {
+                  const a = x.margin.left + l * x.step + x.step / 2, u = o && o.innerLabel ? String(o.innerLabel) : "";
                   return /* @__PURE__ */ e.jsx("g", { children: u ? /* @__PURE__ */ e.jsx(
                     "text",
                     {
-                      x: l,
+                      x: a,
                       y: L - x.margin.bottom + 30,
                       textAnchor: "middle",
                       fontSize: "11",
                       fill: r.textSec,
-                      children: pe(u, 18)
+                      children: xe(u, 18)
                     }
-                  ) : null }, `inner-label-${c}`);
+                  ) : null }, `inner-label-${l}`);
                 }
               )
             ] }) : t.categories.map(
               /** @param {any} [category] @param {any} [categoryIndex] @returns {any} */
-              (o, c) => {
-                if (Pt.visibleIndexes && !Pt.visibleIndexes.has(c)) return null;
-                const l = x.margin.left + c * x.step + x.step / 2;
-                return /* @__PURE__ */ e.jsx("g", { transform: `translate(${l}, ${L - x.margin.bottom + 18}) rotate(${Qe})`, children: /* @__PURE__ */ e.jsxs("text", { textAnchor: Qe === 0 ? "middle" : "start", fontSize: "11", fill: r.textSec, "data-chart-element-type": "axis", "data-chart-element-id": "x", style: ke ? { cursor: "pointer" } : void 0, children: [
+              (o, l) => {
+                if (Dt.visibleIndexes && !Dt.visibleIndexes.has(l)) return null;
+                const a = x.margin.left + l * x.step + x.step / 2;
+                return /* @__PURE__ */ e.jsx("g", { transform: `translate(${a}, ${L - x.margin.bottom + 18}) rotate(${qe})`, children: /* @__PURE__ */ e.jsxs("text", { textAnchor: qe === 0 ? "middle" : "start", fontSize: "11", fill: r.textSec, "data-chart-element-type": "axis", "data-chart-element-id": "x", style: we ? { cursor: "pointer" } : void 0, children: [
                   /* @__PURE__ */ e.jsx("title", { children: String(o) }),
-                  pe(o, Pt.maxChars)
-                ] }) }, `label-${c}`);
+                  xe(o, Dt.maxChars)
+                ] }) }, `label-${l}`);
               }
             )
           ]
         }
       ),
-      Ne,
-      Ye
+      Pe,
+      Ve
     ] }),
-    m ? /* @__PURE__ */ e.jsx(jt, { items: At, theme: r, hiddenSet: be, onToggle: Je, position: _e, onElementSelect: ke }) : null
+    m ? /* @__PURE__ */ e.jsx(vt, { items: Mt, theme: r, hiddenSet: be, onToggle: Qe, position: We, onElementSelect: we }) : null
   ] });
-}, ds = ({ chartType: t, barLayout: n, onChange: i, canStack: a, theme: r }) => {
-  const h = (m, C = !1) => ({
+}, ds = ({ chartType: t, barLayout: n, onChange: c, canStack: i, theme: r }) => {
+  const g = (m, C = !1) => ({
     border: `1px solid ${m === n ? r.primary : r.border}`,
     background: m === n ? r.select : r.headerSubtleBg || r.hover,
     color: m === n ? r.primary : r.text,
@@ -3613,15 +3613,15 @@ const zr = [
     opacity: C ? 0.45 : 1
   });
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsx("button", { onClick: () => i("grouped"), style: h("grouped"), children: t === "area" ? "Normal" : "Grouped" }),
+    /* @__PURE__ */ e.jsx("button", { onClick: () => c("grouped"), style: g("grouped"), children: t === "area" ? "Normal" : "Grouped" }),
     /* @__PURE__ */ e.jsx(
       "button",
       {
         onClick: () => {
-          a && i("stacked");
+          i && c("stacked");
         },
-        style: h("stacked", !a),
-        title: a ? t === "area" ? "Stack area series" : "Stack series or visible child rows" : t === "area" ? "Stacked area needs at least two visible series" : "Stacked bars need multiple visible series or visible child groups",
+        style: g("stacked", !i),
+        title: i ? t === "area" ? "Stack area series" : "Stack series or visible child rows" : t === "area" ? "Stacked area needs at least two visible series" : "Stacked bars need multiple visible series or visible child groups",
         children: "Stacked"
       }
     ),
@@ -3629,51 +3629,51 @@ const zr = [
       "button",
       {
         onClick: () => {
-          a && i("stacked100");
+          i && c("stacked100");
         },
-        style: h("stacked100", !a),
-        title: a ? "Normalize each category to 100%" : "Needs multiple series",
+        style: g("stacked100", !i),
+        title: i ? "Normalize each category to 100%" : "Needs multiple series",
         children: "100%"
       }
     )
   ] });
-}, us = ({ orientation: t, onChange: n, theme: i }) => {
-  const a = (r) => ({
-    border: `1px solid ${r === t ? i.primary : i.border}`,
-    background: r === t ? i.select : i.headerSubtleBg || i.hover,
-    color: r === t ? i.primary : i.text,
-    borderRadius: i.radiusSm || "8px",
+}, us = ({ orientation: t, onChange: n, theme: c }) => {
+  const i = (r) => ({
+    border: `1px solid ${r === t ? c.primary : c.border}`,
+    background: r === t ? c.select : c.headerSubtleBg || c.hover,
+    color: r === t ? c.primary : c.text,
+    borderRadius: c.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
   });
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("rows"), style: a("rows"), children: "By Rows" }),
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("columns"), style: a("columns"), children: "By Columns" })
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("rows"), style: i("rows"), children: "By Rows" }),
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("columns"), style: i("columns"), children: "By Columns" })
   ] });
-}, xs = ({ axisMode: t, onChange: n, theme: i }) => {
-  const a = (r) => ({
-    border: `1px solid ${r === t ? i.primary : i.border}`,
-    background: r === t ? i.select : i.headerSubtleBg || i.hover,
-    color: r === t ? i.primary : i.text,
-    borderRadius: i.radiusSm || "8px",
+}, xs = ({ axisMode: t, onChange: n, theme: c }) => {
+  const i = (r) => ({
+    border: `1px solid ${r === t ? c.primary : c.border}`,
+    background: r === t ? c.select : c.headerSubtleBg || c.hover,
+    color: r === t ? c.primary : c.text,
+    borderRadius: c.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
   });
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("vertical"), style: a("vertical"), children: "Vertical" }),
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("horizontal"), style: a("horizontal"), children: "Horizontal" })
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("vertical"), style: i("vertical"), children: "Vertical" }),
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("horizontal"), style: i("horizontal"), children: "Horizontal" })
   ] });
-}, ps = ({ level: t, onChange: n, maxLevel: i, theme: a }) => {
-  if (!i || i <= 1) return null;
-  const r = (h) => ({
-    border: `1px solid ${h === t ? a.primary : a.border}`,
-    background: h === t ? a.select : a.headerSubtleBg || a.hover,
-    color: h === t ? a.primary : a.text,
-    borderRadius: a.radiusSm || "8px",
+}, ps = ({ level: t, onChange: n, maxLevel: c, theme: i }) => {
+  if (!c || c <= 1) return null;
+  const r = (g) => ({
+    border: `1px solid ${g === t ? i.primary : i.border}`,
+    background: g === t ? i.select : i.headerSubtleBg || i.hover,
+    color: g === t ? i.primary : i.text,
+    borderRadius: i.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700,
@@ -3682,43 +3682,43 @@ const zr = [
   });
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
     /* @__PURE__ */ e.jsx("button", { onClick: () => n("all"), style: r("all"), children: "All" }),
-    Array.from({ length: i }, (h, m) => m + 1).map((h) => /* @__PURE__ */ e.jsx("button", { onClick: () => n(h), style: r(h), children: h }, h))
+    Array.from({ length: c }, (g, m) => m + 1).map((g) => /* @__PURE__ */ e.jsx("button", { onClick: () => n(g), style: r(g), children: g }, g))
   ] });
-}, fs = ({ available: t, active: n, onChange: i, theme: a }) => {
-  const r = new Set(n || []), h = (t || []).every(
+}, fs = ({ available: t, active: n, onChange: c, theme: i }) => {
+  const r = new Set(n || []), g = (t || []).every(
     /** @param {any} key */
     (S) => r.has(S)
   ), m = (S) => ({
-    border: `1px solid ${S ? a.primary : a.border}`,
-    background: S ? a.select : a.headerSubtleBg || a.hover,
-    color: S ? a.primary : a.text,
-    borderRadius: a.radiusSm || "8px",
+    border: `1px solid ${S ? i.primary : i.border}`,
+    background: S ? i.select : i.headerSubtleBg || i.hover,
+    color: S ? i.primary : i.text,
+    borderRadius: i.radiusSm || "8px",
     padding: "5px 8px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
   }), C = (S) => {
-    const D = r.has(S) ? (n || []).filter(
+    const E = r.has(S) ? (n || []).filter(
       /** @param {any} entry */
-      ($) => $ !== S
+      (W) => W !== S
     ) : (t || []).filter(
       /** @param {any} entry */
-      ($) => $ === S || r.has($)
+      (W) => W === S || r.has(W)
     );
-    D.length !== 0 && i(D.length === (t || []).length ? "all" : D);
+    E.length !== 0 && c(E.length === (t || []).length ? "all" : E);
   };
   return /* @__PURE__ */ e.jsxs("div", { role: "group", "aria-label": "Chart measures", style: { display: "flex", gap: "5px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsx("button", { type: "button", "aria-pressed": h, onClick: () => i("all"), style: m(h), children: "All" }),
+    /* @__PURE__ */ e.jsx("button", { type: "button", "aria-pressed": g, onClick: () => c("all"), style: m(g), children: "All" }),
     (t || []).map(
       /** @param {any} key */
-      (S) => /* @__PURE__ */ e.jsx("button", { type: "button", "aria-pressed": r.has(S), onClick: () => C(S), style: m(r.has(S) && !h), children: S }, S)
+      (S) => /* @__PURE__ */ e.jsx("button", { type: "button", "aria-pressed": r.has(S), onClick: () => C(S), style: m(r.has(S) && !g), children: S }, S)
     )
   ] });
-}, hs = ({ title: t, subtitle: n, note: i, theme: a }) => !t && !n && !i ? null : /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "4px" }, children: [
-  t ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "14px", fontWeight: 800, color: a.text }, children: t }) : null,
-  n ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: a.textSec }, children: n }) : null,
-  i ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: a.textSec }, children: i }) : null
-] }), de = ({ label: t, theme: n, children: i, controlMinWidth: a = "180px" }) => /* @__PURE__ */ e.jsxs("div", { style: {
+}, hs = ({ title: t, subtitle: n, note: c, theme: i }) => !t && !n && !c ? null : /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "4px" }, children: [
+  t ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "14px", fontWeight: 800, color: i.text }, children: t }) : null,
+  n ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: i.textSec }, children: n }) : null,
+  c ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: i.textSec }, children: c }) : null
+] }), ce = ({ label: t, theme: n, children: c, controlMinWidth: i = "180px" }) => /* @__PURE__ */ e.jsxs("div", { style: {
   display: "flex",
   alignItems: "flex-start",
   justifyContent: "space-between",
@@ -3731,16 +3731,16 @@ const zr = [
     justifyContent: "flex-end",
     alignItems: "flex-start",
     flex: "1 1 210px",
-    minWidth: a
-  }, children: i })
+    minWidth: i
+  }, children: c })
 ] }), gs = ({
   rowLimit: t,
   onRowLimitChange: n,
-  columnLimit: i,
-  onColumnLimitChange: a,
+  columnLimit: c,
+  onColumnLimitChange: i,
   theme: r
 }) => {
-  const h = {
+  const g = {
     width: "58px",
     border: `1px solid ${r.border}`,
     background: r.surfaceBg || r.background || "#fff",
@@ -3756,10 +3756,10 @@ const zr = [
     color: r.textSec,
     fontSize: "11px",
     fontWeight: 700
-  }, C = (S, D) => (
+  }, C = (S, E) => (
     /** @param {any} [event] @returns {any} */
-    (($) => {
-      S && S(An($.target.value, D));
+    ((W) => {
+      S && S(An(W.target.value, E));
     })
   );
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }, children: [
@@ -3773,7 +3773,7 @@ const zr = [
           step: "1",
           value: t,
           onChange: C(n, $n),
-          style: h
+          style: g
         }
       )
     ] }),
@@ -3785,9 +3785,9 @@ const zr = [
           type: "number",
           min: "1",
           step: "1",
-          value: i,
-          onChange: C(a, Wn),
-          style: h
+          value: c,
+          onChange: C(i, Wn),
+          style: g
         }
       )
     ] })
@@ -3795,81 +3795,81 @@ const zr = [
 }, bs = ({
   layers: t,
   onChange: n,
-  availableColumns: i,
-  theme: a
+  availableColumns: c,
+  theme: i
 }) => {
-  const r = $r(i), h = kn(t, r), [m, C] = v.useState(""), S = v.useMemo(
+  const r = $r(c), g = kn(t, r), [m, C] = v.useState(""), S = v.useMemo(
     () => wn(r),
     [r]
-  ), D = v.useMemo(
+  ), E = v.useMemo(
     () => new Map(S.map(
       /** @param {any} [option] @returns {any} */
       (z) => [z.id, z]
     )),
     [S]
-  ), $ = m.trim().toLowerCase(), O = v.useMemo(
-    () => $ ? S.filter(
+  ), W = m.trim().toLowerCase(), O = v.useMemo(
+    () => W ? S.filter(
       /** @param {any} [option] @returns {any} */
-      (z) => z.searchText.includes($)
+      (z) => z.searchText.includes(W)
     ) : S,
-    [S, $]
-  ), J = v.useMemo(() => {
+    [S, W]
+  ), Q = v.useMemo(() => {
     const z = /* @__PURE__ */ new Map();
     return O.forEach(
       /** @param {any} [option] @returns {any} */
-      (F) => {
-        z.has(F.groupLabel) || z.set(F.groupLabel, []), z.get(F.groupLabel).push(F);
+      (Y) => {
+        z.has(Y.groupLabel) || z.set(Y.groupLabel, []), z.get(Y.groupLabel).push(Y);
       }
-    ), Array.from(z.entries()).map(([F, U]) => ({ label: F, options: U }));
-  }, [O]), K = {
-    border: `1px solid ${a.border}`,
-    background: a.surfaceBg || a.background || "#fff",
-    color: a.text,
-    borderRadius: a.radiusSm || "8px",
+    ), Array.from(z.entries()).map(([Y, T]) => ({ label: Y, options: T }));
+  }, [O]), Z = {
+    border: `1px solid ${i.border}`,
+    background: i.surfaceBg || i.background || "#fff",
+    color: i.text,
+    borderRadius: i.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700
-  }, s = (z, F) => {
-    typeof n == "function" && n(h.map(
+  }, s = (z, Y) => {
+    typeof n == "function" && n(g.map(
       /** @param {any} [layer] @returns {any} */
-      (U) => U.id === z ? { ...U, ...F || {} } : U
+      (T) => T.id === z ? { ...T, ...Y || {} } : T
     ));
-  }, V = (z, F) => {
+  }, _ = (z, Y) => {
     if (typeof n != "function") return;
-    const U = h.findIndex(
+    const T = g.findIndex(
       /** @param {any} [layer] @returns {any} */
-      (Ve) => Ve.id === z
-    ), ce = U + F;
-    if (U < 0 || ce < 0 || ce >= h.length) return;
-    const ee = [...h], [ae] = ee.splice(U, 1);
-    ee.splice(ce, 0, ae), n(ee);
-  }, G = (z) => {
+      (Fe) => Fe.id === z
+    ), de = T + Y;
+    if (T < 0 || de < 0 || de >= g.length) return;
+    const ee = [...g], [ae] = ee.splice(T, 1);
+    ee.splice(de, 0, ae), n(ee);
+  }, X = (z) => {
     if (typeof n != "function") return;
-    const F = h.filter(
+    const Y = g.filter(
       /** @param {any} [layer] @returns {any} */
-      (U) => U.id !== z
+      (T) => T.id !== z
     );
-    n(F.length > 0 ? F : Sn(r, 1));
-  }, xe = () => {
+    n(Y.length > 0 ? Y : Sn(r, 1));
+  }, pe = () => {
     if (typeof n != "function") return;
-    const z = new Set(h.map(
+    const z = new Set(g.map(
       /** @param {any} [layer] @returns {any} */
-      (ce) => ce.columnId
-    )), F = r.find(
+      (de) => de.columnId
+    )), Y = r.find(
       /** @param {any} [column] @returns {any} */
-      (ce) => !z.has(ce.id)
+      (de) => !z.has(de.id)
     ) || r[0];
-    if (!F) return;
-    const U = Mn({
-      id: `layer-${h.length + 1}`,
-      type: _r[h.length % _r.length],
-      columnId: F.id,
-      axis: h.length === 1 ? "right" : "left",
-      name: Cn(F)
-    }, r, h.length);
-    n([...h, U]);
+    if (!Y) return;
+    const T = Mn({
+      id: `layer-${g.length + 1}`,
+      type: _r[g.length % _r.length],
+      columnId: Y.id,
+      axis: g.length === 1 ? "right" : "left",
+      name: Cn(Y)
+    }, r, g.length);
+    n([...g, T]);
   };
-  return r.length === 0 ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: a.textSec }, children: "No visible numeric/value columns are available for combo layers." }) : /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "8px", width: "100%" }, children: [
+  return r.length === 0 ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: i.textSec }, children: "No visible numeric/value columns are available for combo layers." }) : /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "8px", width: "100%" }, children: [
     /* @__PURE__ */ e.jsxs("div", { style: {
       display: "flex",
       flexWrap: "wrap",
@@ -3877,13 +3877,13 @@ const zr = [
       justifyContent: "space-between",
       gap: "8px",
       padding: "10px",
-      border: `1px solid ${a.border}`,
-      borderRadius: a.radiusSm || "8px",
-      background: a.headerSubtleBg || a.hover
+      border: `1px solid ${i.border}`,
+      borderRadius: i.radiusSm || "8px",
+      background: i.headerSubtleBg || i.hover
     }, children: [
       /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "3px", flex: "1 1 240px", minWidth: "220px" }, children: [
-        /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", fontWeight: 800, color: a.text }, children: "Measure Search" }),
-        /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", color: a.textSec }, children: "Search across all available chart measures and grouped pivot columns." })
+        /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", fontWeight: 800, color: i.text }, children: "Measure Search" }),
+        /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", color: i.textSec }, children: "Search across all available chart measures and grouped pivot columns." })
       ] }),
       /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "8px", flex: "1 1 320px", minWidth: "240px", justifyContent: "flex-end" }, children: [
         /* @__PURE__ */ e.jsx(
@@ -3893,21 +3893,21 @@ const zr = [
             value: m,
             onChange: (z) => C(z.target.value),
             placeholder: "Search measures, groups, or column ids",
-            style: { ...K, width: "100%", maxWidth: "360px" }
+            style: { ...Z, width: "100%", maxWidth: "360px" }
           }
         ),
-        /* @__PURE__ */ e.jsxs("div", { style: { fontSize: "10px", fontWeight: 700, color: a.textSec, whiteSpace: "nowrap" }, children: [
+        /* @__PURE__ */ e.jsxs("div", { style: { fontSize: "10px", fontWeight: 700, color: i.textSec, whiteSpace: "nowrap" }, children: [
           O.length,
           " / ",
           S.length
         ] })
       ] })
     ] }),
-    O.length === 0 ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: a.textSec, padding: "2px 2px 0 2px" }, children: "No measures match the current search. Clear the search to see the full catalog." }) : null,
-    h.map(
+    O.length === 0 ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: i.textSec, padding: "2px 2px 0 2px" }, children: "No measures match the current search. Clear the search to see the full catalog." }) : null,
+    g.map(
       /** @param {any} [layer] @param {any} [layerIndex] @returns {any} */
-      (z, F) => {
-        const U = D.get(z.columnId) || null, ce = J.some(
+      (z, Y) => {
+        const T = E.get(z.columnId) || null, de = Q.some(
           /** @param {any} [group] @returns {any} */
           (ee) => ee.options.some(
             /** @param {any} [option] @returns {any} */
@@ -3923,35 +3923,35 @@ const zr = [
               gap: "10px",
               width: "100%",
               padding: "12px",
-              border: `1px solid ${a.border}`,
-              borderRadius: a.radiusSm || "8px",
-              background: a.surfaceBg || a.background || "#fff",
-              boxShadow: a.shadowInset || "none"
+              border: `1px solid ${i.border}`,
+              borderRadius: i.radiusSm || "8px",
+              background: i.surfaceBg || i.background || "#fff",
+              boxShadow: i.shadowInset || "none"
             },
             children: [
               /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" }, children: [
                 /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "4px", minWidth: "180px" }, children: [
-                  /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", fontWeight: 800, color: a.text }, children: `Layer ${F + 1}` }),
-                  /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: a.textSec }, children: U ? U.fullLabel : z.name || "Select a measure" }),
-                  U ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", color: a.textSec }, children: `${U.groupLabel} | ${U.id}` }) : null
+                  /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", fontWeight: 800, color: i.text }, children: `Layer ${Y + 1}` }),
+                  /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: i.textSec }, children: T ? T.fullLabel : z.name || "Select a measure" }),
+                  T ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", color: i.textSec }, children: `${T.groupLabel} | ${T.id}` }) : null
                 ] }),
                 /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }, children: [
                   /* @__PURE__ */ e.jsx(
                     "button",
                     {
                       type: "button",
-                      onClick: () => V(z.id, -1),
-                      disabled: F === 0,
+                      onClick: () => _(z.id, -1),
+                      disabled: Y === 0,
                       style: {
-                        border: `1px solid ${a.border}`,
-                        background: a.headerSubtleBg || a.hover,
-                        color: a.textSec,
-                        borderRadius: a.radiusSm || "8px",
+                        border: `1px solid ${i.border}`,
+                        background: i.headerSubtleBg || i.hover,
+                        color: i.textSec,
+                        borderRadius: i.radiusSm || "8px",
                         padding: "6px 8px",
                         fontSize: "11px",
                         fontWeight: 700,
-                        cursor: F === 0 ? "not-allowed" : "pointer",
-                        opacity: F === 0 ? 0.45 : 1
+                        cursor: Y === 0 ? "not-allowed" : "pointer",
+                        opacity: Y === 0 ? 0.45 : 1
                       },
                       children: "Up"
                     }
@@ -3960,18 +3960,18 @@ const zr = [
                     "button",
                     {
                       type: "button",
-                      onClick: () => V(z.id, 1),
-                      disabled: F === h.length - 1,
+                      onClick: () => _(z.id, 1),
+                      disabled: Y === g.length - 1,
                       style: {
-                        border: `1px solid ${a.border}`,
-                        background: a.headerSubtleBg || a.hover,
-                        color: a.textSec,
-                        borderRadius: a.radiusSm || "8px",
+                        border: `1px solid ${i.border}`,
+                        background: i.headerSubtleBg || i.hover,
+                        color: i.textSec,
+                        borderRadius: i.radiusSm || "8px",
                         padding: "6px 8px",
                         fontSize: "11px",
                         fontWeight: 700,
-                        cursor: F === h.length - 1 ? "not-allowed" : "pointer",
-                        opacity: F === h.length - 1 ? 0.45 : 1
+                        cursor: Y === g.length - 1 ? "not-allowed" : "pointer",
+                        opacity: Y === g.length - 1 ? 0.45 : 1
                       },
                       children: "Down"
                     }
@@ -3980,12 +3980,12 @@ const zr = [
                     "button",
                     {
                       type: "button",
-                      onClick: () => G(z.id),
+                      onClick: () => X(z.id),
                       style: {
-                        border: `1px solid ${a.border}`,
-                        background: a.headerSubtleBg || a.hover,
-                        color: a.textSec,
-                        borderRadius: a.radiusSm || "8px",
+                        border: `1px solid ${i.border}`,
+                        background: i.headerSubtleBg || i.hover,
+                        color: i.textSec,
+                        borderRadius: i.radiusSm || "8px",
                         padding: "6px 8px",
                         fontSize: "11px",
                         fontWeight: 700,
@@ -4004,24 +4004,24 @@ const zr = [
                 width: "100%"
               }, children: [
                 /* @__PURE__ */ e.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px", minWidth: 0 }, children: [
-                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: a.textSec }, children: "Measure" }),
+                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: i.textSec }, children: "Measure" }),
                   /* @__PURE__ */ e.jsxs(
-                    tt,
+                    et,
                     {
                       size: "sm",
                       "aria-label": "Measure",
                       value: z.columnId || "",
                       onChange: (ee) => {
-                        const ae = D.get(ee.target.value) || null;
+                        const ae = E.get(ee.target.value) || null;
                         s(z.id, {
                           columnId: ee.target.value,
                           name: ae ? ae.fullLabel : z.name
                         });
                       },
-                      style: K,
+                      style: Z,
                       children: [
-                        !ce && U ? /* @__PURE__ */ e.jsx("optgroup", { label: "Current Layer Measure", children: /* @__PURE__ */ e.jsx("option", { value: U.id, children: U.fullLabel }) }) : null,
-                        J.map(
+                        !de && T ? /* @__PURE__ */ e.jsx("optgroup", { label: "Current Layer Measure", children: /* @__PURE__ */ e.jsx("option", { value: T.id, children: T.fullLabel }) }) : null,
+                        Q.map(
                           /** @param {any} [group] @returns {any} */
                           (ee) => /* @__PURE__ */ e.jsx("optgroup", { label: `${ee.label} (${ee.options.length})`, children: ee.options.map(
                             /** @param {any} [option] @returns {any} */
@@ -4033,15 +4033,15 @@ const zr = [
                   )
                 ] }),
                 /* @__PURE__ */ e.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: [
-                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: a.textSec }, children: "Layer Type" }),
+                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: i.textSec }, children: "Layer Type" }),
                   /* @__PURE__ */ e.jsxs(
-                    tt,
+                    et,
                     {
                       size: "sm",
                       "aria-label": "Layer Type",
                       value: z.type,
                       onChange: (ee) => s(z.id, { type: ee.target.value }),
-                      style: K,
+                      style: Z,
                       children: [
                         /* @__PURE__ */ e.jsx("option", { value: "bar", children: "Bar" }),
                         /* @__PURE__ */ e.jsx("option", { value: "line", children: "Line" }),
@@ -4051,15 +4051,15 @@ const zr = [
                   )
                 ] }),
                 /* @__PURE__ */ e.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: [
-                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: a.textSec }, children: "Axis" }),
+                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: i.textSec }, children: "Axis" }),
                   /* @__PURE__ */ e.jsxs(
-                    tt,
+                    et,
                     {
                       size: "sm",
                       "aria-label": "Axis",
                       value: z.axis,
                       onChange: (ee) => s(z.id, { axis: ee.target.value }),
-                      style: K,
+                      style: Z,
                       children: [
                         /* @__PURE__ */ e.jsx("option", { value: "left", children: "Left Axis" }),
                         /* @__PURE__ */ e.jsx("option", { value: "right", children: "Right Axis" })
@@ -4068,15 +4068,15 @@ const zr = [
                   )
                 ] }),
                 /* @__PURE__ */ e.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: [
-                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: a.textSec }, children: "Format" }),
+                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: i.textSec }, children: "Format" }),
                   /* @__PURE__ */ e.jsxs(
-                    tt,
+                    et,
                     {
                       size: "sm",
                       "aria-label": "Format",
                       value: z.valueFormat || "auto",
                       onChange: (ee) => s(z.id, { valueFormat: ee.target.value }),
-                      style: K,
+                      style: Z,
                       children: [
                         /* @__PURE__ */ e.jsx("option", { value: "auto", children: "Auto" }),
                         /* @__PURE__ */ e.jsx("option", { value: "number", children: "Number" }),
@@ -4088,14 +4088,14 @@ const zr = [
                   )
                 ] }),
                 /* @__PURE__ */ e.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px" }, children: [
-                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: a.textSec }, children: "Color" }),
+                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.06em", textTransform: "uppercase", color: i.textSec }, children: "Color" }),
                   /* @__PURE__ */ e.jsx(
                     "input",
                     {
                       type: "color",
                       value: z.color || "#6366f1",
                       onChange: (ee) => s(z.id, { color: ee.target.value }),
-                      style: { width: "100%", height: "34px", padding: "2px 4px", border: `1px solid ${a.border}`, borderRadius: a.radiusSm || "8px", cursor: "pointer", background: "none" },
+                      style: { width: "100%", height: "34px", padding: "2px 4px", border: `1px solid ${i.border}`, borderRadius: i.radiusSm || "8px", cursor: "pointer", background: "none" },
                       title: "Override color for this layer"
                     }
                   )
@@ -4111,12 +4111,12 @@ const zr = [
       "button",
       {
         type: "button",
-        onClick: xe,
+        onClick: pe,
         style: {
-          border: `1px solid ${a.primary}`,
-          background: a.select,
-          color: a.primary,
-          borderRadius: a.radiusSm || "8px",
+          border: `1px solid ${i.primary}`,
+          background: i.select,
+          color: i.primary,
+          borderRadius: i.radiusSm || "8px",
           padding: "6px 10px",
           fontSize: "11px",
           fontWeight: 700,
@@ -4126,8 +4126,8 @@ const zr = [
       }
     ) })
   ] });
-}, ys = ({ sortMode: t, onChange: n, theme: i }) => {
-  const a = [
+}, ys = ({ sortMode: t, onChange: n, theme: c }) => {
+  const i = [
     { value: "natural", label: "Natural" },
     { value: "value_desc", label: "Value Desc" },
     { value: "value_asc", label: "Value Asc" },
@@ -4135,122 +4135,122 @@ const zr = [
     { value: "label_desc", label: "Label Z-A" }
   ];
   return /* @__PURE__ */ e.jsx(
-    tt,
+    et,
     {
       size: "sm",
       value: t,
       onChange: (r) => n(r.target.value),
       style: {
-        border: `1px solid ${i.border}`,
-        background: i.surfaceBg || i.background || "#fff",
-        color: i.text,
-        borderRadius: i.radiusSm || "8px",
+        border: `1px solid ${c.border}`,
+        background: c.surfaceBg || c.background || "#fff",
+        color: c.text,
+        borderRadius: c.radiusSm || "8px",
         padding: "6px 8px",
         fontSize: "11px",
         fontWeight: 700,
         minWidth: "132px"
       },
       title: "Chart ordering",
-      children: a.map((r) => /* @__PURE__ */ e.jsx("option", { value: r.value, children: r.label }, r.value))
+      children: i.map((r) => /* @__PURE__ */ e.jsx("option", { value: r.value, children: r.label }, r.value))
     }
   );
-}, vs = ({ interactionMode: t, onChange: n, theme: i }) => {
-  const a = (r) => ({
-    border: `1px solid ${r === t ? i.primary : i.border}`,
-    background: r === t ? i.select : i.headerSubtleBg || i.hover,
-    color: r === t ? i.primary : i.text,
-    borderRadius: i.radiusSm || "8px",
+}, vs = ({ interactionMode: t, onChange: n, theme: c }) => {
+  const i = (r) => ({
+    border: `1px solid ${r === t ? c.primary : c.border}`,
+    background: r === t ? c.select : c.headerSubtleBg || c.hover,
+    color: r === t ? c.primary : c.text,
+    borderRadius: c.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
   });
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("focus"), style: a("focus"), title: "Jump the grid to the matching row or column", children: "Jump to Grid" }),
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("filter"), style: a("filter"), title: "Apply the clicked chart item as a pivot filter", children: "Filter Grid" }),
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("event"), style: a("event"), title: "Send the chart click to Dash only and leave the grid unchanged", children: "No Grid Change" })
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("focus"), style: i("focus"), title: "Jump the grid to the matching row or column", children: "Jump to Grid" }),
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("filter"), style: i("filter"), title: "Apply the clicked chart item as a pivot filter", children: "Filter Grid" }),
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("event"), style: i("event"), title: "Send the chart click to Dash only and leave the grid unchanged", children: "No Grid Change" })
   ] });
-}, ms = ({ scope: t, onChange: n, theme: i }) => {
-  const a = (r) => ({
-    border: `1px solid ${r === t ? i.primary : i.border}`,
-    background: r === t ? i.select : i.headerSubtleBg || i.hover,
-    color: r === t ? i.primary : i.text,
-    borderRadius: i.radiusSm || "8px",
+}, ms = ({ scope: t, onChange: n, theme: c }) => {
+  const i = (r) => ({
+    border: `1px solid ${r === t ? c.primary : c.border}`,
+    background: r === t ? c.select : c.headerSubtleBg || c.hover,
+    color: r === t ? c.primary : c.text,
+    borderRadius: c.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
   });
   return /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap" }, children: [
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("viewport"), style: a("viewport"), children: "Viewport" }),
-    /* @__PURE__ */ e.jsx("button", { onClick: () => n("root"), style: a("root"), children: "From Start" })
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("viewport"), style: i("viewport"), children: "Viewport" }),
+    /* @__PURE__ */ e.jsx("button", { onClick: () => n("root"), style: i("root"), children: "From Start" })
   ] });
 }, tr = "http://www.w3.org/2000/svg", Lr = (t, n) => {
   if (!t || typeof document > "u") return null;
-  const i = vr(n), a = t.cloneNode(!0), r = (a.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number), h = r.length === 4 && r[2] > 0 ? r[2] : t.clientWidth || 800, m = r.length === 4 && r[3] > 0 ? r[3] : t.clientHeight || 400, C = i.title ? 42 : 0, S = qr(
-    i.legendItems,
-    h,
+  const c = vr(n), i = t.cloneNode(!0), r = (i.getAttribute("viewBox") || "").split(/[\s,]+/).map(Number), g = r.length === 4 && r[2] > 0 ? r[2] : t.clientWidth || 800, m = r.length === 4 && r[3] > 0 ? r[3] : t.clientHeight || 400, C = c.title ? 42 : 0, S = qr(
+    c.legendItems,
+    g,
     /** @param {any} [label] @returns {any} */
-    (G) => String(G || "").length * 6.4
-  ), D = S.length > 0 ? S.length * 22 + 14 : 0, $ = i.legendPosition === "top" ? D : 0, O = C + $, J = C + m + D, K = Array.from(a.childNodes), s = document.createElementNS(tr, "g");
-  s.setAttribute("transform", `translate(0 ${O})`), K.forEach(
+    (X) => String(X || "").length * 6.4
+  ), E = S.length > 0 ? S.length * 22 + 14 : 0, W = c.legendPosition === "top" ? E : 0, O = C + W, Q = C + m + E, Z = Array.from(i.childNodes), s = document.createElementNS(tr, "g");
+  s.setAttribute("transform", `translate(0 ${O})`), Z.forEach(
     /** @param {any} [child] @returns {any} */
-    (G) => s.appendChild(G)
-  ), a.appendChild(s), a.setAttribute("viewBox", `0 0 ${h} ${J}`), a.setAttribute("width", String(h)), a.setAttribute("height", String(J)), a.setAttribute("xmlns", tr);
-  const V = document.createElementNS(tr, "rect");
-  if (V.setAttribute("x", "0"), V.setAttribute("y", "0"), V.setAttribute("width", String(h)), V.setAttribute("height", String(J)), V.setAttribute("fill", i.background), a.insertBefore(V, s), i.title) {
-    const G = document.createElementNS(tr, "text");
-    G.setAttribute("x", "16"), G.setAttribute("y", "27"), G.setAttribute("fill", i.textColor), G.setAttribute("font-size", "16"), G.setAttribute("font-weight", "700"), G.setAttribute("font-family", "Inter, Arial, sans-serif"), G.textContent = i.title, a.appendChild(G);
+    (X) => s.appendChild(X)
+  ), i.appendChild(s), i.setAttribute("viewBox", `0 0 ${g} ${Q}`), i.setAttribute("width", String(g)), i.setAttribute("height", String(Q)), i.setAttribute("xmlns", tr);
+  const _ = document.createElementNS(tr, "rect");
+  if (_.setAttribute("x", "0"), _.setAttribute("y", "0"), _.setAttribute("width", String(g)), _.setAttribute("height", String(Q)), _.setAttribute("fill", c.background), i.insertBefore(_, s), c.title) {
+    const X = document.createElementNS(tr, "text");
+    X.setAttribute("x", "16"), X.setAttribute("y", "27"), X.setAttribute("fill", c.textColor), X.setAttribute("font-size", "16"), X.setAttribute("font-weight", "700"), X.setAttribute("font-family", "Inter, Arial, sans-serif"), X.textContent = c.title, i.appendChild(X);
   }
   if (S.length > 0) {
-    const G = i.legendPosition === "top" ? C + 16 : C + m + 18;
+    const X = c.legendPosition === "top" ? C + 16 : C + m + 18;
     S.forEach(
       /** @param {any} [row] @param {any} [rowIndex] @returns {any} */
-      (xe, z) => {
-        let F = 16;
-        xe.forEach(
+      (pe, z) => {
+        let Y = 16;
+        pe.forEach(
           /** @param {any} [item] @returns {any} */
-          (U) => {
-            const ce = G + z * 22, ee = document.createElementNS(tr, "circle");
-            ee.setAttribute("cx", String(F + 5)), ee.setAttribute("cy", String(ce - 4)), ee.setAttribute("r", "5"), ee.setAttribute("fill", U.hidden ? i.secondaryTextColor : U.color || "#2563eb"), ee.setAttribute("opacity", U.hidden ? "0.35" : "1"), a.appendChild(ee);
+          (T) => {
+            const de = X + z * 22, ee = document.createElementNS(tr, "circle");
+            ee.setAttribute("cx", String(Y + 5)), ee.setAttribute("cy", String(de - 4)), ee.setAttribute("r", "5"), ee.setAttribute("fill", T.hidden ? c.secondaryTextColor : T.color || "#2563eb"), ee.setAttribute("opacity", T.hidden ? "0.35" : "1"), i.appendChild(ee);
             const ae = document.createElementNS(tr, "text");
-            ae.setAttribute("x", String(F + 16)), ae.setAttribute("y", String(ce)), ae.setAttribute("fill", i.secondaryTextColor), ae.setAttribute("font-size", "11"), ae.setAttribute("font-family", "Inter, Arial, sans-serif"), ae.setAttribute("opacity", U.hidden ? "0.45" : "1"), ae.textContent = U.label, a.appendChild(ae), F += U.width;
+            ae.setAttribute("x", String(Y + 16)), ae.setAttribute("y", String(de)), ae.setAttribute("fill", c.secondaryTextColor), ae.setAttribute("font-size", "11"), ae.setAttribute("font-family", "Inter, Arial, sans-serif"), ae.setAttribute("opacity", T.hidden ? "0.45" : "1"), ae.textContent = T.label, i.appendChild(ae), Y += T.width;
           }
         );
       }
     );
   }
-  return a;
-}, js = async (t, n, i) => {
+  return i;
+}, js = async (t, n, c) => {
   if (!t || typeof window > "u") return;
-  const a = Lr(t, i);
-  if (!a) return;
-  const h = new XMLSerializer().serializeToString(a), m = new Blob([h], { type: "image/svg+xml;charset=utf-8" });
+  const i = Lr(t, c);
+  if (!i) return;
+  const g = new XMLSerializer().serializeToString(i), m = new Blob([g], { type: "image/svg+xml;charset=utf-8" });
   yr(m, `${n}.svg`);
-}, Qr = (t, n = 2) => new Promise((i) => {
+}, Qr = (t, n = 2) => new Promise((c) => {
   if (!t) {
-    i(null);
+    c(null);
     return;
   }
-  const r = new XMLSerializer().serializeToString(t), h = t.getAttribute("viewBox");
+  const r = new XMLSerializer().serializeToString(t), g = t.getAttribute("viewBox");
   let m = t.clientWidth || 800, C = t.clientHeight || 400;
-  if (h) {
-    const K = h.split(/[\s,]+/).map(Number);
-    K.length === 4 && K[2] > 0 && K[3] > 0 && (m = K[2], C = K[3]);
+  if (g) {
+    const Z = g.split(/[\s,]+/).map(Number);
+    Z.length === 4 && Z[2] > 0 && Z[3] > 0 && (m = Z[2], C = Z[3]);
   }
   const S = document.createElement("canvas");
   S.width = m * n, S.height = C * n;
-  const D = S.getContext("2d");
-  D.fillStyle = "#ffffff", D.fillRect(0, 0, S.width, S.height);
-  const $ = new Image(), O = new Blob([r], { type: "image/svg+xml;charset=utf-8" }), J = URL.createObjectURL(O);
-  $.onload = () => {
-    D.drawImage($, 0, 0, S.width, S.height), URL.revokeObjectURL(J), i(S);
-  }, $.onerror = () => {
-    URL.revokeObjectURL(J), i(null);
-  }, $.src = J;
-}), ks = async (t, n, i) => {
-  const a = await Qr(Lr(t, i));
-  a && a.toBlob(
+  const E = S.getContext("2d");
+  E.fillStyle = "#ffffff", E.fillRect(0, 0, S.width, S.height);
+  const W = new Image(), O = new Blob([r], { type: "image/svg+xml;charset=utf-8" }), Q = URL.createObjectURL(O);
+  W.onload = () => {
+    E.drawImage(W, 0, 0, S.width, S.height), URL.revokeObjectURL(Q), c(S);
+  }, W.onerror = () => {
+    URL.revokeObjectURL(Q), c(null);
+  }, W.src = Q;
+}), ks = async (t, n, c) => {
+  const i = await Qr(Lr(t, c));
+  i && i.toBlob(
     /** @param {any} [blob] @returns {any} */
     (r) => {
       r && yr(r, `${n}.png`);
@@ -4259,52 +4259,52 @@ const zr = [
   );
 }, ws = async (t, n) => {
   if (typeof navigator > "u" || !navigator.clipboard || !navigator.clipboard.write) return !1;
-  const i = await Qr(Lr(t, n));
-  if (!i) return !1;
+  const c = await Qr(Lr(t, n));
+  if (!c) return !1;
   try {
-    const a = await new Promise((r) => i.toBlob(r, "image/png"));
-    return a ? (await navigator.clipboard.write([new ClipboardItem({ "image/png": a })]), !0) : !1;
+    const i = await new Promise((r) => c.toBlob(r, "image/png"));
+    return i ? (await navigator.clipboard.write([new ClipboardItem({ "image/png": i })]), !0) : !1;
   } catch {
     return !1;
   }
 }, xt = /* @__PURE__ */ new Set(["bar3d", "line3d", "scatter3d", "range", "boxplot", "nightingale"]), Ss = (t) => new Promise((n) => {
-  const i = new Image();
-  i.onload = () => n(i), i.onerror = () => n(null), i.src = t;
+  const c = new Image();
+  c.onload = () => n(c), c.onerror = () => n(null), c.src = t;
 }), Jr = async (t, n) => {
-  const i = t && t.current && t.current.getEchartsInstance();
-  if (!i) return null;
-  const a = vr(n), r = i.getDataURL({ type: "png", pixelRatio: 2 }), h = await Ss(r);
-  if (!h) return null;
-  const m = Math.max(1, h.naturalWidth / Math.max(1, i.getWidth())), C = a.title ? Math.round(42 * m) : 0, D = document.createElement("canvas").getContext("2d");
-  D.font = "11px Inter, Arial, sans-serif";
-  const $ = qr(
-    a.legendItems,
-    i.getWidth(),
+  const c = t && t.current && t.current.getEchartsInstance();
+  if (!c) return null;
+  const i = vr(n), r = c.getDataURL({ type: "png", pixelRatio: 2 }), g = await Ss(r);
+  if (!g) return null;
+  const m = Math.max(1, g.naturalWidth / Math.max(1, c.getWidth())), C = i.title ? Math.round(42 * m) : 0, E = document.createElement("canvas").getContext("2d");
+  E.font = "11px Inter, Arial, sans-serif";
+  const W = qr(
+    i.legendItems,
+    c.getWidth(),
     /** @param {any} [label] @returns {any} */
-    (G) => D.measureText(String(G || "")).width
-  ), O = $.length > 0 ? Math.round(($.length * 22 + 14) * m) : 0, J = a.legendPosition === "top" ? O : 0, K = C + J, s = document.createElement("canvas");
-  s.width = h.naturalWidth, s.height = C + h.naturalHeight + O;
-  const V = s.getContext("2d");
-  if (V.fillStyle = a.background, V.fillRect(0, 0, s.width, s.height), V.drawImage(h, 0, K), a.title && (V.fillStyle = a.textColor, V.font = `700 ${Math.round(16 * m)}px Inter, Arial, sans-serif`, V.textBaseline = "alphabetic", V.fillText(a.title, Math.round(16 * m), Math.round(27 * m))), $.length > 0) {
-    const G = a.legendPosition === "top" ? C + Math.round(16 * m) : C + h.naturalHeight + Math.round(18 * m);
-    V.font = `${Math.round(11 * m)}px Inter, Arial, sans-serif`, $.forEach(
+    (X) => E.measureText(String(X || "")).width
+  ), O = W.length > 0 ? Math.round((W.length * 22 + 14) * m) : 0, Q = i.legendPosition === "top" ? O : 0, Z = C + Q, s = document.createElement("canvas");
+  s.width = g.naturalWidth, s.height = C + g.naturalHeight + O;
+  const _ = s.getContext("2d");
+  if (_.fillStyle = i.background, _.fillRect(0, 0, s.width, s.height), _.drawImage(g, 0, Z), i.title && (_.fillStyle = i.textColor, _.font = `700 ${Math.round(16 * m)}px Inter, Arial, sans-serif`, _.textBaseline = "alphabetic", _.fillText(i.title, Math.round(16 * m), Math.round(27 * m))), W.length > 0) {
+    const X = i.legendPosition === "top" ? C + Math.round(16 * m) : C + g.naturalHeight + Math.round(18 * m);
+    _.font = `${Math.round(11 * m)}px Inter, Arial, sans-serif`, W.forEach(
       /** @param {any} [row] @param {any} [rowIndex] @returns {any} */
-      (xe, z) => {
-        let F = Math.round(16 * m);
-        xe.forEach(
+      (pe, z) => {
+        let Y = Math.round(16 * m);
+        pe.forEach(
           /** @param {any} [item] @returns {any} */
-          (U) => {
-            const ce = G + Math.round(z * 22 * m);
-            V.globalAlpha = U.hidden ? 0.35 : 1, V.fillStyle = U.hidden ? a.secondaryTextColor : U.color || "#2563eb", V.beginPath(), V.arc(F + Math.round(5 * m), ce - Math.round(4 * m), Math.round(5 * m), 0, Math.PI * 2), V.fill(), V.globalAlpha = U.hidden ? 0.45 : 1, V.fillStyle = a.secondaryTextColor, V.fillText(U.label, F + Math.round(16 * m), ce), V.globalAlpha = 1, F += Math.round(U.width * m);
+          (T) => {
+            const de = X + Math.round(z * 22 * m);
+            _.globalAlpha = T.hidden ? 0.35 : 1, _.fillStyle = T.hidden ? i.secondaryTextColor : T.color || "#2563eb", _.beginPath(), _.arc(Y + Math.round(5 * m), de - Math.round(4 * m), Math.round(5 * m), 0, Math.PI * 2), _.fill(), _.globalAlpha = T.hidden ? 0.45 : 1, _.fillStyle = i.secondaryTextColor, _.fillText(T.label, Y + Math.round(16 * m), de), _.globalAlpha = 1, Y += Math.round(T.width * m);
           }
         );
       }
     );
   }
   return s;
-}, Ms = async (t, n, i) => {
-  const a = await Jr(t, i);
-  a && a.toBlob(
+}, Ms = async (t, n, c) => {
+  const i = await Jr(t, c);
+  i && i.toBlob(
     /** @param {any} [blob] @returns {any} */
     (r) => {
       r && yr(r, `${n}.png`);
@@ -4314,9 +4314,9 @@ const zr = [
 }, Cs = async (t, n) => {
   if (!(t && t.current && t.current.getEchartsInstance()) || typeof navigator > "u" || !navigator.clipboard || !navigator.clipboard.write) return !1;
   try {
-    const a = await Jr(t, n);
-    if (!a) return !1;
-    const r = await new Promise((h) => a.toBlob(h, "image/png"));
+    const i = await Jr(t, n);
+    if (!i) return !1;
+    const r = await new Promise((g) => i.toBlob(g, "image/png"));
     return r ? (await navigator.clipboard.write([new ClipboardItem({ "image/png": r })]), !0) : !1;
   } catch {
     return !1;
@@ -4324,54 +4324,54 @@ const zr = [
 }, en = ({
   model: t,
   chartType: n,
-  chartLayers: i,
-  onChartLayersChange: a,
+  chartLayers: c,
+  onChartLayersChange: i,
   availableColumns: r,
-  barLayout: h,
+  barLayout: g,
   axisMode: m,
   onChartTypeChange: C,
   onBarLayoutChange: S,
-  onAxisModeChange: D,
-  orientation: $,
+  onAxisModeChange: E,
+  orientation: W,
   onOrientationChange: O,
-  hierarchyLevel: J,
-  onHierarchyLevelChange: K,
+  hierarchyLevel: Q,
+  onHierarchyLevelChange: Z,
   theme: s,
-  title: V,
-  onTitleChange: G,
-  subtitle: xe,
+  title: _,
+  onTitleChange: X,
+  subtitle: pe,
   note: z,
-  chartHeight: F,
-  onChartHeightChange: U,
-  rowLimit: ce,
+  chartHeight: Y,
+  onChartHeightChange: T,
+  rowLimit: de,
   onRowLimitChange: ee,
   columnLimit: ae,
-  onColumnLimitChange: Ve,
+  onColumnLimitChange: Fe,
   sortMode: fe,
-  onSortModeChange: We,
-  onMeasureIdsChange: Ee,
-  interactionMode: ft,
-  onInteractionModeChange: rt,
-  serverScope: ht,
-  onServerScopeChange: Ze,
-  showServerScope: _e = !1,
-  floating: qe = !1,
-  immersiveMode: Xe = !1,
+  onSortModeChange: Xe,
+  onMeasureIdsChange: Le,
+  interactionMode: tt,
+  onInteractionModeChange: Ze,
+  serverScope: It,
+  onServerScopeChange: ct,
+  showServerScope: We = !1,
+  floating: Ht = !1,
+  immersiveMode: ke = !1,
   onCategoryActivate: nr,
   allowHierarchyCharts: sr = !0,
-  locked: ot = !1,
+  locked: st = !1,
   onToggleLock: Xt,
-  configOpen: zt,
-  onConfigChange: Lt,
-  settingsPanelWidth: gt,
+  configOpen: $t,
+  onConfigChange: Wt,
+  settingsPanelWidth: ft,
   onSettingsPanelWidthChange: Ft,
   initialSettings: B = {},
-  onSettingsChange: ke
+  onSettingsChange: we
 }) => {
-  const le = n === "combo", P = n === "sparkline", Ke = le ? !1 : n === "area" ? Zr(t) : Ur(t), it = V !== void 0 ? V : t && t.title, Bt = xe !== void 0 ? xe : t && t.subtitle, dt = z !== void 0 ? z : ot ? qe ? "Locked to the current chart request and floating frame" : "Locked to the current chart request" : t && t.note, [ze, Qe] = v.useState(!1), L = typeof zt == "boolean" ? zt : ze, Te = typeof Lt == "function" ? Lt : Qe, [ye, Yt] = v.useState(() => (B == null ? void 0 : B.showDataLabels) ?? !1), [He, Le] = v.useState(() => (B == null ? void 0 : B.colorPalette) ?? "default"), [at, Fe] = v.useState(() => (B == null ? void 0 : B.valueFormat) ?? "auto"), [kt, or] = v.useState(() => (B == null ? void 0 : B.yAxisTitle) ?? ""), [Z, be] = v.useState(() => (B == null ? void 0 : B.yAxisMin) ?? ""), [ve, Je] = v.useState(() => (B == null ? void 0 : B.yAxisMax) ?? ""), [Ae, bt] = v.useState(() => (B == null ? void 0 : B.referenceLines) ?? []), [Re, wt] = v.useState({ value: "", label: "", orient: "h" }), [lt, Ye] = v.useState(() => (B == null ? void 0 : B.labelAngle) ?? 0), [De, Ot] = v.useState(() => (B == null ? void 0 : B.chartSubtitle) ?? ""), [ct, Et] = v.useState(() => (B == null ? void 0 : B.tickCount) ?? 5), [me, St] = v.useState(() => (B == null ? void 0 : B.markerShape) ?? "circle"), [yt, Tt] = v.useState(() => (B == null ? void 0 : B.markerSize) ?? 4), [Ie, Mt] = v.useState(() => (B == null ? void 0 : B.showGradient) ?? !1), [Oe, nt] = v.useState(() => (B == null ? void 0 : B.seriesColors) ?? {}), [ut, ir] = v.useState(() => (B == null ? void 0 : B.showAnimations) ?? !0), [je, ar] = v.useState(() => (B == null ? void 0 : B.showCalloutLabels) ?? !1), [X, et] = v.useState(() => (B == null ? void 0 : B.showTrendline) ?? !1), [Se, Be] = v.useState(() => (B == null ? void 0 : B.trendlineMode) ?? "linear"), [Ge, lr] = v.useState(() => (B == null ? void 0 : B.trendlinePeriod) ?? 3), [vt, dr] = v.useState(() => (B == null ? void 0 : B.legendPosition) ?? "bottom"), [Rt, Gt] = v.useState(() => (B == null ? void 0 : B.labelPosition) ?? "outside"), [Ut, Kt] = v.useState(() => (B == null ? void 0 : B.decimalPlaces) ?? -1), [Dt, mr] = v.useState(() => (B == null ? void 0 : B.gradientDirection) ?? "vertical"), [Nt, jr] = v.useState(() => (B == null ? void 0 : B.gradientOpacity) ?? 70), [Ne, x] = v.useState(() => (B == null ? void 0 : B.trendlineColor) ?? ""), [Pt, kr] = v.useState(() => (B == null ? void 0 : B.trendlineWidth) ?? 2), [Ct, ur] = v.useState(() => (B == null ? void 0 : B.seriesSort) ?? "none"), [At, Zt] = v.useState(() => (B == null ? void 0 : B.customPaletteColors) ?? []), [Vt, wr] = v.useState(() => (B == null ? void 0 : B.lineDashStyles) ?? {}), [o, c] = v.useState(() => (B == null ? void 0 : B.yAxisMinRight) ?? ""), [l, u] = v.useState(() => (B == null ? void 0 : B.yAxisMaxRight) ?? ""), [p, g] = v.useState("chart"), [k, f] = v.useState(!0), [M, w] = v.useState(!0), b = v.useCallback((d) => {
+  const le = n === "combo", P = n === "sparkline", Ke = le ? !1 : n === "area" ? Zr(t) : Ur(t), ot = _ !== void 0 ? _ : t && t.title, zt = pe !== void 0 ? pe : t && t.subtitle, dt = z !== void 0 ? z : st ? Ht ? "Locked to the current chart request and floating frame" : "Locked to the current chart request" : t && t.note, [Be, qe] = v.useState(!1), L = typeof $t == "boolean" ? $t : Be, Te = typeof Wt == "function" ? Wt : qe, [ye, Yt] = v.useState(() => (B == null ? void 0 : B.showDataLabels) ?? !1), [Ye, Ee] = v.useState(() => (B == null ? void 0 : B.colorPalette) ?? "default"), [it, Oe] = v.useState(() => (B == null ? void 0 : B.valueFormat) ?? "auto"), [mt, or] = v.useState(() => (B == null ? void 0 : B.yAxisTitle) ?? ""), [K, be] = v.useState(() => (B == null ? void 0 : B.yAxisMin) ?? ""), [ve, Qe] = v.useState(() => (B == null ? void 0 : B.yAxisMax) ?? ""), [$e, ht] = v.useState(() => (B == null ? void 0 : B.referenceLines) ?? []), [De, jt] = v.useState({ value: "", label: "", orient: "h" }), [at, Ve] = v.useState(() => (B == null ? void 0 : B.labelAngle) ?? 0), [Ne, Ot] = v.useState(() => (B == null ? void 0 : B.chartSubtitle) ?? ""), [lt, Lt] = v.useState(() => (B == null ? void 0 : B.tickCount) ?? 5), [me, kt] = v.useState(() => (B == null ? void 0 : B.markerShape) ?? "circle"), [gt, Tt] = v.useState(() => (B == null ? void 0 : B.markerSize) ?? 4), [He, wt] = v.useState(() => (B == null ? void 0 : B.showGradient) ?? !1), [_e, rt] = v.useState(() => (B == null ? void 0 : B.seriesColors) ?? {}), [ut, ir] = v.useState(() => (B == null ? void 0 : B.showAnimations) ?? !0), [je, ar] = v.useState(() => (B == null ? void 0 : B.showCalloutLabels) ?? !1), [G, Je] = v.useState(() => (B == null ? void 0 : B.showTrendline) ?? !1), [Me, Re] = v.useState(() => (B == null ? void 0 : B.trendlineMode) ?? "linear"), [Ge, lr] = v.useState(() => (B == null ? void 0 : B.trendlinePeriod) ?? 3), [bt, dr] = v.useState(() => (B == null ? void 0 : B.legendPosition) ?? "bottom"), [Bt, Gt] = v.useState(() => (B == null ? void 0 : B.labelPosition) ?? "outside"), [Ut, Kt] = v.useState(() => (B == null ? void 0 : B.decimalPlaces) ?? -1), [Et, mr] = v.useState(() => (B == null ? void 0 : B.gradientDirection) ?? "vertical"), [Rt, jr] = v.useState(() => (B == null ? void 0 : B.gradientOpacity) ?? 70), [Pe, x] = v.useState(() => (B == null ? void 0 : B.trendlineColor) ?? ""), [Dt, kr] = v.useState(() => (B == null ? void 0 : B.trendlineWidth) ?? 2), [St, ur] = v.useState(() => (B == null ? void 0 : B.seriesSort) ?? "none"), [Mt, Zt] = v.useState(() => (B == null ? void 0 : B.customPaletteColors) ?? []), [Vt, wr] = v.useState(() => (B == null ? void 0 : B.lineDashStyles) ?? {}), [o, l] = v.useState(() => (B == null ? void 0 : B.yAxisMinRight) ?? ""), [a, u] = v.useState(() => (B == null ? void 0 : B.yAxisMaxRight) ?? ""), [p, h] = v.useState("chart"), [k, f] = v.useState(!0), [M, w] = v.useState(!0), b = v.useCallback((d) => {
     const he = { series: "style", axis: "axes", legend: "labels", title: "data" }[d];
-    he && (Te(!0), g(he));
-  }, [Te]), H = Gr(He), [_, A] = v.useState(String(F || rr)), j = v.useRef(null), E = v.useRef(null), N = v.useRef(null), [Y, T] = v.useState(null), [oe, y] = v.useState(!1), { anchorRef: q, menuRef: ne, position: W, portalTarget: R } = Ln(oe, y), [ie, se] = v.useState(null), [re, I] = v.useState(348), te = Number.isFinite(Number(gt)) ? Math.max(300, Math.min(680, Math.floor(Number(gt)))) : re, ue = typeof Ft == "function" ? Ft : I, Pe = !Xe, mt = Xe && ie ? Math.max(180, ie - (Xe && !P && vt !== "none" ? 44 : 0) - 44) : Math.max(180, Number.isFinite(Number(F)) ? Number(F) : rr), Qt = v.useRef(null), It = v.useRef(null), Sr = v.useRef(null), Br = t && t.maxHierarchyLevel || 1, xr = typeof K == "function" && Br > 1, Er = {
+    he && (Te(!0), h(he));
+  }, [Te]), H = Gr(Ye), [V, A] = v.useState(String(Y || rr)), j = v.useRef(null), R = v.useRef(null), N = v.useRef(null), [F, U] = v.useState(null), [oe, y] = v.useState(!1), { anchorRef: q, menuRef: ne, position: $, portalTarget: D } = Ln(oe, y), [ie, se] = v.useState(null), [re, I] = v.useState(348), te = Number.isFinite(Number(ft)) ? Math.max(300, Math.min(680, Math.floor(Number(ft)))) : re, ue = typeof Ft == "function" ? Ft : I, Ie = !ke, yt = ke && ie ? Math.max(180, ie - (ke && !P && bt !== "none" ? 44 : 0) - 44) : Math.max(180, Number.isFinite(Number(Y)) ? Number(Y) : rr), Qt = v.useRef(null), Nt = v.useRef(null), Sr = v.useRef(null), Br = t && t.maxHierarchyLevel || 1, xr = typeof Z == "function" && Br > 1, Er = {
     width: "32px",
     height: "32px",
     display: "inline-flex",
@@ -4385,9 +4385,9 @@ const zr = [
     flexShrink: 0
   }, tn = {
     ...Er,
-    border: `1px solid ${ot ? s.primary : s.border}`,
-    background: ot ? s.select : s.headerSubtleBg || s.hover,
-    color: ot ? s.primary : s.textSec
+    border: `1px solid ${st ? s.primary : s.border}`,
+    background: st ? s.select : s.headerSubtleBg || s.hover,
+    color: st ? s.primary : s.textSec
   }, _t = {
     border: `1px solid ${s.border}`,
     background: s.headerSubtleBg || s.hover,
@@ -4397,7 +4397,7 @@ const zr = [
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
-  }, Me = {
+  }, Ce = {
     border: `1px solid ${s.border}`,
     background: s.surfaceBg || s.background || "#fff",
     color: s.text,
@@ -4408,11 +4408,11 @@ const zr = [
     minWidth: "68px"
   }, rn = v.useCallback((d) => {
     if (d === "trend") {
-      C("line"), typeof O == "function" && O("rows"), typeof We == "function" && We("natural");
+      C("line"), typeof O == "function" && O("rows"), typeof Xe == "function" && Xe("natural");
       return;
     }
     if (d === "compare") {
-      C("bar"), typeof S == "function" && S("grouped"), typeof D == "function" && D("vertical");
+      C("bar"), typeof S == "function" && S("grouped"), typeof E == "function" && E("vertical");
       return;
     }
     if (d === "composition") {
@@ -4425,101 +4425,101 @@ const zr = [
     }
     d === "sparkline" && C("sparkline");
   }, [
-    D,
+    E,
     S,
     C,
     O,
-    We,
+    Xe,
     xr
   ]);
   v.useEffect(() => {
-    !Xe || !L || Te(!1);
-  }, [Xe, L]), v.useEffect(() => {
-    if (!Y) return;
-    const d = setTimeout(() => T(null), 2500);
+    !ke || !L || Te(!1);
+  }, [ke, L]), v.useEffect(() => {
+    if (!F) return;
+    const d = setTimeout(() => U(null), 2500);
     return () => clearTimeout(d);
-  }, [Y]);
+  }, [F]);
   const pr = v.useCallback(() => es(
     Sr.current,
-    it,
-    vt,
+    ot,
+    bt,
     s
-  ), [vt, it, s]), nn = v.useCallback(async (d) => {
+  ), [bt, ot, s]), nn = v.useCallback(async (d) => {
     y(!1);
-    const Q = pr();
+    const J = pr();
     if (d === "svg") {
-      xt.has(n) || await js(Qt.current, "pivot-chart", Q);
+      xt.has(n) || await js(Qt.current, "pivot-chart", J);
       return;
     }
     if (d === "png") {
-      xt.has(n) ? await Ms(It, "pivot-chart", Q) : await ks(Qt.current, "pivot-chart", Q);
+      xt.has(n) ? await Ms(Nt, "pivot-chart", J) : await ks(Qt.current, "pivot-chart", J);
       return;
     }
-    d === "csv" && ts(t, "pivot-chart", Q);
+    d === "csv" && ts(t, "pivot-chart", J);
   }, [n, pr, t]), sn = v.useCallback(async () => {
-    const d = pr(), Q = xt.has(n) ? await Cs(It, d) : await ws(Qt.current, d);
-    T(Q ? { tone: "success", text: "Copied chart" } : { tone: "error", text: "Copy failed" });
+    const d = pr(), J = xt.has(n) ? await Cs(Nt, d) : await ws(Qt.current, d);
+    U(J ? { tone: "success", text: "Copied chart" } : { tone: "error", text: "Copy failed" });
   }, [n, pr]);
   v.useEffect(() => {
-    if (!Xe) {
+    if (!ke) {
       se(null);
       return;
     }
     const d = N.current;
     if (!d) return;
-    const Q = () => {
+    const J = () => {
       const ge = d.clientHeight;
       ge > 0 && se(ge);
     };
-    if (Q(), typeof ResizeObserver > "u") return;
-    const he = new ResizeObserver(Q);
+    if (J(), typeof ResizeObserver > "u") return;
+    const he = new ResizeObserver(J);
     return he.observe(d), () => he.disconnect();
-  }, [Xe]);
-  const Mr = v.useRef(U);
+  }, [ke]);
+  const Mr = v.useRef(T);
   v.useEffect(() => {
-    Mr.current = U;
+    Mr.current = T;
   }), v.useEffect(() => {
     const d = (he) => {
       if (!j.current || typeof Mr.current != "function") return;
       const ge = j.current, Ue = Math.max(180, ge.startHeight + (he.clientY - ge.startY));
       Mr.current(Ue);
-    }, Q = () => {
+    }, J = () => {
       j.current = null;
     };
-    return window.addEventListener("mousemove", d), window.addEventListener("mouseup", Q), window.addEventListener("blur", Q), () => {
-      window.removeEventListener("mousemove", d), window.removeEventListener("mouseup", Q), window.removeEventListener("blur", Q);
+    return window.addEventListener("mousemove", d), window.addEventListener("mouseup", J), window.addEventListener("blur", J), () => {
+      window.removeEventListener("mousemove", d), window.removeEventListener("mouseup", J), window.removeEventListener("blur", J);
     };
   }, []), v.useEffect(() => {
     const d = (he) => {
-      if (!E.current) return;
-      const ge = E.current, Ue = ge.direction === "left" ? ge.startX - he.clientX : he.clientX - ge.startX, Jt = Math.max(300, Math.min(680, ge.startWidth + Ue));
+      if (!R.current) return;
+      const ge = R.current, Ue = ge.direction === "left" ? ge.startX - he.clientX : he.clientX - ge.startX, Jt = Math.max(300, Math.min(680, ge.startWidth + Ue));
       ue(Jt);
-    }, Q = () => {
-      E.current = null;
+    }, J = () => {
+      R.current = null;
     };
-    return window.addEventListener("mousemove", d), window.addEventListener("mouseup", Q), window.addEventListener("blur", Q), () => {
-      window.removeEventListener("mousemove", d), window.removeEventListener("mouseup", Q), window.removeEventListener("blur", Q);
+    return window.addEventListener("mousemove", d), window.addEventListener("mouseup", J), window.addEventListener("blur", J), () => {
+      window.removeEventListener("mousemove", d), window.removeEventListener("mouseup", J), window.removeEventListener("blur", J);
     };
   }, []), v.useEffect(() => {
     const d = Sr.current;
     if (!d || typeof ResizeObserver > "u") return;
-    let Q = d.clientWidth;
+    let J = d.clientWidth;
     const he = new ResizeObserver(() => {
       var Ue, Jt;
       const ge = d.clientWidth;
-      if (ge !== Q) {
-        Q = ge;
-        const Dr = (Jt = (Ue = It.current) == null ? void 0 : Ue.getEchartsInstance) == null ? void 0 : Jt.call(Ue);
+      if (ge !== J) {
+        J = ge;
+        const Dr = (Jt = (Ue = Nt.current) == null ? void 0 : Ue.getEchartsInstance) == null ? void 0 : Jt.call(Ue);
         Dr && Dr.resize();
       }
     });
     return he.observe(d), () => he.disconnect();
   }, []), v.useEffect(() => {
-    A(String(mt));
-  }, [mt]);
-  const Cr = v.useRef(ke);
+    A(String(yt));
+  }, [yt]);
+  const Cr = v.useRef(we);
   v.useEffect(() => {
-    Cr.current = ke;
+    Cr.current = we;
   });
   const Rr = v.useRef(!0);
   v.useEffect(() => {
@@ -4529,84 +4529,84 @@ const zr = [
     }
     typeof Cr.current == "function" && Cr.current({
       showDataLabels: ye,
-      colorPalette: He,
-      valueFormat: at,
-      yAxisTitle: kt,
-      yAxisMin: Z,
+      colorPalette: Ye,
+      valueFormat: it,
+      yAxisTitle: mt,
+      yAxisMin: K,
       yAxisMax: ve,
-      referenceLines: Ae,
-      labelAngle: lt,
-      chartSubtitle: De,
-      tickCount: ct,
+      referenceLines: $e,
+      labelAngle: at,
+      chartSubtitle: Ne,
+      tickCount: lt,
       markerShape: me,
-      markerSize: yt,
-      showGradient: Ie,
-      seriesColors: Oe,
+      markerSize: gt,
+      showGradient: He,
+      seriesColors: _e,
       showAnimations: ut,
       showCalloutLabels: je,
-      showTrendline: X,
-      trendlineMode: Se,
+      showTrendline: G,
+      trendlineMode: Me,
       trendlinePeriod: Ge,
-      legendPosition: vt,
-      labelPosition: Rt,
+      legendPosition: bt,
+      labelPosition: Bt,
       decimalPlaces: Ut,
-      gradientDirection: Dt,
-      gradientOpacity: Nt,
-      trendlineColor: Ne,
-      trendlineWidth: Pt,
-      seriesSort: Ct,
-      customPaletteColors: At,
+      gradientDirection: Et,
+      gradientOpacity: Rt,
+      trendlineColor: Pe,
+      trendlineWidth: Dt,
+      seriesSort: St,
+      customPaletteColors: Mt,
       lineDashStyles: Vt,
       yAxisMinRight: o,
-      yAxisMaxRight: l
+      yAxisMaxRight: a
     });
   }, [
     ye,
-    He,
-    at,
-    kt,
-    Z,
+    Ye,
+    it,
+    mt,
+    K,
     ve,
-    Ae,
+    $e,
+    at,
+    Ne,
     lt,
-    De,
-    ct,
     me,
-    yt,
-    Ie,
-    Oe,
+    gt,
+    He,
+    _e,
     ut,
     je,
-    X,
-    Se,
+    G,
+    Me,
     Ge,
-    vt,
-    Rt,
+    bt,
+    Bt,
     Ut,
+    Et,
+    Rt,
+    Pe,
     Dt,
-    Nt,
-    Ne,
-    Pt,
-    Ct,
-    At,
+    St,
+    Mt,
     Vt,
     o,
-    l
+    a
   ]);
   const Ar = v.useMemo(() => {
     if (!t || !Array.isArray(t.series)) return null;
-    let d = 1 / 0, Q = -1 / 0;
+    let d = 1 / 0, J = -1 / 0;
     return t.series.forEach(
       /** @param {any} [ser] @returns {any} */
       (he) => {
         (he.values || []).forEach(
           /** @param {any} [v] @returns {any} */
           (ge) => {
-            typeof ge == "number" && Number.isFinite(ge) && (d = Math.min(d, ge), Q = Math.max(Q, ge));
+            typeof ge == "number" && Number.isFinite(ge) && (d = Math.min(d, ge), J = Math.max(J, ge));
           }
         );
       }
-    ), Number.isFinite(d) && d !== Q ? { min: d, max: Q } : null;
+    ), Number.isFinite(d) && d !== J ? { min: d, max: J } : null;
   }, [t]);
   return /* @__PURE__ */ e.jsxs(
     "div",
@@ -4615,18 +4615,18 @@ const zr = [
       style: {
         display: "flex",
         flexDirection: "column",
-        gap: Pe ? "14px" : "10px",
+        gap: Ie ? "14px" : "10px",
         flex: "1 1 auto",
         minHeight: 0,
         overflow: "hidden"
       },
       children: [
-        Pe || Xe ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }, children: [
+        Ie || ke ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }, children: [
           /* @__PURE__ */ e.jsx(
             hs,
             {
-              title: Xe ? it : null,
-              subtitle: Bt,
+              title: ke ? ot : null,
+              subtitle: zt,
               note: dt,
               theme: s
             }
@@ -4651,11 +4651,11 @@ const zr = [
                   "aria-expanded": oe,
                   children: /* @__PURE__ */ e.jsxs("span", { style: { display: "inline-flex", alignItems: "center", gap: "5px" }, children: [
                     "Export ",
-                    /* @__PURE__ */ e.jsx(st.ChevronDown, {})
+                    /* @__PURE__ */ e.jsx(nt.ChevronDown, {})
                   ] })
                 }
               ),
-              oe && R ? hn.createPortal(
+              oe && D ? hn.createPortal(
                 /* @__PURE__ */ e.jsx(
                   "div",
                   {
@@ -4666,8 +4666,8 @@ const zr = [
                     "aria-label": "Chart export formats",
                     style: {
                       position: "fixed",
-                      ...W,
-                      visibility: W ? "visible" : "hidden",
+                      ...$,
+                      visibility: $ ? "visible" : "hidden",
                       zIndex: 10060,
                       width: "190px",
                       boxSizing: "border-box",
@@ -4690,8 +4690,8 @@ const zr = [
                         role: "menuitem",
                         disabled: d.disabled,
                         onClick: () => {
-                          var Q;
-                          (Q = q.current) == null || Q.focus(), nn(d.format);
+                          var J;
+                          (J = q.current) == null || J.focus(), nn(d.format);
                         },
                         title: d.disabled ? "SVG export is unavailable for this chart type" : void 0,
                         style: {
@@ -4709,11 +4709,11 @@ const zr = [
                           cursor: d.disabled ? "not-allowed" : "pointer",
                           textAlign: "left"
                         },
-                        onMouseEnter: (Q) => {
-                          d.disabled || (Q.currentTarget.style.background = s.hover);
+                        onMouseEnter: (J) => {
+                          d.disabled || (J.currentTarget.style.background = s.hover);
                         },
-                        onMouseLeave: (Q) => {
-                          Q.currentTarget.style.background = "transparent";
+                        onMouseLeave: (J) => {
+                          J.currentTarget.style.background = "transparent";
                         },
                         children: [
                           /* @__PURE__ */ e.jsx("span", { style: { fontSize: "11px", fontWeight: 800 }, children: d.label }),
@@ -4724,7 +4724,7 @@ const zr = [
                     ))
                   }
                 ),
-                R
+                D
               ) : null
             ] }),
             /* @__PURE__ */ e.jsx(
@@ -4737,20 +4737,20 @@ const zr = [
                 children: "Copy"
               }
             ),
-            Y ? /* @__PURE__ */ e.jsx(
+            F ? /* @__PURE__ */ e.jsx(
               "span",
               {
                 role: "status",
                 style: {
                   fontSize: "10px",
                   fontWeight: 800,
-                  color: Y.tone === "success" ? s.primary || "#047857" : "#B91C1C",
-                  border: `1px solid ${Y.tone === "success" ? `${s.primary || "#047857"}55` : "#FCA5A5"}`,
+                  color: F.tone === "success" ? s.primary || "#047857" : "#B91C1C",
+                  border: `1px solid ${F.tone === "success" ? `${s.primary || "#047857"}55` : "#FCA5A5"}`,
                   borderRadius: "999px",
                   padding: "3px 7px",
-                  background: Y.tone === "success" ? `${s.primary || "#047857"}10` : "#FEF2F2"
+                  background: F.tone === "success" ? `${s.primary || "#047857"}10` : "#FEF2F2"
                 },
-                children: Y.text
+                children: F.text
               }
             ) : null,
             typeof Xt == "function" ? /* @__PURE__ */ e.jsxs(
@@ -4759,28 +4759,28 @@ const zr = [
                 type: "button",
                 onClick: Xt,
                 style: { ...tn, width: "auto", padding: "0 10px", gap: "6px", fontSize: "11px", fontWeight: 800 },
-                title: ot ? "Data is fixed to the saved selection. Click to resume live pivot updates." : "Keep this chart fixed to the current data selection while the pivot changes.",
-                "aria-label": ot ? "Unlock chart data and resume live updates" : "Lock chart to the current data selection",
-                "aria-pressed": ot,
+                title: st ? "Data is fixed to the saved selection. Click to resume live pivot updates." : "Keep this chart fixed to the current data selection while the pivot changes.",
+                "aria-label": st ? "Unlock chart data and resume live updates" : "Lock chart to the current data selection",
+                "aria-pressed": st,
                 children: [
-                  /* @__PURE__ */ e.jsx(st.Lock, {}),
-                  /* @__PURE__ */ e.jsx("span", { children: ot ? "Data locked" : "Lock data" })
+                  /* @__PURE__ */ e.jsx(nt.Lock, {}),
+                  /* @__PURE__ */ e.jsx("span", { children: st ? "Data locked" : "Lock data" })
                 ]
               }
             ) : null,
-            Pe ? /* @__PURE__ */ e.jsx(
+            Ie ? /* @__PURE__ */ e.jsx(
               "button",
               {
                 type: "button",
                 onMouseDown: (d) => d.stopPropagation(),
                 onClick: (d) => {
-                  d.stopPropagation(), Te((Q) => !Q);
+                  d.stopPropagation(), Te((J) => !J);
                 },
                 "data-chart-settings-toggle": "true",
                 style: Er,
                 title: L ? "Hide chart settings" : "Show chart settings",
                 "aria-label": L ? "Hide chart settings" : "Show chart settings",
-                children: /* @__PURE__ */ e.jsx(st.Settings, {})
+                children: /* @__PURE__ */ e.jsx(nt.Settings, {})
               }
             ) : null
           ] })
@@ -4804,15 +4804,15 @@ const zr = [
                 paddingRight: L ? "4px" : "0"
               },
               children: [
-                t ? (!Array.isArray(t.series) || t.series.length === 0) && n !== "icicle" && n !== "sunburst" && n !== "sankey" ? /* @__PURE__ */ e.jsx(we, { message: t.emptyMessage || "No chart data available.", theme: s, chartHeight: mt }) : /* @__PURE__ */ e.jsx(cs, { model: t, chartType: n, barLayout: h, axisMode: m, theme: s, chartHeight: mt, showLegend: !P, showDataLabels: ye, onCategoryActivate: nr, svgRef: Qt, echartsRef: It, colorPalette: He, valueFormat: at, yAxisTitle: kt, yAxisMin: Z, yAxisMax: ve, referenceLines: Ae, onReferenceLinesChange: bt, labelAngle: lt, chartTitle: Xe ? "" : it, onTitleChange: G, subtitle: De, tickCount: ct, markerShape: me, markerSize: yt, showGradient: Ie, seriesColors: Oe, showAnimations: ut, showCalloutLabels: je, showTrendline: X, trendlineMode: Se, trendlinePeriod: Ge, legendPosition: vt, labelPosition: Rt, decimalPlaces: Ut, gradientDirection: Dt, gradientOpacity: Nt, trendlineColor: Ne, trendlineWidth: Pt, seriesSort: Ct, lineDashStyles: Vt, yAxisMinRight: o, yAxisMaxRight: l, customPaletteColors: At, onElementSelect: b }) : /* @__PURE__ */ e.jsx(we, { message: "No chart data available.", theme: s, chartHeight: mt }),
-                De ? /* @__PURE__ */ e.jsx("div", { style: { textAlign: "center", fontSize: "11px", color: s.textSec, padding: "4px 8px 0", fontStyle: "italic" }, children: De }) : null,
-                !Xe && typeof U == "function" ? /* @__PURE__ */ e.jsx(
+                t ? (!Array.isArray(t.series) || t.series.length === 0) && n !== "icicle" && n !== "sunburst" && n !== "sankey" ? /* @__PURE__ */ e.jsx(Se, { message: t.emptyMessage || "No chart data available.", theme: s, chartHeight: yt }) : /* @__PURE__ */ e.jsx(cs, { model: t, chartType: n, barLayout: g, axisMode: m, theme: s, chartHeight: yt, showLegend: !P, showDataLabels: ye, onCategoryActivate: nr, svgRef: Qt, echartsRef: Nt, colorPalette: Ye, valueFormat: it, yAxisTitle: mt, yAxisMin: K, yAxisMax: ve, referenceLines: $e, onReferenceLinesChange: ht, labelAngle: at, chartTitle: ke ? "" : ot, onTitleChange: X, subtitle: Ne, tickCount: lt, markerShape: me, markerSize: gt, showGradient: He, seriesColors: _e, showAnimations: ut, showCalloutLabels: je, showTrendline: G, trendlineMode: Me, trendlinePeriod: Ge, legendPosition: bt, labelPosition: Bt, decimalPlaces: Ut, gradientDirection: Et, gradientOpacity: Rt, trendlineColor: Pe, trendlineWidth: Dt, seriesSort: St, lineDashStyles: Vt, yAxisMinRight: o, yAxisMaxRight: a, customPaletteColors: Mt, onElementSelect: b }) : /* @__PURE__ */ e.jsx(Se, { message: "No chart data available.", theme: s, chartHeight: yt }),
+                Ne ? /* @__PURE__ */ e.jsx("div", { style: { textAlign: "center", fontSize: "11px", color: s.textSec, padding: "4px 8px 0", fontStyle: "italic" }, children: Ne }) : null,
+                !ke && typeof T == "function" ? /* @__PURE__ */ e.jsx(
                   "div",
                   {
                     onMouseDown: (d) => {
                       d.preventDefault(), j.current = {
                         startY: d.clientY,
-                        startHeight: mt
+                        startHeight: yt
                       };
                     },
                     role: "separator",
@@ -4833,13 +4833,13 @@ const zr = [
               ]
             }
           ),
-          Pe && L ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+          Ie && L ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
             /* @__PURE__ */ e.jsx(
               "div",
               {
                 "data-chart-settings-resizer": "true",
                 onMouseDown: (d) => {
-                  d.preventDefault(), E.current = {
+                  d.preventDefault(), R.current = {
                     startX: d.clientX,
                     startWidth: te,
                     direction: "left"
@@ -4901,7 +4901,7 @@ const zr = [
                       {
                         type: "button",
                         "data-chart-settings-tab": d.id,
-                        onClick: () => g(d.id),
+                        onClick: () => h(d.id),
                         style: {
                           flex: 1,
                           padding: "9px 4px 7px",
@@ -4934,7 +4934,7 @@ const zr = [
                           lineHeight: 1
                         },
                         title: "Close settings",
-                        children: /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center" }, children: /* @__PURE__ */ e.jsx(st.Close, {}) })
+                        children: /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center" }, children: /* @__PURE__ */ e.jsx(nt.Close, {}) })
                       }
                     )
                   ] }),
@@ -4961,7 +4961,7 @@ const zr = [
                             (d) => !d
                           ), style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", background: "none", border: "none", borderBottom: `1px solid ${s.border}`, padding: "4px 0", cursor: "pointer", marginBottom: k ? "6px" : 0 }, children: [
                             /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec }, children: "Chart Type" }),
-                            /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", color: s.textSec, transform: k ? "scale(0.85) rotate(0deg)" : "scale(0.85) rotate(-90deg)", transition: "transform 0.15s" }, children: /* @__PURE__ */ e.jsx(st.ChevronDown, {}) })
+                            /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", color: s.textSec, transform: k ? "scale(0.85) rotate(0deg)" : "scale(0.85) rotate(-90deg)", transition: "transform 0.15s" }, children: /* @__PURE__ */ e.jsx(nt.ChevronDown, {}) })
                           ] }),
                           k && /* @__PURE__ */ e.jsx(Zn, { chartType: n, onChange: C, theme: s, includeHierarchyCharts: sr }),
                           /* @__PURE__ */ e.jsxs("button", { type: "button", onClick: () => w(
@@ -4969,44 +4969,44 @@ const zr = [
                             (d) => !d
                           ), style: { display: "flex", alignItems: "center", justifyContent: "space-between", width: "100%", background: "none", border: "none", borderBottom: `1px solid ${s.border}`, padding: "4px 0", cursor: "pointer", marginTop: "8px", marginBottom: M ? "6px" : 0 }, children: [
                             /* @__PURE__ */ e.jsx("span", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec }, children: "Parameters" }),
-                            /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", color: s.textSec, transform: M ? "scale(0.85) rotate(0deg)" : "scale(0.85) rotate(-90deg)", transition: "transform 0.15s" }, children: /* @__PURE__ */ e.jsx(st.ChevronDown, {}) })
+                            /* @__PURE__ */ e.jsx("span", { style: { display: "inline-flex", alignItems: "center", color: s.textSec, transform: M ? "scale(0.85) rotate(0deg)" : "scale(0.85) rotate(-90deg)", transition: "transform 0.15s" }, children: /* @__PURE__ */ e.jsx(nt.ChevronDown, {}) })
                           ] }),
                           M && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                            n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "scatter" && n !== "waterfall" && !xt.has(n) && !le ? /* @__PURE__ */ e.jsx(de, { label: "Source", theme: s, children: /* @__PURE__ */ e.jsx(us, { orientation: $, onChange: O, theme: s }) }) : null,
-                            n === "bar" ? /* @__PURE__ */ e.jsx(de, { label: "Direction", theme: s, children: /* @__PURE__ */ e.jsx(xs, { axisMode: m, onChange: D, theme: s }) }) : null,
-                            (n === "bar" || n === "area") && !le && /* @__PURE__ */ e.jsx(de, { label: "Layout", theme: s, children: /* @__PURE__ */ e.jsx(ds, { chartType: n, barLayout: h, onChange: S, canStack: Ke, theme: s }) }),
-                            xr ? /* @__PURE__ */ e.jsx(de, { label: "Level", theme: s, children: /* @__PURE__ */ e.jsx(ps, { level: J, onChange: K, maxLevel: Br, theme: s }) }) : null,
+                            n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "scatter" && n !== "waterfall" && !xt.has(n) && !le ? /* @__PURE__ */ e.jsx(ce, { label: "Source", theme: s, children: /* @__PURE__ */ e.jsx(us, { orientation: W, onChange: O, theme: s }) }) : null,
+                            n === "bar" ? /* @__PURE__ */ e.jsx(ce, { label: "Direction", theme: s, children: /* @__PURE__ */ e.jsx(xs, { axisMode: m, onChange: E, theme: s }) }) : null,
+                            (n === "bar" || n === "area") && !le && /* @__PURE__ */ e.jsx(ce, { label: "Layout", theme: s, children: /* @__PURE__ */ e.jsx(ds, { chartType: n, barLayout: g, onChange: S, canStack: Ke, theme: s }) }),
+                            xr ? /* @__PURE__ */ e.jsx(ce, { label: "Level", theme: s, children: /* @__PURE__ */ e.jsx(ps, { level: Q, onChange: Z, maxLevel: Br, theme: s }) }) : null,
                             le ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                               /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Layers" }),
-                              /* @__PURE__ */ e.jsx(bs, { layers: i, onChange: a, availableColumns: r, theme: s })
+                              /* @__PURE__ */ e.jsx(bs, { layers: c, onChange: i, availableColumns: r, theme: s })
                             ] }) : null,
                             !(n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "scatter" && n !== "waterfall" && !xt.has(n) && !le) && n !== "bar" && !((n === "bar" || n === "area") && !le) && !xr && !le ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "11px", color: s.textSec, padding: "4px 0" }, children: "No parameters for this chart type." }) : null
                           ] })
                         ] }),
                         p === "data" && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                           /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "General" }),
-                          typeof G == "function" ? /* @__PURE__ */ e.jsx(de, { label: "Title", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("input", { type: "text", value: it || "", onChange: (d) => G(d.target.value), placeholder: "Chart title", style: { ...Me, width: "100%" } }) }) : null,
-                          /* @__PURE__ */ e.jsx(de, { label: "Subtitle", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("input", { type: "text", value: De, onChange: (d) => Ot(d.target.value), placeholder: "Chart subtitle", style: { ...Me, width: "100%" } }) }),
-                          typeof U == "function" ? /* @__PURE__ */ e.jsx(de, { label: "Height", theme: s, controlMinWidth: "96px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "180", step: "20", value: _, onChange: (d) => A(d.target.value), onBlur: () => {
-                            typeof U == "function" && U(_);
+                          typeof X == "function" ? /* @__PURE__ */ e.jsx(ce, { label: "Title", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("input", { type: "text", value: ot || "", onChange: (d) => X(d.target.value), placeholder: "Chart title", style: { ...Ce, width: "100%" } }) }) : null,
+                          /* @__PURE__ */ e.jsx(ce, { label: "Subtitle", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("input", { type: "text", value: Ne, onChange: (d) => Ot(d.target.value), placeholder: "Chart subtitle", style: { ...Ce, width: "100%" } }) }),
+                          typeof T == "function" ? /* @__PURE__ */ e.jsx(ce, { label: "Height", theme: s, controlMinWidth: "96px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "180", step: "20", value: V, onChange: (d) => A(d.target.value), onBlur: () => {
+                            typeof T == "function" && T(V);
                           }, onKeyDown: (d) => {
-                            d.key === "Enter" && typeof U == "function" && U(_);
-                          }, style: Me }) }) : null,
+                            d.key === "Enter" && typeof T == "function" && T(V);
+                          }, style: Ce }) }) : null,
                           /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Data & Actions" }),
-                          typeof Ee == "function" && t && Array.isArray(t.availableMeasures) && t.availableMeasures.length > 1 ? /* @__PURE__ */ e.jsx(de, { label: "Measures", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(
+                          typeof Le == "function" && t && Array.isArray(t.availableMeasures) && t.availableMeasures.length > 1 ? /* @__PURE__ */ e.jsx(ce, { label: "Measures", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(
                             fs,
                             {
                               available: t.availableMeasures,
                               active: Array.isArray(t.activeMeasures) ? t.activeMeasures : t.availableMeasures,
-                              onChange: Ee,
+                              onChange: Le,
                               theme: s
                             }
                           ) }) : null,
-                          /* @__PURE__ */ e.jsx(de, { label: "Limits", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(gs, { rowLimit: ce, onRowLimitChange: ee, columnLimit: ae, onColumnLimitChange: Ve, theme: s }) }),
-                          typeof We == "function" ? /* @__PURE__ */ e.jsx(de, { label: "Sort", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(ys, { sortMode: fe, onChange: We, theme: s }) }) : null,
-                          typeof We == "function" ? /* @__PURE__ */ e.jsx(de, { label: "Series Sort", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap" }, children: Dn.map((d) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => ur(d.value), style: { border: `1px solid ${Ct === d.value ? s.primary : s.border}`, background: Ct === d.value ? s.select : s.headerSubtleBg || s.hover, color: Ct === d.value ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "5px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: d.label }, d.value)) }) }) : null,
-                          typeof rt == "function" ? /* @__PURE__ */ e.jsx(de, { label: "Click", theme: s, children: /* @__PURE__ */ e.jsx(vs, { interactionMode: ft, onChange: rt, theme: s }) }) : null,
-                          _e && typeof Ze == "function" ? /* @__PURE__ */ e.jsx(de, { label: "Scope", theme: s, children: /* @__PURE__ */ e.jsx(ms, { scope: ht, onChange: Ze, theme: s }) }) : null,
+                          /* @__PURE__ */ e.jsx(ce, { label: "Limits", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(gs, { rowLimit: de, onRowLimitChange: ee, columnLimit: ae, onColumnLimitChange: Fe, theme: s }) }),
+                          typeof Xe == "function" ? /* @__PURE__ */ e.jsx(ce, { label: "Sort", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(ys, { sortMode: fe, onChange: Xe, theme: s }) }) : null,
+                          typeof Xe == "function" ? /* @__PURE__ */ e.jsx(ce, { label: "Series Sort", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "5px", flexWrap: "wrap" }, children: Dn.map((d) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => ur(d.value), style: { border: `1px solid ${St === d.value ? s.primary : s.border}`, background: St === d.value ? s.select : s.headerSubtleBg || s.hover, color: St === d.value ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "5px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: d.label }, d.value)) }) }) : null,
+                          typeof Ze == "function" ? /* @__PURE__ */ e.jsx(ce, { label: "Click", theme: s, children: /* @__PURE__ */ e.jsx(vs, { interactionMode: tt, onChange: Ze, theme: s }) }) : null,
+                          We && typeof ct == "function" ? /* @__PURE__ */ e.jsx(ce, { label: "Scope", theme: s, children: /* @__PURE__ */ e.jsx(ms, { scope: It, onChange: ct, theme: s }) }) : null,
                           /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Presets" }),
                           /* @__PURE__ */ e.jsx("div", { style: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "6px" }, children: [
                             { key: "trend", label: "Trend" },
@@ -5017,94 +5017,94 @@ const zr = [
                           ].map((d) => /* @__PURE__ */ e.jsx("button", { type: "button", "data-chart-preset": d.key, onClick: () => rn(d.key), style: { ..._t, textAlign: "left" }, children: d.label }, d.key)) })
                         ] }),
                         p === "axes" && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                          n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "sparkline" ? /* @__PURE__ */ e.jsx(de, { label: "Y-Axis Title", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("input", { type: "text", value: kt, onChange: (d) => or(d.target.value), placeholder: "Y-axis title", style: { ...Me, width: "100%" } }) }) : null,
+                          n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "sparkline" ? /* @__PURE__ */ e.jsx(ce, { label: "Y-Axis Title", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("input", { type: "text", value: mt, onChange: (d) => or(d.target.value), placeholder: "Y-axis title", style: { ...Ce, width: "100%" } }) }) : null,
                           n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "sparkline" && !xt.has(n) ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                            /* @__PURE__ */ e.jsx(de, { label: "Y Range", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px" }, children: [
-                              /* @__PURE__ */ e.jsx("input", { type: "number", value: Z, onChange: (d) => be(d.target.value), placeholder: "Min", style: { ...Me, width: "50%" } }),
-                              /* @__PURE__ */ e.jsx("input", { type: "number", value: ve, onChange: (d) => Je(d.target.value), placeholder: "Max", style: { ...Me, width: "50%" } })
+                            /* @__PURE__ */ e.jsx(ce, { label: "Y Range", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px" }, children: [
+                              /* @__PURE__ */ e.jsx("input", { type: "number", value: K, onChange: (d) => be(d.target.value), placeholder: "Min", style: { ...Ce, width: "50%" } }),
+                              /* @__PURE__ */ e.jsx("input", { type: "number", value: ve, onChange: (d) => Qe(d.target.value), placeholder: "Max", style: { ...Ce, width: "50%" } })
                             ] }) }),
-                            /* @__PURE__ */ e.jsx(de, { label: "Y Ticks", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "2", max: "20", value: ct, onChange: (d) => Et(Math.max(2, Math.min(20, Number(d.target.value) || 5))), style: { ...Me, width: "80px" } }) }),
-                            /* @__PURE__ */ e.jsx(de, { label: "X Angle", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }, children: [
-                              /* @__PURE__ */ e.jsx("input", { type: "number", min: "0", max: "90", value: lt, onChange: (d) => Ye(Math.max(0, Math.min(90, Number(d.target.value) || 0))), style: { ...Me, width: "58px" }, title: "X-axis label angle (0–90°)" }),
+                            /* @__PURE__ */ e.jsx(ce, { label: "Y Ticks", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "2", max: "20", value: lt, onChange: (d) => Lt(Math.max(2, Math.min(20, Number(d.target.value) || 5))), style: { ...Ce, width: "80px" } }) }),
+                            /* @__PURE__ */ e.jsx(ce, { label: "X Angle", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "4px", alignItems: "center", flexWrap: "wrap" }, children: [
+                              /* @__PURE__ */ e.jsx("input", { type: "number", min: "0", max: "90", value: at, onChange: (d) => Ve(Math.max(0, Math.min(90, Number(d.target.value) || 0))), style: { ...Ce, width: "58px" }, title: "X-axis label angle (0–90°)" }),
                               /* @__PURE__ */ e.jsx("span", { style: { fontSize: "11px", color: s.textSec }, children: "°" }),
-                              [0, 30, 45, 90].map((d) => /* @__PURE__ */ e.jsxs("button", { type: "button", onClick: () => Ye(d), style: { ...Me, padding: "4px 6px", background: lt === d ? s.select : s.headerSubtleBg || s.hover, color: lt === d ? s.primary : s.text, border: `1px solid ${lt === d ? s.primary : s.border}` }, children: [
+                              [0, 30, 45, 90].map((d) => /* @__PURE__ */ e.jsxs("button", { type: "button", onClick: () => Ve(d), style: { ...Ce, padding: "4px 6px", background: at === d ? s.select : s.headerSubtleBg || s.hover, color: at === d ? s.primary : s.text, border: `1px solid ${at === d ? s.primary : s.border}` }, children: [
                                 d,
                                 "°"
                               ] }, d))
                             ] }) })
                           ] }) : null,
-                          le ? /* @__PURE__ */ e.jsx(de, { label: "Right Axis Range", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px" }, children: [
-                            /* @__PURE__ */ e.jsx("input", { type: "number", value: o, onChange: (d) => c(d.target.value), placeholder: "Min", style: { ...Me, width: "50%" } }),
-                            /* @__PURE__ */ e.jsx("input", { type: "number", value: l, onChange: (d) => u(d.target.value), placeholder: "Max", style: { ...Me, width: "50%" } })
+                          le ? /* @__PURE__ */ e.jsx(ce, { label: "Right Axis Range", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px" }, children: [
+                            /* @__PURE__ */ e.jsx("input", { type: "number", value: o, onChange: (d) => l(d.target.value), placeholder: "Min", style: { ...Ce, width: "50%" } }),
+                            /* @__PURE__ */ e.jsx("input", { type: "number", value: a, onChange: (d) => u(d.target.value), placeholder: "Max", style: { ...Ce, width: "50%" } })
                           ] }) }) : null,
                           n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && !xt.has(n) ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                             /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Reference Lines" }),
                             /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "6px" }, children: [
-                              Ae.map(
+                              $e.map(
                                 /** @param {any} [line] @param {any} [lineIdx] @returns {any} */
-                                (d, Q) => /* @__PURE__ */ e.jsx(qn, { line: d, onUpdate: (
+                                (d, J) => /* @__PURE__ */ e.jsx(qn, { line: d, onUpdate: (
                                   /** @param {any} [updated] @returns {any} */
-                                  ((he) => bt(
+                                  ((he) => ht(
                                     /** @param {any} [prev] @returns {any} */
                                     (ge) => ge.map(
                                       /** @param {any} [l] @param {any} [j] @returns {any} */
-                                      (Ue, Jt) => Jt === Q ? he : Ue
+                                      (Ue, Jt) => Jt === J ? he : Ue
                                     )
                                   ))
-                                ), onRemove: () => bt(
+                                ), onRemove: () => ht(
                                   /** @param {any} [prev] @returns {any} */
                                   (he) => he.filter(
                                     /** @param {any} [_] @param {any} [j] @returns {any} */
-                                    (ge, Ue) => Ue !== Q
+                                    (ge, Ue) => Ue !== J
                                   )
-                                ), exportButtonStyle: _t, compactInputStyle: Me, theme: s }, d.id)
+                                ), exportButtonStyle: _t, compactInputStyle: Ce, theme: s }, d.id)
                               ),
                               /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "4px", alignItems: "center" }, children: [
-                                /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => wt(
+                                /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => jt(
                                   /** @param {any} [d] @returns {any} */
                                   (d) => ({ ...d, orient: d.orient === "v" ? "h" : "v" })
-                                ), style: { ..._t, padding: "4px 7px", flexShrink: 0, fontWeight: 800, color: Re.orient === "v" ? s.primary : s.textSec }, children: Re.orient === "v" ? "|" : "—" }),
-                                /* @__PURE__ */ e.jsx("input", { type: "number", value: Re.value, onChange: (d) => wt(
+                                ), style: { ..._t, padding: "4px 7px", flexShrink: 0, fontWeight: 800, color: De.orient === "v" ? s.primary : s.textSec }, children: De.orient === "v" ? "|" : "—" }),
+                                /* @__PURE__ */ e.jsx("input", { type: "number", value: De.value, onChange: (d) => jt(
                                   /** @param {any} [d] @returns {any} */
-                                  (Q) => ({ ...Q, value: d.target.value })
-                                ), placeholder: Re.orient === "v" ? "Cat index" : "Value", style: { ...Me, width: "60px", flexShrink: 0 } }),
-                                /* @__PURE__ */ e.jsx("input", { type: "text", value: Re.label, onChange: (d) => wt(
+                                  (J) => ({ ...J, value: d.target.value })
+                                ), placeholder: De.orient === "v" ? "Cat index" : "Value", style: { ...Ce, width: "60px", flexShrink: 0 } }),
+                                /* @__PURE__ */ e.jsx("input", { type: "text", value: De.label, onChange: (d) => jt(
                                   /** @param {any} [d] @returns {any} */
-                                  (Q) => ({ ...Q, label: d.target.value })
-                                ), placeholder: "Label", style: { ...Me, flex: 1, minWidth: 0 } }),
+                                  (J) => ({ ...J, label: d.target.value })
+                                ), placeholder: "Label", style: { ...Ce, flex: 1, minWidth: 0 } }),
                                 /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => {
-                                  Re.value !== "" && (bt(
+                                  De.value !== "" && (ht(
                                     /** @param {any} [prev] @returns {any} */
-                                    (d) => [...d, { id: Date.now(), value: Re.value, label: Re.label, orient: Re.orient, color: "", dash: "dashed" }]
-                                  ), wt({ value: "", label: "", orient: Re.orient }));
+                                    (d) => [...d, { id: Date.now(), value: De.value, label: De.label, orient: De.orient, color: "", dash: "dashed" }]
+                                  ), jt({ value: "", label: "", orient: De.orient }));
                                 }, style: { ..._t, padding: "4px 10px", flexShrink: 0 }, children: "+" })
                               ] }),
                               Ar ? /* @__PURE__ */ e.jsxs("div", { style: { fontSize: "10px", color: s.textSec }, children: [
                                 "Data range: ",
-                                Wt(Ar.min, at),
+                                At(Ar.min, it),
                                 " — ",
-                                Wt(Ar.max, at)
+                                At(Ar.max, it)
                               ] }) : null
                             ] })
                           ] }) : null
                         ] }),
                         p === "style" && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                           /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}` }, children: "Colors" }),
-                          /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" }, children: [...gn, ...At.length >= 2 ? ["custom"] : []].map((d) => {
-                            const Q = He === d, he = d === "custom" ? At : bn[d];
+                          /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" }, children: [...gn, ...Mt.length >= 2 ? ["custom"] : []].map((d) => {
+                            const J = Ye === d, he = d === "custom" ? Mt : bn[d];
                             return /* @__PURE__ */ e.jsxs(
                               "button",
                               {
                                 type: "button",
-                                onClick: () => Le(d),
+                                onClick: () => Ee(d),
                                 title: d.charAt(0).toUpperCase() + d.slice(1),
-                                style: { display: "flex", alignItems: "center", gap: "3px", padding: "3px 6px", border: `1.5px solid ${Q ? s.primary : s.border}`, background: Q ? s.select : s.headerSubtleBg || s.hover, borderRadius: s.radiusSm || "8px", cursor: "pointer" },
+                                style: { display: "flex", alignItems: "center", gap: "3px", padding: "3px 6px", border: `1.5px solid ${J ? s.primary : s.border}`, background: J ? s.select : s.headerSubtleBg || s.hover, borderRadius: s.radiusSm || "8px", cursor: "pointer" },
                                 children: [
                                   (he || []).slice(0, 4).map(
                                     /** @param {any} [hex] @param {any} [i] @returns {any} */
                                     (ge, Ue) => /* @__PURE__ */ e.jsx("span", { style: { width: "8px", height: "8px", borderRadius: "50%", background: ge, flexShrink: 0 } }, Ue)
                                   ),
-                                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "9px", fontWeight: Q ? 700 : 600, color: Q ? s.primary : s.textSec, marginLeft: "1px", textTransform: "capitalize" }, children: d === "a11y" ? "A11y" : d })
+                                  /* @__PURE__ */ e.jsx("span", { style: { fontSize: "9px", fontWeight: J ? 700 : 600, color: J ? s.primary : s.textSec, marginLeft: "1px", textTransform: "capitalize" }, children: d === "a11y" ? "A11y" : d })
                                 ]
                               },
                               d
@@ -5114,51 +5114,51 @@ const zr = [
                             /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 700, color: s.textSec, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "2px" }, children: "Override per series" }),
                             t.series.slice(0, 20).map(
                               /** @param {any} [ser] @param {any} [si] @returns {any} */
-                              (d, Q) => /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "5px" }, children: [
+                              (d, J) => /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "5px" }, children: [
                                 /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "2px", flexShrink: 0 }, children: H.slice(0, 6).map(
                                   /** @param {any} [hex] @param {any} [pi] @returns {any} */
-                                  (he, ge) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => nt(
+                                  (he, ge) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => rt(
                                     /** @param {any} [prev] @returns {any} */
                                     (Ue) => ({ ...Ue, [d.name]: he })
-                                  ), style: { width: "14px", height: "14px", borderRadius: "50%", background: he, border: `2px solid ${(Oe[d.name] || Ce(Q, s, H)) === he ? s.text : "transparent"}`, cursor: "pointer", padding: 0, flexShrink: 0 }, title: he }, ge)
+                                  ), style: { width: "14px", height: "14px", borderRadius: "50%", background: he, border: `2px solid ${(_e[d.name] || Ae(J, s, H)) === he ? s.text : "transparent"}`, cursor: "pointer", padding: 0, flexShrink: 0 }, title: he }, ge)
                                 ) }),
-                                /* @__PURE__ */ e.jsx("input", { type: "color", value: Oe[d.name] || Ce(Q, s, H), onChange: (he) => nt(
+                                /* @__PURE__ */ e.jsx("input", { type: "color", value: _e[d.name] || Ae(J, s, H), onChange: (he) => rt(
                                   /** @param {any} [prev] @returns {any} */
                                   (ge) => ({ ...ge, [d.name]: he.target.value })
                                 ), style: { width: "24px", height: "24px", padding: 0, border: `1px solid ${s.border}`, borderRadius: "4px", cursor: "pointer", background: "none", flexShrink: 0 }, title: `Custom color for ${d.name}` }),
-                                /* @__PURE__ */ e.jsx("span", { style: { fontSize: "11px", color: s.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: d.name || `Series ${Q + 1}` }),
-                                Oe[d.name] ? /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => nt(
+                                /* @__PURE__ */ e.jsx("span", { style: { fontSize: "11px", color: s.text, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: d.name || `Series ${J + 1}` }),
+                                _e[d.name] ? /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => rt(
                                   /** @param {any} [prev] @returns {any} */
                                   (he) => {
                                     const ge = { ...he };
                                     return delete ge[d.name], ge;
                                   }
                                 ), style: { border: "none", background: "none", color: s.textSec, cursor: "pointer", fontSize: "10px", padding: "0 2px" }, title: "Reset to palette", children: "↺" }) : null
-                              ] }, d.name || Q)
+                              ] }, d.name || J)
                             ),
                             t.series.length > 20 ? /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", color: s.textSec }, children: `…${t.series.length - 20} more` }) : null
                           ] }) : null,
                           /* @__PURE__ */ e.jsxs("div", { style: { borderTop: `1px solid ${s.border}`, paddingTop: "8px" }, children: [
                             /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 700, color: s.textSec, textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: "6px" }, children: "Custom Palette" }),
-                            /* @__PURE__ */ e.jsx(In, { customColors: At, onChange: Zt, theme: s, compactInputStyle: Me }),
-                            At.length >= 2 ? /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Le("custom"), style: { ..._t, marginTop: "6px", background: He === "custom" ? s.select : void 0, color: He === "custom" ? s.primary : void 0, border: `1px solid ${He === "custom" ? s.primary : s.border}` }, children: He === "custom" ? "Custom active" : "Use custom palette" }) : null
+                            /* @__PURE__ */ e.jsx(In, { customColors: Mt, onChange: Zt, theme: s, compactInputStyle: Ce }),
+                            Mt.length >= 2 ? /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Ee("custom"), style: { ..._t, marginTop: "6px", background: Ye === "custom" ? s.select : void 0, color: Ye === "custom" ? s.primary : void 0, border: `1px solid ${Ye === "custom" ? s.primary : s.border}` }, children: Ye === "custom" ? "Custom active" : "Use custom palette" }) : null
                           ] }),
                           /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Effects" }),
-                          /* @__PURE__ */ e.jsx(de, { label: "Animate", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => ir(
+                          /* @__PURE__ */ e.jsx(ce, { label: "Animate", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => ir(
                             /** @param {any} [v] @returns {any} */
                             (d) => !d
                           ), style: { border: `1px solid ${ut ? s.primary : s.border}`, background: ut ? s.select : s.headerSubtleBg || s.hover, color: ut ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: ut ? "On" : "Off" }) }),
                           n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" && n !== "sparkline" && !xt.has(n) ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                            /* @__PURE__ */ e.jsx(de, { label: "Gradient", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Mt(
+                            /* @__PURE__ */ e.jsx(ce, { label: "Gradient", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => wt(
                               /** @param {any} [v] @returns {any} */
                               (d) => !d
-                            ), style: { border: `1px solid ${Ie ? s.primary : s.border}`, background: Ie ? s.select : s.headerSubtleBg || s.hover, color: Ie ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: Ie ? "On" : "Off" }) }),
-                            Ie ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                              /* @__PURE__ */ e.jsx(de, { label: "Grad Dir", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "5px" }, children: Wr.map((d) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => mr(d.value), style: { border: `1px solid ${Dt === d.value ? s.primary : s.border}`, background: Dt === d.value ? s.select : s.headerSubtleBg || s.hover, color: Dt === d.value ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "5px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: d.label }, d.value)) }) }),
-                              /* @__PURE__ */ e.jsx(de, { label: "Grad Opacity", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", alignItems: "center" }, children: [
-                                /* @__PURE__ */ e.jsx("input", { type: "range", min: "10", max: "100", step: "5", value: Nt, onChange: (d) => jr(Number(d.target.value)), style: { flex: 1 } }),
+                            ), style: { border: `1px solid ${He ? s.primary : s.border}`, background: He ? s.select : s.headerSubtleBg || s.hover, color: He ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: He ? "On" : "Off" }) }),
+                            He ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+                              /* @__PURE__ */ e.jsx(ce, { label: "Grad Dir", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "5px" }, children: Wr.map((d) => /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => mr(d.value), style: { border: `1px solid ${Et === d.value ? s.primary : s.border}`, background: Et === d.value ? s.select : s.headerSubtleBg || s.hover, color: Et === d.value ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "5px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: d.label }, d.value)) }) }),
+                              /* @__PURE__ */ e.jsx(ce, { label: "Grad Opacity", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", alignItems: "center" }, children: [
+                                /* @__PURE__ */ e.jsx("input", { type: "range", min: "10", max: "100", step: "5", value: Rt, onChange: (d) => jr(Number(d.target.value)), style: { flex: 1 } }),
                                 /* @__PURE__ */ e.jsxs("span", { style: { fontSize: "11px", color: s.textSec, minWidth: "30px" }, children: [
-                                  Nt,
+                                  Rt,
                                   "%"
                                 ] })
                               ] }) })
@@ -5166,7 +5166,7 @@ const zr = [
                           ] }) : null,
                           n === "line" || n === "scatter" || n === "bubble" || n === "area" || n === "radar" || le ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                             /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Markers" }),
-                            /* @__PURE__ */ e.jsx(de, { label: "Shape", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(tt, { size: "sm", "aria-label": "Marker shape", value: me, onChange: (d) => St(d.target.value), style: { ...Me, width: "100%" }, children: [
+                            /* @__PURE__ */ e.jsx(ce, { label: "Shape", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(et, { size: "sm", "aria-label": "Marker shape", value: me, onChange: (d) => kt(d.target.value), style: { ...Ce, width: "100%" }, children: [
                               /* @__PURE__ */ e.jsx("option", { value: "none", children: "None (line only)" }),
                               /* @__PURE__ */ e.jsx("option", { value: "circle", children: "Circle" }),
                               /* @__PURE__ */ e.jsx("option", { value: "square", children: "Square" }),
@@ -5174,7 +5174,7 @@ const zr = [
                               /* @__PURE__ */ e.jsx("option", { value: "triangle", children: "Triangle" }),
                               /* @__PURE__ */ e.jsx("option", { value: "cross", children: "Cross" })
                             ] }) }),
-                            /* @__PURE__ */ e.jsx(de, { label: "Size", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsxs(tt, { size: "sm", "aria-label": "Marker size", value: yt, onChange: (d) => Tt(Number(d.target.value)), style: { ...Me, width: "92px" }, children: [
+                            /* @__PURE__ */ e.jsx(ce, { label: "Size", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsxs(et, { size: "sm", "aria-label": "Marker size", value: gt, onChange: (d) => Tt(Number(d.target.value)), style: { ...Ce, width: "92px" }, children: [
                               /* @__PURE__ */ e.jsx("option", { value: 3, children: "Small" }),
                               /* @__PURE__ */ e.jsx("option", { value: 5, children: "Medium" }),
                               /* @__PURE__ */ e.jsx("option", { value: 7, children: "Large" }),
@@ -5183,52 +5183,52 @@ const zr = [
                           ] }) : null,
                           (n === "line" || n === "area" || le) && Array.isArray(t && t.series) && t.series.length > 0 ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                             /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Line Style" }),
-                            /* @__PURE__ */ e.jsx(Pn, { series: t.series, lineDashStyles: Vt, onChange: wr, seriesColors: Oe, paletteColors: H, getColorForIndex: Ce, theme: s, compactInputStyle: Me })
+                            /* @__PURE__ */ e.jsx(Pn, { series: t.series, lineDashStyles: Vt, onChange: wr, seriesColors: _e, paletteColors: H, getColorForIndex: Ae, theme: s, compactInputStyle: Ce })
                           ] }) : null,
                           n === "bar" || n === "line" || n === "area" || n === "scatter" || le ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
                             /* @__PURE__ */ e.jsx("div", { style: { fontSize: "10px", fontWeight: 800, letterSpacing: "0.08em", textTransform: "uppercase", color: s.textSec, paddingBottom: "4px", borderBottom: `1px solid ${s.border}`, marginTop: "4px" }, children: "Trendline" }),
-                            /* @__PURE__ */ e.jsx(de, { label: "Show", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => et(
+                            /* @__PURE__ */ e.jsx(ce, { label: "Show", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Je(
                               /** @param {any} [v] @returns {any} */
                               (d) => !d
-                            ), style: { border: `1px solid ${X ? s.primary : s.border}`, background: X ? s.select : s.headerSubtleBg || s.hover, color: X ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: X ? "On" : "Off" }) }),
-                            X ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                              /* @__PURE__ */ e.jsx(de, { label: "Type", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(tt, { size: "sm", "aria-label": "Trendline type", value: Se, onChange: (d) => Be(d.target.value), style: { ...Me, width: "100%" }, children: [
+                            ), style: { border: `1px solid ${G ? s.primary : s.border}`, background: G ? s.select : s.headerSubtleBg || s.hover, color: G ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: G ? "On" : "Off" }) }),
+                            G ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+                              /* @__PURE__ */ e.jsx(ce, { label: "Type", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(et, { size: "sm", "aria-label": "Trendline type", value: Me, onChange: (d) => Re(d.target.value), style: { ...Ce, width: "100%" }, children: [
                                 /* @__PURE__ */ e.jsx("option", { value: "linear", children: "Linear Regression" }),
                                 /* @__PURE__ */ e.jsx("option", { value: "moving_avg", children: "Moving Average" }),
                                 /* @__PURE__ */ e.jsx("option", { value: "exponential", children: "Exponential Smoothing" })
                               ] }) }),
-                              Se === "moving_avg" ? /* @__PURE__ */ e.jsx(de, { label: "Period", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "2", max: "50", value: Ge, onChange: (d) => lr(Math.max(2, Math.min(50, Number(d.target.value) || 3))), style: { ...Me, width: "80px" } }) }) : null,
-                              /* @__PURE__ */ e.jsxs(de, { label: "Color", theme: s, children: [
-                                /* @__PURE__ */ e.jsx("input", { type: "color", value: Ne || "#888888", onChange: (d) => x(d.target.value), style: { width: "32px", height: "28px", padding: 0, border: `1px solid ${s.border}`, borderRadius: "4px", cursor: "pointer", background: "none" }, title: "Trendline color" }),
-                                Ne ? /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => x(""), style: { border: "none", background: "none", color: s.textSec, cursor: "pointer", fontSize: "10px", padding: "0 4px" }, title: "Reset to auto", children: "↺" }) : null
+                              Me === "moving_avg" ? /* @__PURE__ */ e.jsx(ce, { label: "Period", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "2", max: "50", value: Ge, onChange: (d) => lr(Math.max(2, Math.min(50, Number(d.target.value) || 3))), style: { ...Ce, width: "80px" } }) }) : null,
+                              /* @__PURE__ */ e.jsxs(ce, { label: "Color", theme: s, children: [
+                                /* @__PURE__ */ e.jsx("input", { type: "color", value: Pe || "#888888", onChange: (d) => x(d.target.value), style: { width: "32px", height: "28px", padding: 0, border: `1px solid ${s.border}`, borderRadius: "4px", cursor: "pointer", background: "none" }, title: "Trendline color" }),
+                                Pe ? /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => x(""), style: { border: "none", background: "none", color: s.textSec, cursor: "pointer", fontSize: "10px", padding: "0 4px" }, title: "Reset to auto", children: "↺" }) : null
                               ] }),
-                              /* @__PURE__ */ e.jsx(de, { label: "Width", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "1", max: "8", value: Pt, onChange: (d) => kr(Math.max(1, Math.min(8, Number(d.target.value) || 2))), style: { ...Me, width: "80px" } }) })
+                              /* @__PURE__ */ e.jsx(ce, { label: "Width", theme: s, controlMinWidth: "80px", children: /* @__PURE__ */ e.jsx("input", { type: "number", min: "1", max: "8", value: Dt, onChange: (d) => kr(Math.max(1, Math.min(8, Number(d.target.value) || 2))), style: { ...Ce, width: "80px" } }) })
                             ] }) : null
                           ] }) : null
                         ] }),
                         p === "labels" && /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
-                          n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "sparkline" ? /* @__PURE__ */ e.jsx(de, { label: "Data Labels", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Yt(
+                          n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "sparkline" ? /* @__PURE__ */ e.jsx(ce, { label: "Data Labels", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Yt(
                             /** @param {any} [v] @returns {any} */
                             (d) => !d
                           ), style: { border: `1px solid ${ye ? s.primary : s.border}`, background: ye ? s.select : s.headerSubtleBg || s.hover, color: ye ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: ye ? "On" : "Off" }) }) : null,
-                          n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" ? /* @__PURE__ */ e.jsx(de, { label: "Format", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(tt, { size: "sm", value: at, onChange: (d) => Fe(d.target.value), style: { ...Me, width: "100%" }, title: "Value format for axis labels", children: yn.map((d) => /* @__PURE__ */ e.jsx("option", { value: d.value, children: d.label }, d.value)) }) }) : null,
-                          n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "sparkline" && !xt.has(n) ? /* @__PURE__ */ e.jsx(de, { label: "Decimals", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(tt, { size: "sm", "aria-label": "Decimals", value: Ut, onChange: (d) => Kt(Number(d.target.value)), style: { ...Me, width: "100%" }, children: [
+                          n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "pie" && n !== "donut" ? /* @__PURE__ */ e.jsx(ce, { label: "Format", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(et, { size: "sm", value: it, onChange: (d) => Oe(d.target.value), style: { ...Ce, width: "100%" }, title: "Value format for axis labels", children: yn.map((d) => /* @__PURE__ */ e.jsx("option", { value: d.value, children: d.label }, d.value)) }) }) : null,
+                          n !== "heatmap" && n !== "icicle" && n !== "sunburst" && n !== "sankey" && n !== "sparkline" && !xt.has(n) ? /* @__PURE__ */ e.jsx(ce, { label: "Decimals", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(et, { size: "sm", "aria-label": "Decimals", value: Ut, onChange: (d) => Kt(Number(d.target.value)), style: { ...Ce, width: "100%" }, children: [
                             /* @__PURE__ */ e.jsx("option", { value: -1, children: "Auto" }),
                             /* @__PURE__ */ e.jsx("option", { value: 0, children: "0  (e.g. 1,234)" }),
                             /* @__PURE__ */ e.jsx("option", { value: 1, children: "1  (e.g. 1.2)" }),
                             /* @__PURE__ */ e.jsx("option", { value: 2, children: "2  (e.g. 1.23)" }),
                             /* @__PURE__ */ e.jsx("option", { value: 3, children: "3  (e.g. 1.234)" })
                           ] }) }) : null,
-                          ye && n === "bar" ? /* @__PURE__ */ e.jsx(de, { label: "Position", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(tt, { size: "sm", "aria-label": "Label position", value: Rt, onChange: (d) => Gt(d.target.value), style: { ...Me, width: "100%" }, children: [
+                          ye && n === "bar" ? /* @__PURE__ */ e.jsx(ce, { label: "Position", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsxs(et, { size: "sm", "aria-label": "Label position", value: Bt, onChange: (d) => Gt(d.target.value), style: { ...Ce, width: "100%" }, children: [
                             /* @__PURE__ */ e.jsx("option", { value: "outside", children: "Outside" }),
                             /* @__PURE__ */ e.jsx("option", { value: "inside", children: "Inside top" }),
                             /* @__PURE__ */ e.jsx("option", { value: "center", children: "Center" })
                           ] }) }) : null,
-                          n === "pie" || n === "donut" ? /* @__PURE__ */ e.jsx(de, { label: "Callouts", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => ar(
+                          n === "pie" || n === "donut" ? /* @__PURE__ */ e.jsx(ce, { label: "Callouts", theme: s, children: /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => ar(
                             /** @param {any} [v] @returns {any} */
                             (d) => !d
                           ), style: { border: `1px solid ${je ? s.primary : s.border}`, background: je ? s.select : s.headerSubtleBg || s.hover, color: je ? s.primary : s.text, borderRadius: s.radiusSm || "8px", padding: "6px 8px", fontSize: "11px", fontWeight: 700, cursor: "pointer" }, children: je ? "On" : "Off" }) }) : null,
-                          n !== "sparkline" && !xt.has(n) ? /* @__PURE__ */ e.jsx(de, { label: "Legend", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(Rn, { legendPosition: vt, onChange: dr, theme: s }) }) : null
+                          n !== "sparkline" && !xt.has(n) ? /* @__PURE__ */ e.jsx(ce, { label: "Legend", theme: s, controlMinWidth: "100%", children: /* @__PURE__ */ e.jsx(Rn, { legendPosition: bt, onChange: dr, theme: s }) }) : null
                         ] })
                       ]
                     }
@@ -5238,103 +5238,103 @@ const zr = [
             )
           ] }) : null
         ] }),
-        Pe ? /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }, children: /* @__PURE__ */ e.jsx(is, { model: t, theme: s }) }) : null
+        Ie ? /* @__PURE__ */ e.jsx("div", { style: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }, children: /* @__PURE__ */ e.jsx(is, { model: t, theme: s }) }) : null
       ]
     }
   );
 }, As = ({
   onClose: t,
   variant: n = "pane",
-  source: i,
-  onSourceChange: a,
+  source: c,
+  onSourceChange: i,
   chartType: r,
-  onChartTypeChange: h,
+  onChartTypeChange: g,
   chartLayers: m = [],
   onChartLayersChange: C,
   availableColumns: S = [],
-  barLayout: D,
-  onBarLayoutChange: $,
+  barLayout: E,
+  onBarLayoutChange: W,
   axisMode: O,
-  onAxisModeChange: J,
-  orientation: K,
+  onAxisModeChange: Q,
+  orientation: Z,
   onOrientationChange: s,
-  hierarchyLevel: V,
-  onHierarchyLevelChange: G,
-  model: xe,
+  hierarchyLevel: _,
+  onHierarchyLevelChange: X,
+  model: pe,
   theme: z,
-  width: F,
-  chartTitle: U,
-  onChartTitleChange: ce,
+  width: Y,
+  chartTitle: T,
+  onChartTitleChange: de,
   chartHeight: ee,
   onChartHeightChange: ae,
-  onResizeStart: Ve,
+  onResizeStart: Fe,
   floating: fe = !1,
-  onToggleFloating: We,
-  floatingRect: Ee = null,
-  onFloatingDragStart: ft,
-  onFloatingResizeStart: rt,
-  rowLimit: ht,
-  onRowLimitChange: Ze,
-  columnLimit: _e,
-  onColumnLimitChange: qe,
-  sortMode: Xe,
+  onToggleFloating: Xe,
+  floatingRect: Le = null,
+  onFloatingDragStart: tt,
+  onFloatingResizeStart: Ze,
+  rowLimit: It,
+  onRowLimitChange: ct,
+  columnLimit: We,
+  onColumnLimitChange: Ht,
+  sortMode: ke,
   onSortModeChange: nr,
   onMeasureIdsChange: sr,
-  interactionMode: ot,
+  interactionMode: st,
   onInteractionModeChange: Xt,
-  serverScope: zt,
-  onServerScopeChange: Lt,
-  chartDefinitions: gt = [],
+  serverScope: $t,
+  onServerScopeChange: Wt,
+  chartDefinitions: ft = [],
   activeChartId: Ft = null,
   onActiveChartChange: B,
-  onCreateChart: ke,
+  onCreateChart: we,
   onDuplicateChart: le,
   onDeleteChart: P,
   onRenameChart: Ke,
-  onCategoryActivate: it,
-  allowHierarchyCharts: Bt = !0,
+  onCategoryActivate: ot,
+  allowHierarchyCharts: zt = !0,
   showServerScope: dt = !1,
-  locked: ze = !1,
-  onToggleLock: Qe,
+  locked: Be = !1,
+  onToggleLock: qe,
   dockPosition: L = "right",
   onDockPositionChange: Te,
   immersiveMode: ye,
   onImmersiveModeChange: Yt,
-  onSettingsWidthBudgetChange: He,
-  standalone: Le = !1,
-  showResizeHandle: at = !0,
-  title: Fe = "Chart Panel",
-  showDefinitionManager: kt = !0,
+  onSettingsWidthBudgetChange: Ye,
+  standalone: Ee = !1,
+  showResizeHandle: it = !0,
+  title: Oe = "Chart Panel",
+  showDefinitionManager: mt = !0,
   initialSettings: or = {},
-  onSettingsChange: Z,
+  onSettingsChange: K,
   initialSettingsPaneOpen: be = !1
 }) => {
   vn("PivotChartPanel", Ft);
-  const [ve, Je] = v.useState(!1), [Ae, bt] = v.useState(!1), [Re, wt] = v.useState(be), [lt, Ye] = v.useState(348), De = v.useRef(null), Ot = v.useRef(Tr(
-    F,
+  const [ve, Qe] = v.useState(!1), [$e, ht] = v.useState(!1), [De, jt] = v.useState(be), [at, Ve] = v.useState(348), Ne = v.useRef(null), Ot = v.useRef(Tr(
+    Y,
     430,
     hr,
     Vr
-  )), ct = v.useRef(He), Et = v.useRef(null), me = typeof ye == "boolean" ? ye : Ae, St = () => {
-    const X = !me;
+  )), lt = v.useRef(Ye), Lt = v.useRef(null), me = typeof ye == "boolean" ? ye : $e, kt = () => {
+    const G = !me;
     if (typeof Yt == "function") {
-      Yt(X);
+      Yt(G);
       return;
     }
-    bt(X);
-  }, yt = fe && ze, Tt = (X) => ({
-    border: `1px solid ${X === i ? z.primary : z.border}`,
-    background: X === i ? z.select : z.headerSubtleBg || z.hover,
-    color: X === i ? z.primary : z.text,
+    ht(G);
+  }, gt = fe && Be, Tt = (G) => ({
+    border: `1px solid ${G === c ? z.primary : z.border}`,
+    background: G === c ? z.select : z.headerSubtleBg || z.hover,
+    color: G === c ? z.primary : z.text,
     borderRadius: z.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
     fontWeight: 700,
     cursor: "pointer"
-  }), Ie = (X = !1) => ({
-    border: `1px solid ${X ? z.primary : z.border}`,
-    background: X ? z.select : z.headerSubtleBg || z.hover,
-    color: X ? z.primary : z.text,
+  }), He = (G = !1) => ({
+    border: `1px solid ${G ? z.primary : z.border}`,
+    background: G ? z.select : z.headerSubtleBg || z.hover,
+    color: G ? z.primary : z.text,
     borderRadius: z.radiusSm || "8px",
     padding: "6px 8px",
     fontSize: "11px",
@@ -5345,25 +5345,25 @@ const zr = [
     justifyContent: "center",
     gap: "6px",
     minWidth: "32px"
-  }), Mt = (X) => ({
-    ...Ie(L === X),
+  }), wt = (G) => ({
+    ...He(L === G),
     minWidth: "56px",
     padding: "6px 10px"
-  }), Oe = !me && Re ? lt + 9 : 0, nt = Tr(
-    F,
+  }), _e = !me && De ? at + 9 : 0, rt = Tr(
+    Y,
     430,
     hr,
     Vr
-  ), ut = Ee && Number.isFinite(Number(Ee.width)) ? Math.max(hr, Math.floor(Number(Ee.width))) : nt, ir = Ee && Number.isFinite(Number(Ee.height)) ? Math.max(mn, Math.floor(Number(Ee.height))) : Math.max(jn, (Number(ee) || rr) + Kr);
+  ), ut = Le && Number.isFinite(Number(Le.width)) ? Math.max(hr, Math.floor(Number(Le.width))) : rt, ir = Le && Number.isFinite(Number(Le.height)) ? Math.max(mn, Math.floor(Number(Le.height))) : Math.max(jn, (Number(ee) || rr) + Kr);
   v.useEffect(() => {
-    ct.current = He;
-  }, [He]);
-  const je = v.useCallback((X, et = {}) => {
-    const Se = Number(X), Be = X !== null && Number.isFinite(Se) ? Math.max(320, Math.ceil(Se)) : null;
-    if (!et.force && Et.current === Be) return;
-    Et.current = Be;
-    const Ge = ct.current;
-    typeof Ge == "function" && Ge(Be);
+    lt.current = Ye;
+  }, [Ye]);
+  const je = v.useCallback((G, Je = {}) => {
+    const Me = Number(G), Re = G !== null && Number.isFinite(Me) ? Math.max(320, Math.ceil(Me)) : null;
+    if (!Je.force && Lt.current === Re) return;
+    Lt.current = Re;
+    const Ge = lt.current;
+    typeof Ge == "function" && Ge(Re);
   }, []), ar = ve ? {
     position: "fixed",
     inset: "16px",
@@ -5373,15 +5373,15 @@ const zr = [
     minHeight: 0
   } : fe ? {
     position: "absolute",
-    left: `${Ee && Ee.left || 24}px`,
-    top: `${Ee && Ee.top || 24}px`,
-    width: `${ut + Oe}px`,
+    left: `${Le && Le.left || 24}px`,
+    top: `${Le && Le.top || 24}px`,
+    width: `${ut + _e}px`,
     height: `${ir}px`,
     zIndex: 240,
     display: "flex",
     minWidth: 0,
     minHeight: 0
-  } : Le ? {
+  } : Ee ? {
     display: "flex",
     flexGrow: 1,
     flexShrink: 1,
@@ -5393,46 +5393,46 @@ const zr = [
     overflow: "hidden"
   } : {
     display: "flex",
-    width: `${nt + Oe}px`,
-    minWidth: `${nt + Oe}px`,
-    maxWidth: `${nt + Oe}px`,
+    width: `${rt + _e}px`,
+    minWidth: `${rt + _e}px`,
+    maxWidth: `${rt + _e}px`,
     flexShrink: 0
   };
   return v.useEffect(() => {
-    if (!Le || fe || ve) return;
-    const X = De.current;
-    if (!X) return;
-    const et = () => {
-      const Be = X.clientWidth;
-      Be > 0 && !Re && (Ot.current = Math.max(hr, Be));
+    if (!Ee || fe || ve) return;
+    const G = Ne.current;
+    if (!G) return;
+    const Je = () => {
+      const Re = G.clientWidth;
+      Re > 0 && !De && (Ot.current = Math.max(hr, Re));
     };
-    if (et(), typeof ResizeObserver > "u") return;
-    const Se = new ResizeObserver(et);
-    return Se.observe(X), () => Se.disconnect();
-  }, [fe, ve, Re, Le]), v.useEffect(() => {
-    if (!Le || fe || ve || me || !Re) {
+    if (Je(), typeof ResizeObserver > "u") return;
+    const Me = new ResizeObserver(Je);
+    return Me.observe(G), () => Me.disconnect();
+  }, [fe, ve, De, Ee]), v.useEffect(() => {
+    if (!Ee || fe || ve || me || !De) {
       je(null);
       return;
     }
-    const X = Ot.current || nt;
-    je(X + Oe);
+    const G = Ot.current || rt;
+    je(G + _e);
   }, [
-    nt,
+    rt,
     je,
     me,
     fe,
     ve,
-    Re,
-    Le,
-    Oe
+    De,
+    Ee,
+    _e
   ]), v.useEffect(() => () => {
     je(null, { force: !0 });
   }, [je]), /* @__PURE__ */ e.jsxs("div", { style: ar, children: [
-    !ve && !fe && !Le && at ? /* @__PURE__ */ e.jsx(
+    !ve && !fe && !Ee && it ? /* @__PURE__ */ e.jsx(
       "div",
       {
-        onMouseDown: (X) => {
-          X.preventDefault(), Ve && Ve();
+        onMouseDown: (G) => {
+          G.preventDefault(), Fe && Fe();
         },
         style: {
           width: "8px",
@@ -5455,18 +5455,18 @@ const zr = [
         } })
       }
     ) : null,
-    /* @__PURE__ */ e.jsxs("aside", { ref: De, style: {
-      width: ve || fe || Le ? "100%" : `calc(100% - ${at ? 8 : 0}px)`,
-      height: ve || fe || Le ? "100%" : "auto",
+    /* @__PURE__ */ e.jsxs("aside", { ref: Ne, style: {
+      width: ve || fe || Ee ? "100%" : `calc(100% - ${it ? 8 : 0}px)`,
+      height: ve || fe || Ee ? "100%" : "auto",
       minWidth: 0,
       minHeight: 0,
-      borderLeft: Le || fe || ve ? "none" : `1px solid ${z.border}`,
+      borderLeft: Ee || fe || ve ? "none" : `1px solid ${z.border}`,
       border: fe || ve ? `1px solid ${z.border}` : "none",
       borderRadius: fe || ve ? z.radius || "16px" : 0,
       background: z.sidebarBg || z.surfaceBg || z.background,
       padding: ve ? "12px" : "14px",
       overflow: "hidden",
-      boxShadow: fe || ve ? z.shadowMd || "0 18px 40px rgba(15,23,42,0.24)" : Le ? "none" : `-10px 0 24px ${z.pinnedBoundaryShadow || "rgba(15,23,42,0.12)"}`,
+      boxShadow: fe || ve ? z.shadowMd || "0 18px 40px rgba(15,23,42,0.24)" : Ee ? "none" : `-10px 0 24px ${z.pinnedBoundaryShadow || "rgba(15,23,42,0.12)"}`,
       display: "flex",
       flexDirection: "column",
       gap: me ? "8px" : "0",
@@ -5475,19 +5475,19 @@ const zr = [
       n === "preview" ? null : /* @__PURE__ */ e.jsxs(
         "div",
         {
-          onMouseDown: (X) => {
-            fe && !ve && !yt && typeof ft == "function" && ft(X);
+          onMouseDown: (G) => {
+            fe && !ve && !gt && typeof tt == "function" && tt(G);
           },
-          style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: me ? "0" : "12px", cursor: fe && !ve && !yt ? "move" : "default" },
+          style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: me ? "0" : "12px", cursor: fe && !ve && !gt ? "move" : "default" },
           children: [
-            me ? /* @__PURE__ */ e.jsx("div", {}) : /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }, children: /* @__PURE__ */ e.jsx("div", { style: { fontSize: "15px", fontWeight: 800, color: z.text }, children: Fe }) }),
-            /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px" }, onMouseDown: (X) => X.stopPropagation(), children: [
-              typeof We == "function" ? /* @__PURE__ */ e.jsx(
+            me ? /* @__PURE__ */ e.jsx("div", {}) : /* @__PURE__ */ e.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "4px", minWidth: 0 }, children: /* @__PURE__ */ e.jsx("div", { style: { fontSize: "15px", fontWeight: 800, color: z.text }, children: Oe }) }),
+            /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px" }, onMouseDown: (G) => G.stopPropagation(), children: [
+              typeof Xe == "function" ? /* @__PURE__ */ e.jsx(
                 "button",
                 {
                   type: "button",
-                  onClick: We,
-                  style: Ie(fe),
+                  onClick: Xe,
+                  style: He(fe),
                   title: fe ? "Dock chart panel" : "Float chart over table",
                   "aria-label": fe ? "Dock chart panel" : "Float chart over table",
                   children: fe ? "Dock" : "Float"
@@ -5497,8 +5497,8 @@ const zr = [
                 "button",
                 {
                   type: "button",
-                  onClick: St,
-                  style: Ie(me),
+                  onClick: kt,
+                  style: He(me),
                   title: me ? "Exit immersive mode" : "Enter immersive mode",
                   "aria-label": me ? "Exit immersive mode" : "Enter immersive mode",
                   children: "Immersive"
@@ -5508,40 +5508,40 @@ const zr = [
                 "button",
                 {
                   type: "button",
-                  onClick: () => Je(
+                  onClick: () => Qe(
                     /** @param {any} [isActive] @returns {any} */
-                    (X) => !X
+                    (G) => !G
                   ),
-                  style: Ie(ve),
+                  style: He(ve),
                   title: ve ? "Exit full screen" : "Open chart full screen",
                   "aria-label": ve ? "Exit full screen" : "Open chart full screen",
-                  children: ve ? /* @__PURE__ */ e.jsx(st.FullscreenExit, {}) : /* @__PURE__ */ e.jsx(st.Fullscreen, {})
+                  children: ve ? /* @__PURE__ */ e.jsx(nt.FullscreenExit, {}) : /* @__PURE__ */ e.jsx(nt.Fullscreen, {})
                 }
               ),
               /* @__PURE__ */ e.jsx(
                 "button",
                 {
                   onClick: t,
-                  style: Ie(!1),
-                  title: Le ? "Close chart pane" : "Close chart panel",
-                  "aria-label": Le ? "Close chart pane" : "Close chart panel",
-                  children: ve ? /* @__PURE__ */ e.jsx(st.Close, {}) : "Close"
+                  style: He(!1),
+                  title: Ee ? "Close chart pane" : "Close chart panel",
+                  "aria-label": Ee ? "Close chart pane" : "Close chart panel",
+                  children: ve ? /* @__PURE__ */ e.jsx(nt.Close, {}) : "Close"
                 }
               )
             ] })
           ]
         }
       ),
-      !me && kt ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "8px", marginBottom: "10px", flexWrap: "wrap", alignItems: "center" }, children: [
-        Array.isArray(gt) && gt.length > 0 ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+      !me && mt ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "8px", marginBottom: "10px", flexWrap: "wrap", alignItems: "center" }, children: [
+        Array.isArray(ft) && ft.length > 0 ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
           /* @__PURE__ */ e.jsx(
-            tt,
+            et,
             {
               size: "sm",
               "aria-label": "Active chart",
               value: Ft || "",
-              onChange: (X) => {
-                typeof B == "function" && B(X.target.value);
+              onChange: (G) => {
+                typeof B == "function" && B(G.target.value);
               },
               style: {
                 border: `1px solid ${z.border}`,
@@ -5553,16 +5553,16 @@ const zr = [
                 fontWeight: 700,
                 minWidth: "160px"
               },
-              children: gt.map((X) => /* @__PURE__ */ e.jsx("option", { value: X.id, children: X.name || X.id }, X.id))
+              children: ft.map((G) => /* @__PURE__ */ e.jsx("option", { value: G.id, children: G.name || G.id }, G.id))
             }
           ),
           /* @__PURE__ */ e.jsx(
             "input",
             {
               type: "text",
-              value: (gt.find((X) => X.id === Ft) || {}).name || "",
-              onChange: (X) => {
-                typeof Ke == "function" && Ke(X.target.value);
+              value: (ft.find((G) => G.id === Ft) || {}).name || "",
+              onChange: (G) => {
+                typeof Ke == "function" && Ke(G.target.value);
               },
               placeholder: "Chart name",
               style: {
@@ -5578,159 +5578,159 @@ const zr = [
             }
           )
         ] }) : null,
-        typeof ke == "function" ? /* @__PURE__ */ e.jsx("button", { type: "button", style: Ie(!1), onClick: ke, children: "New" }) : null,
-        typeof le == "function" ? /* @__PURE__ */ e.jsx("button", { type: "button", style: Ie(!1), onClick: le, children: "Duplicate" }) : null,
+        typeof we == "function" ? /* @__PURE__ */ e.jsx("button", { type: "button", style: He(!1), onClick: we, children: "New" }) : null,
+        typeof le == "function" ? /* @__PURE__ */ e.jsx("button", { type: "button", style: He(!1), onClick: le, children: "Duplicate" }) : null,
         typeof P == "function" ? /* @__PURE__ */ e.jsx(
           "button",
           {
             type: "button",
-            style: Ie(!1),
+            style: He(!1),
             onClick: P,
-            disabled: !Array.isArray(gt) || gt.length <= 1,
+            disabled: !Array.isArray(ft) || ft.length <= 1,
             children: "Delete"
           }
         ) : null
       ] }) : null,
-      !me && Le && !fe && typeof Te == "function" ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", marginBottom: "10px", flexWrap: "wrap", alignItems: "center" }, children: [
-        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("left"), style: Mt("left"), title: "Dock chart pane to the left", children: "Left" }),
-        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("right"), style: Mt("right"), title: "Dock chart pane to the right", children: "Right" }),
-        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("top"), style: Mt("top"), title: "Dock chart pane to the top", children: "Top" }),
-        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("bottom"), style: Mt("bottom"), title: "Dock chart pane to the bottom", children: "Bottom" })
+      !me && Ee && !fe && typeof Te == "function" ? /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", marginBottom: "10px", flexWrap: "wrap", alignItems: "center" }, children: [
+        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("left"), style: wt("left"), title: "Dock chart pane to the left", children: "Left" }),
+        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("right"), style: wt("right"), title: "Dock chart pane to the right", children: "Right" }),
+        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("top"), style: wt("top"), title: "Dock chart pane to the top", children: "Top" }),
+        /* @__PURE__ */ e.jsx("button", { type: "button", onClick: () => Te("bottom"), style: wt("bottom"), title: "Dock chart pane to the bottom", children: "Bottom" })
       ] }) : null,
       me ? null : /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", gap: "6px", marginBottom: "12px", flexWrap: "wrap" }, children: [
-        /* @__PURE__ */ e.jsx("button", { style: Tt("pivot"), onClick: () => a("pivot"), children: "Pivot View" }),
-        /* @__PURE__ */ e.jsx("button", { style: Tt("selection"), onClick: () => a("selection"), children: "Selection" })
+        /* @__PURE__ */ e.jsx("button", { style: Tt("pivot"), onClick: () => i("pivot"), children: "Pivot View" }),
+        /* @__PURE__ */ e.jsx("button", { style: Tt("selection"), onClick: () => i("selection"), children: "Selection" })
       ] }),
       /* @__PURE__ */ e.jsx(
         en,
         {
-          model: xe,
+          model: pe,
           chartType: r,
           chartLayers: m,
           onChartLayersChange: C,
           availableColumns: S,
-          barLayout: D,
+          barLayout: E,
           axisMode: O,
-          onChartTypeChange: h,
-          onBarLayoutChange: $,
-          onAxisModeChange: J,
-          orientation: K,
+          onChartTypeChange: g,
+          onBarLayoutChange: W,
+          onAxisModeChange: Q,
+          orientation: Z,
           onOrientationChange: s,
-          hierarchyLevel: V,
-          onHierarchyLevelChange: G,
-          rowLimit: ht,
-          onRowLimitChange: Ze,
-          columnLimit: _e,
-          onColumnLimitChange: qe,
-          title: U,
-          onTitleChange: ce,
+          hierarchyLevel: _,
+          onHierarchyLevelChange: X,
+          rowLimit: It,
+          onRowLimitChange: ct,
+          columnLimit: We,
+          onColumnLimitChange: Ht,
+          title: T,
+          onTitleChange: de,
           chartHeight: ee,
           onChartHeightChange: ae,
-          sortMode: Xe,
+          sortMode: ke,
           onSortModeChange: nr,
           onMeasureIdsChange: sr,
-          interactionMode: ot,
+          interactionMode: st,
           onInteractionModeChange: Xt,
-          serverScope: zt,
-          onServerScopeChange: Lt,
+          serverScope: $t,
+          onServerScopeChange: Wt,
           showServerScope: dt,
           theme: z,
           immersiveMode: me,
-          onCategoryActivate: it,
-          allowHierarchyCharts: Bt,
+          onCategoryActivate: ot,
+          allowHierarchyCharts: zt,
           floating: fe,
-          locked: ze,
-          onToggleLock: Qe,
-          configOpen: Re,
-          onConfigChange: wt,
-          settingsPanelWidth: lt,
-          onSettingsPanelWidthChange: Ye,
+          locked: Be,
+          onToggleLock: qe,
+          configOpen: De,
+          onConfigChange: jt,
+          settingsPanelWidth: at,
+          onSettingsPanelWidthChange: Ve,
           initialSettings: or,
-          onSettingsChange: Z
+          onSettingsChange: K
         }
       ),
-      fe && !ve && !ze ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+      fe && !ve && !Be ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
         /* @__PURE__ */ e.jsx(
           "div",
           {
-            onMouseDown: (X) => typeof rt == "function" && rt("right", X),
+            onMouseDown: (G) => typeof Ze == "function" && Ze("right", G),
             style: { position: "absolute", top: 0, right: 0, width: "10px", height: "100%", cursor: "ew-resize" }
           }
         ),
         /* @__PURE__ */ e.jsx(
           "div",
           {
-            onMouseDown: (X) => typeof rt == "function" && rt("bottom", X),
+            onMouseDown: (G) => typeof Ze == "function" && Ze("bottom", G),
             style: { position: "absolute", left: 0, bottom: 0, width: "100%", height: "10px", cursor: "ns-resize" }
           }
         ),
         /* @__PURE__ */ e.jsx(
           "div",
           {
-            onMouseDown: (X) => typeof rt == "function" && rt("corner", X),
+            onMouseDown: (G) => typeof Ze == "function" && Ze("corner", G),
             style: { position: "absolute", right: 0, bottom: 0, width: "18px", height: "18px", cursor: "nwse-resize" }
           }
         )
       ] }) : null
     ] })
   ] });
-}, zs = (t) => t.open ? /* @__PURE__ */ e.jsx(As, { ...t }) : null, Ls = ({ chartState: t, onClose: n, theme: i, position: a = "right", onPositionChange: r }) => {
-  const [h, m] = v.useState(t && t.chartType ? t.chartType : "bar"), [C, S] = v.useState(t && t.barLayout ? t.barLayout : "grouped"), [D, $] = v.useState(t && t.axisMode ? t.axisMode : "vertical"), [O, J] = v.useState(t && t.defaultOrientation ? t.defaultOrientation : "rows"), [K, s] = v.useState(t && t.defaultHierarchyLevel !== void 0 ? t.defaultHierarchyLevel : "all"), [V, G] = v.useState(t && t.rowLimit ? t.rowLimit : Yr), [xe, z] = v.useState(t && t.columnLimit ? t.columnLimit : Or), [F, U] = v.useState(t && t.sortMode ? t.sortMode : "natural"), [ce, ee] = v.useState(t && Array.isArray(t.chartLayers) ? t.chartLayers : []), [ae, Ve] = v.useState(null);
+}, zs = (t) => t.open ? /* @__PURE__ */ e.jsx(As, { ...t }) : null, Ls = ({ chartState: t, currentRows: n = null, onClose: c, theme: i, position: r = "right", onPositionChange: g }) => {
+  const [m, C] = v.useState(t && t.chartType ? t.chartType : "bar"), [S, E] = v.useState(t && t.barLayout ? t.barLayout : "grouped"), [W, O] = v.useState(t && t.axisMode ? t.axisMode : "vertical"), [Q, Z] = v.useState(t && t.defaultOrientation ? t.defaultOrientation : "rows"), [s, _] = v.useState(t && t.defaultHierarchyLevel !== void 0 ? t.defaultHierarchyLevel : "all"), [X, pe] = v.useState(t && t.rowLimit ? t.rowLimit : Yr), [z, Y] = v.useState(t && t.columnLimit ? t.columnLimit : Or), [T, de] = v.useState(t && t.sortMode ? t.sortMode : "natural"), [ee, ae] = v.useState(t && Array.isArray(t.chartLayers) ? t.chartLayers : []), [Fe, fe] = v.useState(null);
   v.useEffect(() => {
-    m(t && t.chartType ? t.chartType : "bar"), S(t && t.barLayout ? t.barLayout : "grouped"), $(t && t.axisMode ? t.axisMode : "vertical"), J(t && t.defaultOrientation ? t.defaultOrientation : "rows"), s(t && t.defaultHierarchyLevel !== void 0 ? t.defaultHierarchyLevel : "all"), G(t && t.rowLimit ? t.rowLimit : Yr), z(t && t.columnLimit ? t.columnLimit : Or), U(t && t.sortMode ? t.sortMode : "natural"), ee(t && Array.isArray(t.chartLayers) ? t.chartLayers : []);
+    C(t && t.chartType ? t.chartType : "bar"), E(t && t.barLayout ? t.barLayout : "grouped"), O(t && t.axisMode ? t.axisMode : "vertical"), Z(t && t.defaultOrientation ? t.defaultOrientation : "rows"), _(t && t.defaultHierarchyLevel !== void 0 ? t.defaultHierarchyLevel : "all"), pe(t && t.rowLimit ? t.rowLimit : Yr), Y(t && t.columnLimit ? t.columnLimit : Or), de(t && t.sortMode ? t.sortMode : "natural"), ae(t && Array.isArray(t.chartLayers) ? t.chartLayers : []);
   }, [t]);
-  const fe = v.useMemo(() => {
+  const Xe = v.useMemo(() => {
     if (!t || !Array.isArray(t.visibleCols)) return [];
     if (!(t.selectionMap && t.visibleRows))
       return $r(t.visibleCols);
-    const Ze = un(t.selectionMap, t.visibleRows, t.visibleCols);
-    if (!Ze) return [];
-    const _e = new Set(
-      (Ze.colIndexes || []).map(
+    const We = un(t.selectionMap, t.visibleRows, t.visibleCols);
+    if (!We) return [];
+    const Ht = new Set(
+      (We.colIndexes || []).map(
         /** @param {any} [index] @returns {any} */
-        (qe) => t.visibleCols[qe]
+        (ke) => t.visibleCols[ke]
       ).filter(
         /** @param {any} [column] @returns {any} */
-        (qe) => qe && qe.id && !xn.has(qe.id)
+        (ke) => ke && ke.id && !xn.has(ke.id)
       ).map(
         /** @param {any} [column] @returns {any} */
-        (qe) => qe.id
+        (ke) => ke.id
       )
     );
     return $r(t.visibleCols).filter(
       /** @param {any} [column] @returns {any} */
-      (qe) => _e.has(qe.id)
+      (ke) => Ht.has(ke.id)
     );
-  }, [t]), We = v.useMemo(() => t ? t.selectionMap && t.visibleRows && t.visibleCols ? h === "combo" ? pn(t.selectionMap, t.visibleRows, t.visibleCols, {
-    hierarchyLevel: K,
+  }, [t]), Le = v.useMemo(() => t ? t.selectionMap && t.visibleRows && t.visibleCols ? m === "combo" ? pn(t.selectionMap, n || t.visibleRows, t.visibleCols, {
+    hierarchyLevel: s,
     maxHierarchyLevel: t.maxHierarchyLevel || 1,
-    maxRows: V,
+    maxRows: X,
     rowFields: t.rowFields || [],
     colFields: t.colFields || [],
-    sortMode: F,
-    layers: ce
-  }) : fn(t.selectionMap, t.visibleRows, t.visibleCols, {
-    orientation: O,
-    hierarchyLevel: K,
+    sortMode: T,
+    layers: ee
+  }) : fn(t.selectionMap, n || t.visibleRows, t.visibleCols, {
+    orientation: Q,
+    hierarchyLevel: s,
     maxHierarchyLevel: t.maxHierarchyLevel || 1,
-    maxRows: V,
-    maxColumns: xe,
+    maxRows: X,
+    maxColumns: z,
     rowFields: t.rowFields || [],
     colFields: t.colFields || [],
-    sortMode: F
-  }) : t.model : null, [ce, t, h, K, O, V, xe, F]);
+    sortMode: T
+  }) : t.model : null, [ee, t, n, m, s, Q, X, z, T]);
   if (v.useEffect(() => {
-    if (C !== "stacked") return;
-    if (h === "combo") {
-      S("grouped");
+    if (S !== "stacked") return;
+    if (m === "combo") {
+      E("grouped");
       return;
     }
-    (h === "area" ? We && Array.isArray(We.series) && We.series.length > 1 : Ur(We)) || S("grouped");
-  }, [We, C, h]), !t) return null;
-  const Ee = a === "top" || a === "bottom", ft = Math.max(420, Number.isFinite(Number(ae)) ? Math.floor(Number(ae)) : 420), rt = Math.max(360, Number(t.chartHeight || rr) + Kr), ht = (Ze, _e) => ({
-    border: `1px solid ${Ze === a ? i.primary : i.border}`,
-    background: Ze === a ? i.select : i.headerSubtleBg || i.hover,
-    color: Ze === a ? i.primary : i.text,
+    (m === "area" ? Le && Array.isArray(Le.series) && Le.series.length > 1 : Ur(Le)) || E("grouped");
+  }, [Le, S, m]), !t) return null;
+  const tt = r === "top" || r === "bottom", Ze = Math.max(420, Number.isFinite(Number(Fe)) ? Math.floor(Number(Fe)) : 420), It = Math.max(360, Number(t.chartHeight || rr) + Kr), ct = (We, Ht) => ({
+    border: `1px solid ${We === r ? i.primary : i.border}`,
+    background: We === r ? i.select : i.headerSubtleBg || i.hover,
+    color: We === r ? i.primary : i.text,
     borderRadius: i.radiusSm || "8px",
     padding: "5px 8px",
     fontSize: "11px",
@@ -5740,34 +5740,34 @@ const zr = [
   return /* @__PURE__ */ e.jsx(
     "aside",
     {
-      "data-chart-modal-position": a,
+      "data-chart-modal-position": r,
       style: {
         display: "flex",
         flexDirection: "column",
-        width: Ee ? "100%" : `${ft}px`,
-        minWidth: Ee ? 0 : `${Math.max(320, ft)}px`,
-        maxWidth: Ee ? "100%" : "70%",
-        height: Ee ? `${rt}px` : void 0,
-        minHeight: Ee ? "320px" : 0,
+        width: tt ? "100%" : `${Ze}px`,
+        minWidth: tt ? 0 : `${Math.max(320, Ze)}px`,
+        maxWidth: tt ? "100%" : "70%",
+        height: tt ? `${It}px` : void 0,
+        minHeight: tt ? "320px" : 0,
         flexShrink: 0,
         overflow: "hidden",
-        borderLeft: a === "right" ? `1px solid ${i.border}` : "none",
-        borderRight: a === "left" ? `1px solid ${i.border}` : "none",
-        borderTop: a === "bottom" ? `1px solid ${i.border}` : "none",
-        borderBottom: a === "top" ? `1px solid ${i.border}` : "none",
+        borderLeft: r === "right" ? `1px solid ${i.border}` : "none",
+        borderRight: r === "left" ? `1px solid ${i.border}` : "none",
+        borderTop: r === "bottom" ? `1px solid ${i.border}` : "none",
+        borderBottom: r === "top" ? `1px solid ${i.border}` : "none",
         background: i.sidebarBg || i.surfaceBg || i.background
       },
       children: /* @__PURE__ */ e.jsxs("div", { style: { padding: "12px 14px", overflow: "hidden", flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: "12px" }, children: [
         /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }, children: [
           /* @__PURE__ */ e.jsx("div", { style: { fontSize: "14px", fontWeight: 800, color: i.text }, children: t.title || "Range Chart" }),
           /* @__PURE__ */ e.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "4px" }, children: [
-            typeof r == "function" ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
+            typeof g == "function" ? /* @__PURE__ */ e.jsxs(e.Fragment, { children: [
               /* @__PURE__ */ e.jsx(
                 "button",
                 {
                   type: "button",
-                  onClick: () => r("left"),
-                  style: ht("left"),
+                  onClick: () => g("left"),
+                  style: ct("left"),
                   title: "Dock chart pane to the left",
                   "aria-label": "Dock left",
                   children: "Left"
@@ -5777,8 +5777,8 @@ const zr = [
                 "button",
                 {
                   type: "button",
-                  onClick: () => r("right"),
-                  style: ht("right"),
+                  onClick: () => g("right"),
+                  style: ct("right"),
                   title: "Dock chart pane to the right",
                   "aria-label": "Dock right",
                   children: "Right"
@@ -5788,8 +5788,8 @@ const zr = [
                 "button",
                 {
                   type: "button",
-                  onClick: () => r("top"),
-                  style: ht("top"),
+                  onClick: () => g("top"),
+                  style: ct("top"),
                   title: "Dock chart pane to the top",
                   "aria-label": "Dock top",
                   children: "Top"
@@ -5799,8 +5799,8 @@ const zr = [
                 "button",
                 {
                   type: "button",
-                  onClick: () => r("bottom"),
-                  style: ht("bottom"),
+                  onClick: () => g("bottom"),
+                  style: ct("bottom"),
                   title: "Dock chart pane to the bottom",
                   "aria-label": "Dock bottom",
                   children: "Bottom"
@@ -5810,7 +5810,7 @@ const zr = [
             /* @__PURE__ */ e.jsx(
               "button",
               {
-                onClick: n,
+                onClick: c,
                 style: {
                   border: `1px solid ${i.border}`,
                   background: i.headerSubtleBg || i.hover,
@@ -5829,30 +5829,30 @@ const zr = [
         /* @__PURE__ */ e.jsx(
           en,
           {
-            model: We,
-            chartType: h,
-            chartLayers: ce,
-            onChartLayersChange: ee,
-            availableColumns: fe,
-            barLayout: C,
-            axisMode: D,
-            onChartTypeChange: m,
-            onBarLayoutChange: S,
-            onAxisModeChange: $,
-            orientation: O,
-            onOrientationChange: J,
-            hierarchyLevel: K,
-            onHierarchyLevelChange: s,
+            model: Le,
+            chartType: m,
+            chartLayers: ee,
+            onChartLayersChange: ae,
+            availableColumns: Xe,
+            barLayout: S,
+            axisMode: W,
+            onChartTypeChange: C,
+            onBarLayoutChange: E,
+            onAxisModeChange: O,
+            orientation: Q,
+            onOrientationChange: Z,
+            hierarchyLevel: s,
+            onHierarchyLevelChange: _,
             title: t.title || "Range Chart",
-            rowLimit: V,
-            onRowLimitChange: G,
-            columnLimit: xe,
-            onColumnLimitChange: z,
-            sortMode: F,
-            onSortModeChange: U,
+            rowLimit: X,
+            onRowLimitChange: pe,
+            columnLimit: z,
+            onColumnLimitChange: Y,
+            sortMode: T,
+            onSortModeChange: de,
             theme: i,
             allowHierarchyCharts: !(t.selectionMap && t.visibleRows && t.visibleCols),
-            onSettingsWidthBudgetChange: Ve
+            onSettingsWidthBudgetChange: fe
           }
         )
       ] })

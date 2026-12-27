@@ -51,6 +51,17 @@ export function makeLiveCellKey(rowKey: string, colId: string): string {
     return `${rowKey}::${colId}`;
 }
 
+const sameWireValue = (left: unknown, right: unknown): boolean => {
+    const number = decodeWireNumeric(left);
+    return number !== null ? number === decodeWireNumeric(right) : left === right;
+};
+
+const emptyCellMeta = (rowKey: string, colId: string): CellLiveMeta => ({
+    rowKey, colId, value: null, prevValue: null, tickSeq: 0, tickDir: null, tickDelta: null, tickPct: null,
+    baselineValue: null, baselineDelta: null, baselinePct: null, deltaUnit: 'abs', sparklineHistory: [],
+    varianceDrivers: [], rowLifecycle: 'normal', softStale: false, updatedAt: 0,
+});
+
 function appendSparklinePoint(prev: readonly number[], rawValue: unknown): number[] {
     const num = decodeWireNumeric(rawValue);
     if (num === null) return prev.slice();
@@ -166,6 +177,9 @@ export class ViewportSubscriptionStore {
             subscriptionId: null,
             serverEpochId: null,
             sourceRevision: 0,
+            changedRevision: 0,
+            structureRevision: 0,
+            rowsRevision: 0,
             lastAckSeq: 0,
             queryEpoch: 0,
             paused: false,
@@ -322,8 +336,35 @@ export class ViewportSubscriptionStore {
      * Overlay held stream values onto a row loaded by an ordinary viewport fetch. Returns the
      * row unchanged while the stream is live.
      */
-    public overlayHeldRow = <T>(row: T): T => {
-        if (!row || typeof row !== 'object' || this.streamRowValues.size === 0 || !this.isHeld()) return row;
+    public overlayHeldRow = <T>(row: T): T => (this.isHeld() ? this.overlayStreamRow(row) : row);
+
+    /** Whether the table has to read its rows again to show this frame: cells alone are patched in place. */
+    private changesRows(frame: ProtocolV2Frame): boolean {
+        const known = this.shownRowCount;
+        this.shownRowCount = frame.rowCount ?? known;
+        if (frame.rowOps && frame.rowOps.length > 0) return true;
+        // Expanding a group changes the count too; the table reads those rows by itself.
+        const structural = typeof frame.structureRevision === 'number' && frame.structureRevision > this.status.structureRevision;
+        return structural && known !== undefined && this.shownRowCount !== known;
+    }
+
+    /** True when the stream keeps this row up to date: it is in the table's current window. */
+    public isRowStreamed(row: Record<string, unknown> | null | undefined): boolean {
+        return this.currentViewportRowKeys.has(this.getRowKey(row));
+    }
+
+    /**
+     * The row with the figures that the table shows for it, for a chart beside the table. A row outside the
+     * table's window is returned unchanged: what was once streamed for it may be old.
+     */
+    public overlayShownRow = <T>(row: T): T => (
+        this.isHeld() || this.isRowStreamed(row as unknown as Record<string, unknown>) ? this.overlayStreamRow(row) : row
+    );
+
+    private shownRowCount: number | undefined;
+
+    private overlayStreamRow = <T>(row: T): T => {
+        if (!row || typeof row !== 'object' || this.streamRowValues.size === 0) return row;
         const r = row as unknown as Record<string, unknown>;
         const canonical = this.displayKeyed ? this.getRowKey(r) : canonicalRowKey(r);
         const candidates = canonical ? [canonical] : [r._path, r._id, r.id];
@@ -489,12 +530,19 @@ export class ViewportSubscriptionStore {
             : (rawPauseMode === 'active' || rawPauseMode === 'pause_live'
                 ? null
                 : this.status.frozenSnapshotId);
+        // The browser engine does not send these marks: there, any new revision may have changed the view.
+        const revisionMark = (mark: number | undefined, known: number): number => (
+            typeof mark === 'number' ? mark : (resolvedPaused || resolvedFrozenId ? known : frame.sourceRevision ?? known)
+        );
         const resolvedTier = frame.capabilityTier ?? freshnessMode ?? this.status.capabilityTier;
         const isExactTier = resolvedTier === 'exact_cdc' || resolvedTier === 'tier_1_exact_cdc';
         const nextStatusBase: Partial<SubscriptionStatusSnapshot> = {
             subscriptionId: frame.subscriptionId ?? this.status.subscriptionId,
             serverEpochId: frame.serverEpochId ?? this.status.serverEpochId,
             sourceRevision: typeof frame.sourceRevision === 'number' ? frame.sourceRevision : this.status.sourceRevision,
+            changedRevision: revisionMark(frame.changedRevision, this.status.changedRevision),
+            structureRevision: revisionMark(frame.structureRevision, this.status.structureRevision),
+            rowsRevision: this.changesRows(frame) ? frame.sourceRevision ?? 0 : this.status.rowsRevision,
             queryEpoch: typeof frame.queryEpoch === 'number' ? frame.queryEpoch : this.status.queryEpoch,
             lastAckSeq: typeof frame.seq === 'number' ? Math.max(this.status.lastAckSeq, frame.seq) : this.status.lastAckSeq,
             paused: resolvedPaused,
@@ -575,6 +623,8 @@ export class ViewportSubscriptionStore {
                     ? (row._varianceDrivers as Record<string, readonly VarianceDriver[]>)
                     : null;
 
+                // Columns that the server is recomputing: their value here is older than this revision.
+                const syncing = new Set<string>(Array.isArray(row._syncing) ? row._syncing.map(String) : []);
                 let rowHasNonZeroDelta = lifecycle === 'new' || lifecycle === 'removed';
                 const rowPatchObj: Record<string, unknown> = {};
                 Object.keys(row).forEach((colId) => {
@@ -621,10 +671,21 @@ export class ViewportSubscriptionStore {
                             sparklineHistory: nextHistory,
                             varianceDrivers: drivers,
                             rowLifecycle: lifecycle,
-                            softStale: false,
+                            softStale: syncing.has(colId),
                             updatedAt: now,
                         };
                         this.cellMap.set(cellKey, meta);
+                        touchedCells.add(cellKey);
+                    });
+                });
+                // A value the server does not know yet is not in the row: keep showing the grid's own.
+                syncing.forEach((colId) => {
+                    if (colId in row || !isFigure(colId)) return;
+                    keysToIndex.forEach((rk) => {
+                        const cellKey = makeLiveCellKey(rk, colId);
+                        this.cellMap.set(cellKey, {
+                            ...(this.cellMap.get(cellKey) ?? emptyCellMeta(rk, colId)), softStale: true, updatedAt: now,
+                        });
                         touchedCells.add(cellKey);
                     });
                 });
@@ -740,24 +801,30 @@ export class ViewportSubscriptionStore {
                     const drivers = Array.isArray(rawP.varianceDrivers)
                         ? (rawP.varianceDrivers as VarianceDriver[])
                         : (prev ? prev.varianceDrivers : []);
+                    // Only the syncing mark changed: the last tick stays the last tick.
+                    const softStale = rawP.syncing === true;
+                    const markOnly = prev !== undefined && softStale !== prev.softStale
+                        && tickDir === null && sameWireValue(patch.value, prev.value);
 
                     const meta: CellLiveMeta = {
                         rowKey: rk,
                         colId: resolvedColId,
                         value: patch.value,
-                        prevValue: prevVal,
-                        tickSeq: (prev ? prev.tickSeq : 0) + (tickDir !== null || patch.value !== prevVal ? 1 : 0),
-                        tickDir,
-                        tickDelta,
-                        tickPct,
+                        prevValue: markOnly ? prev.prevValue : prevVal,
+                        tickSeq: (prev ? prev.tickSeq : 0) + (!markOnly && (tickDir !== null || patch.value !== prevVal) ? 1 : 0),
+                        tickDir: markOnly ? prev.tickDir : tickDir,
+                        tickDelta: markOnly ? prev.tickDelta : tickDelta,
+                        tickPct: markOnly ? prev.tickPct : tickPct,
                         baselineValue: bVal,
                         baselineDelta: bDelta,
                         baselinePct: bPct,
                         deltaUnit: dUnit,
-                        sparklineHistory: appendSparklinePoint(prev ? prev.sparklineHistory : [], patch.value),
+                        sparklineHistory: markOnly
+                            ? prev.sparklineHistory
+                            : appendSparklinePoint(prev ? prev.sparklineHistory : [], patch.value),
                         varianceDrivers: drivers,
                         rowLifecycle: this.rowLifecycleMap.get(rk) ?? 'normal',
-                        softStale: false,
+                        softStale,
                         updatedAt: now,
                     };
                     this.cellMap.set(cellKey, meta);
@@ -800,6 +867,7 @@ export class ViewportSubscriptionStore {
                             direction: (entry.tickDir === 'up' || entry.tickDir === 'down' ? entry.tickDir : null),
                             baseline: baseObj,
                             varianceDrivers: entry.varianceDrivers as readonly VarianceDriver[] | undefined,
+                            syncing: entry.syncing === true,
                         };
                         applyCellPatch(gtCellPatch);
                     });
@@ -981,6 +1049,9 @@ export function useViewportSubscriptionStore(
             windowFn: v.windowFn,
             formula: v.formula,
             percentile: v.percentile,
+            orderBy: v.orderBy,
+            formulaRef: v.formulaRef,
+            formulaScope: v.formulaScope,
         })),
         filters: queryContext.filters || {},
         sorting: queryContext.sorting || [],
@@ -1163,11 +1234,17 @@ export function useViewportSubscriptionStore(
                     id: measureIds[index],
                     field: v.field,
                     agg: v.agg || 'sum',
+                    label: v.label || null,
                     weightField: v.weightField || null,
+                    orderBy: v.orderBy || null,
+                    percentile: v.percentile ?? null,
                     windowFn: v.windowFn || null,
                     formula: v.formula || null,
+                    formulaRef: v.formulaRef || null,
+                    formulaScope: v.formulaScope || null,
                     format: v.format || null,
                 })),
+                showRowTotals: ctx.showRowTotals !== false,
                 filters: ctx.filters || {},
                 sorting: ctx.sorting || [],
                 expanded: ctx.expanded || {},
@@ -1186,6 +1263,17 @@ export function useViewportSubscriptionStore(
                 cadenceMs: cur.cadenceMs,
                 ...overrides,
             };
+        };
+
+        let streamCadenceMs = store.getStatus().cadenceMs;
+        /** Tell an open event stream the chosen cadence. Polling reads it before every request instead. */
+        const syncCadence = () => {
+            const { cadenceMs } = store.getStatus();
+            if (disposed || resolvedTransport !== 'sse' || !activeSubId || cadenceMs === streamCadenceMs) return;
+            streamCadenceMs = cadenceMs;
+            postControl({
+                table: queryContext.table, action: 'set_cadence', payload: { subscriptionId: activeSubId, cadenceMs },
+            }).catch(reportControlError('Cadence'));
         };
 
         const refreshBaselinesList = async () => {
@@ -1289,6 +1377,7 @@ export function useViewportSubscriptionStore(
 
                 if (resolvedTransport === 'sse') {
                     if (sseAbortController) sseAbortController.abort();
+                    streamCadenceMs = subscribeBody.payload.cadenceMs;
                     sseAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
                     // Open POST SSE stream directly (atomic bootstrap + live push)
                     const resp = await fetch(sseEndpoint, {
@@ -1338,6 +1427,7 @@ export function useViewportSubscriptionStore(
                             try {
                                 const parsed = JSON.parse(dataLines.join('\n')) as ProtocolV2Frame;
                                 if (parsed.subscriptionId) activeSubId = parsed.subscriptionId;
+                                syncCadence(); // it may have changed before the stream had an id
                                 if (parsed.type !== 'ERROR' && parsed.type !== 'AUTH_REVOKED') {
                                     expiredRecoveryAttempts = 0;
                                 }
@@ -1451,6 +1541,7 @@ export function useViewportSubscriptionStore(
         };
 
         store.setControlHandlers({
+            setCadence: syncCadence,
             pause: () => {
                 if (!activeSubId) return;
                 postControl({ table: queryContext.table, action: 'pause', payload: { subscriptionId: activeSubId } })

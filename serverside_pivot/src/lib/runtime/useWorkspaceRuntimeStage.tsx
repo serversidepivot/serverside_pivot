@@ -42,6 +42,7 @@ import { formatDisplayLabel, getAllLeafIdsFromColumn } from '../utils/helpers';
 import { buildComboSelectionChartModel, buildSelectionChartModel, canStackBarLayout } from '../utils/chartModelBuilders';
 import { useRenderHelpers } from '../hooks/useRenderHelpers';
 import { getStickyHeaderHeight } from '../utils/pivotLayoutUtils';
+import { useLiveChartReads } from '../runtime/useLiveCharts';
 import { useChartWorkspacePresentation } from '../runtime/useChartWorkspacePresentation';
 import { useWorkspaceStatusPresentation } from '../runtime/useWorkspaceStatusPresentation';
 const FILTER_OPTION_PAGE_SIZE = 250;
@@ -218,6 +219,8 @@ export function useWorkspaceRuntimeStage(input) {
     });
     return nextCandidates;
   }, [workspace.buildChartRequestBase, workspace.chartCanvasPanes, workspace.chartPanelColumnLimit, workspace.chartPanelLayers, workspace.chartPanelLocked, workspace.chartPanelLockedRequest, workspace.chartPanelOpen, workspace.chartPanelRowLimit, workspace.chartPanelServerScope, workspace.chartPanelSource, workspace.chartPanelType, workspace.liveChartStateFingerprint, workspace.needsColSchema, workspace.serverSide, workspace.structuralInFlight, workspace.totalCenterCols]);
+  useLiveChartReads(workspace.liveSubscriptionStore, workspace.liveChartClock, workspace.chartPaneDataById,
+    workspace.chartRequestCandidates, workspace.lockedChartPaneIds, workspace.completedChartRequestSignaturesRef);
   workspace.previousChartRenderSignaturesRef = useRef({});
   useEffect(() => {
     const nextSignatures = {
@@ -808,6 +811,7 @@ export function useWorkspaceRuntimeStage(input) {
     chartCanvasLayoutRef: workspace.chartCanvasLayoutRef,
     chartCanvasPaneModels: workspace.chartCanvasPaneModels,
     chartCanvasPanes: workspace.chartCanvasPanes,
+    chartDisplayRows: workspace.chartDisplayRows,
     chartModal: workspace.chartModal,
     chartModalPosition: workspace.chartModalPosition,
     chartPaneDataById: workspace.chartPaneDataById,

@@ -283,8 +283,8 @@ test('B4: selection formatting supports labels for all measures and formula with
     assert.equal(captured.getDisplayHeaderTextForColumn({ id: 'other_pnl_formula', columnDef: {} }), 'Other PnL Change');
 });
 
-test('B3: exportUtils buildExportAoa creates multi-row merged headers cleanly for grouped measures', () => {
-    const { buildExportAoa } = loader.load('src/lib/utils/exportUtils.js');
+test('B3: tableFileExport buildExportAoa creates multi-row merged headers cleanly for grouped measures', () => {
+    const { buildExportAoa } = loader.load('src/lib/utils/tableFileExport.js');
 
     const mockTable = {
         getHeaderGroups: () => [

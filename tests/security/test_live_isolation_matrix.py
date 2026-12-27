@@ -40,7 +40,7 @@ SUBSCRIPTION_ACTIONS = {
     "subscribe", "poll", "sync", "stream_sync", "ack", "modify_viewport", "set_baseline",
     "update_options", "pause", "resume", "unfreeze", "set_pause_mode", "freeze",
     "unsubscribe", "capture_baseline", "capture_snapshot", "delete_baseline",
-    "clear_baseline", "list_baselines", "push_changes", "capabilities",
+    "clear_baseline", "list_baselines", "push_changes", "capabilities", "set_cadence",
 }
 
 
@@ -106,7 +106,7 @@ def test_poll_after_foreign_tenant_change_stays_scoped():
     assert "77777" not in poll.text
 
 
-@pytest.mark.parametrize("action", ["poll", "ack", "modify_viewport", "pause", "unsubscribe"])
+@pytest.mark.parametrize("action", ["poll", "ack", "modify_viewport", "pause", "unsubscribe", "set_cadence"])
 def test_foreign_principal_cannot_drive_anothers_subscription(action):  # REQ-LIVE-SEC-001
     env = _Env()
     snap = env.cmd(ALICE, "subscribe", {"start": 0, "end": 50}).json()

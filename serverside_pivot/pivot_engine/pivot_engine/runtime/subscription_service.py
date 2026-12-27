@@ -8,7 +8,8 @@ boundaries enforced by `test_runtime_capability_architecture.py`).
 
 from __future__ import annotations
 
-import json
+import keyword
+import re
 import threading
 import time
 import weakref
@@ -17,6 +18,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from ..diff.baseline_comparison_service import BaselineComparisonService
 from .dataset_authorization import RuntimeDatasetAuthorizationError
 from .measure_identity import with_unique_measure_ids
+from .request_factory import RuntimeRequestFactory
 from ..diff.snapshot_provider import (
     SnapshotAuthorizationError,
     SnapshotDescriptor,
@@ -24,6 +26,7 @@ from ..diff.snapshot_provider import (
     SnapshotExpiredError,
     SnapshotProvider,
 )
+from ..streaming.exact_measure_engine import HIDDEN_MEASURE_PREFIX
 from ..streaming.reactive_query_coordinator import ReactiveQueryCoordinator
 from ..streaming.subscription_broker import (
     PROTOCOL_VERSION_V2,
@@ -35,7 +38,55 @@ from ..streaming.versioned_source_adapter import (
     SourceMutationError,
     VersionedSourceAdapter,
 )
-from ..types.pivot_spec import Measure, PivotSpec
+from ..types.pivot_spec import Measure, PivotConfig, PivotSpec
+
+
+_MIN_CADENCE_MS, _MAX_CADENCE_MS = 25, 5000
+_FORMULA_TOKEN_RE = re.compile(r"\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()\b")
+_FORMULA_COLUMN_SCOPES = {"columns", "display", "displayed", "displayed_columns", "rendered", "rendered_columns"}
+
+
+def _resolve_formulas(configs: Sequence[Mapping[str, Any]], measures: List[Measure]) -> None:
+    """Point every formula reference at one measure, as the main table reads it.
+
+    A formula names a measured field, another formula's id or reference key, or a source field that no
+    measure shows; the last is its sum, computed for the formula only. A formula over displayed columns
+    keeps its ``[column id]`` references.
+    """
+    fields: Dict[str, str] = {}
+    formulas: Dict[str, str] = {}
+    for cfg, measure in zip(configs, measures):
+        if measure.agg != "formula":
+            fields.setdefault(measure.field, measure.alias)
+            continue
+        label = cfg.get("label") or cfg.get("field")
+        key = cfg.get("formulaRef") or cfg.get("referenceKey") or RuntimeRequestFactory.normalize_formula_reference_key(
+            label, cfg.get("field"))
+        formulas.setdefault(measure.alias.lower(), measure.alias)
+        formulas.setdefault(str(key).lower(), measure.alias)
+    aliases = {measure.alias for measure in measures}
+    hidden: Dict[str, Measure] = {}
+
+    def resolve(match: "re.Match[str]", columns: bool) -> str:
+        name = str(match.group(1) or match.group(2)).strip()
+        if name.lower() in formulas:
+            return f"[{formulas[name.lower()]}]"
+        if columns or (match.group(2) and keyword.iskeyword(name)):
+            return match.group(0)
+        if name in fields:
+            return f"[{fields[name]}]"
+        if name in aliases:
+            return f"[{name}]"
+        if name not in hidden:
+            hidden[name] = Measure(field=name, agg="sum", alias=f"{HIDDEN_MEASURE_PREFIX}{name}")
+        return f"[{hidden[name].alias}]"
+
+    for measure in measures:
+        if measure.agg == "formula":
+            columns = measure.formula_scope == "columns"
+            measure.expression = _FORMULA_TOKEN_RE.sub(
+                lambda match, columns=columns: resolve(match, columns), str(measure.expression or ""))
+    measures.extend(hidden.values())
 
 
 def _coerce_measures(val_configs: Sequence[Mapping[str, Any]]) -> List[Measure]:
@@ -43,7 +94,8 @@ def _coerce_measures(val_configs: Sequence[Mapping[str, Any]]) -> List[Measure]:
     named = [
         {**cfg, "alias": cfg.get("alias") or cfg.get("id")} for cfg in val_configs or [] if isinstance(cfg, Mapping)
     ]
-    for cfg in with_unique_measure_ids(named):
+    configs = with_unique_measure_ids(named)
+    for cfg in configs:
         field = str(cfg.get("field") or "")
         agg = str(cfg.get("agg") or ("formula" if cfg.get("formula") else "sum")).strip().lower()
         alias = str(cfg.get("alias") or cfg.get("id") or (field if agg == "formula" else f"{field}_{agg}"))
@@ -58,8 +110,14 @@ def _coerce_measures(val_configs: Sequence[Mapping[str, Any]]) -> List[Measure]:
                 expression=cfg.get("formula") or cfg.get("expression"),
                 ratio_format="percentage" if str(cfg.get("format") or "").strip().lower() == "percent" else "decimal",
                 filter_condition=cfg.get("filterCondition") or cfg.get("filter_condition"),
+                percentile=cfg.get("percentile"),
+                formula_scope=(
+                    "columns" if str(cfg.get("formulaScope") or "").strip().lower() in _FORMULA_COLUMN_SCOPES
+                    else "measures"
+                ),
             )
         )
+    _resolve_formulas(configs, measures)
     return measures
 
 
@@ -162,8 +220,21 @@ def build_pivot_spec_from_subscription_state(
         filters=filters,
         sort=sorting,
         totals=bool(state.get("showColTotals", True)),
+        pivot_config=PivotConfig(include_totals_column=bool(state.get("showRowTotals", False))),
         custom_dimensions=custom_dims,
     )
+
+
+def stream_cadence_ms(payload: Mapping[str, Any], default: int = 100) -> int:
+    """The least time between two frames of an event stream, from ``cadenceMs`` or the older ``intervalMs``."""
+    for name in ("cadenceMs", "intervalMs"):
+        try:
+            requested = float(payload.get(name) or 0)
+        except (TypeError, ValueError):
+            continue
+        if requested > 0:  # not for NaN
+            return int(max(_MIN_CADENCE_MS, min(_MAX_CADENCE_MS, requested)))
+    return default
 
 
 def build_viewport_window_from_payload(
@@ -338,7 +409,7 @@ class RuntimeSubscriptionService:
     _SUBSCRIPTION_ID_ACTIONS = frozenset({
         "poll", "sync", "stream_sync", "ack", "modify_viewport", "set_baseline",
         "update_options", "pause", "resume", "unfreeze", "set_pause_mode",
-        "freeze", "unsubscribe",
+        "freeze", "unsubscribe", "set_cadence",
     })
 
     @staticmethod
@@ -438,6 +509,12 @@ class RuntimeSubscriptionService:
             ack_seq = int(payload.get("ackSeq", payload.get("seq", 0)) or 0)
             ok = broker.acknowledge(sub_id, ack_seq)
             return {"type": "ACK", "protocolVersion": PROTOCOL_VERSION_V2, "subscriptionId": sub_id, "ackSeq": ack_seq, "ok": ok}
+
+        if act == "set_cadence":
+            sub_id = str(payload.get("subscriptionId") or "")
+            cadence_ms = stream_cadence_ms(payload)
+            ok = broker.set_cadence(sub_id, cadence_ms / 1000.0)
+            return {"type": "ACK", "protocolVersion": PROTOCOL_VERSION_V2, "subscriptionId": sub_id, "cadenceMs": cadence_ms, "ok": ok}
 
         if act in {"modify_viewport", "set_baseline", "update_options"}:
             sub_id = str(payload.get("subscriptionId") or "")

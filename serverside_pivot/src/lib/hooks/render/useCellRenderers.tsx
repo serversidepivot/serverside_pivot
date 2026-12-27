@@ -1,13 +1,13 @@
 import type { InteropValue } from '../interop';
 import { useCallback } from 'react';
 import React from 'react';
-import { flexRender } from '@tanstack/react-table';
 import { buildEditedCellVisualStyle, mergeStateStyles, withAlpha, resolveDepthToken } from '../../utils/styles';
 import { formatDisplayLabel } from '../../utils/helpers';
 import { EDITED_CELL_FORMAT_KEY } from '../../utils/formatting';
 import { CellErrorBoundary, SafeCellContent } from '../../presentation/safeCellContent';
 import { normalizeDataBarVariant, resolveDataBarMaximum } from '../../utils/dataBars';
 import type { useCellStyles } from './useCellStyles';
+import { renderColumnTemplate } from './shared';
 import type { RenderHelpersOptions } from './options';
 
 const LazyLiveCellDisplay = React.lazy(() =>
@@ -271,11 +271,7 @@ export function useCellRenderers(
                     <CellErrorBoundary resetKey={`${cellLike.id}:${editedCellEpoch}:${resetValue}`}>
                         <SafeCellContent render={() => {
                             const context = displayCellLike.getContext();
-                            // A selection update can rebuild the column templates during mousedown.
-                            // Keep the rendered target mounted until the browser dispatches click.
-                            return onApiCellClick && typeof renderTemplate === 'function'
-                                ? renderTemplate(context)
-                                : flexRender(renderTemplate, context);
+                            return renderColumnTemplate(renderTemplate, context);
                         }} />
                     </CellErrorBoundary>
                 );

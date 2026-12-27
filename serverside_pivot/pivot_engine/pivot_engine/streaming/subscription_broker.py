@@ -41,9 +41,7 @@ from ..diff.snapshot_provider import (
 )
 from ..types.pivot_spec import PivotSpec
 from .exact_measure_engine import (
-    CanonicalPathCodec,
-    GRAND_TOTAL_CANONICAL_PATH,
-    GRAND_TOTAL_DISPLAY_PATH,
+    EMPTY_TEXT_COLUMN,
     encode_wire_value,
     normalize_numeric,
     values_equal,
@@ -64,6 +62,7 @@ PROTOCOL_VERSION_V2 = 2
 _DEFAULT_MAX_UNACKED_BYTES = 2 * 1024 * 1024  # 2 MiB
 _DEFAULT_MAX_UNACKED_AGE_SECONDS = 15.0
 _DEFAULT_SUBSCRIPTION_TTL_SECONDS = 60.0
+_STREAM_CHECK_SECONDS = 0.1  # how often an open stream looks for a change, a new cadence or a disconnection
 
 
 class SubscriptionState(StrEnum):
@@ -106,6 +105,9 @@ class _UnackedFrameRecord:
 def _wire_row(row: Mapping[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for k, v in row.items():
+        if k == "_syncing":
+            out[k] = sorted(v)
+            continue
         if isinstance(v, dict):
             out[k] = {sk: encode_wire_value(sv) for sk, sv in v.items()}
         elif isinstance(v, list):
@@ -113,6 +115,22 @@ def _wire_row(row: Mapping[str, Any]) -> Dict[str, Any]:
         else:
             out[k] = encode_wire_value(v)
     return out
+
+
+def _reference(
+    column: str, new: Mapping[str, Any], acked: Mapping[str, Any], sent: Mapping[str, Any]
+) -> Optional[Mapping[str, Any]]:
+    """The earlier row that ``column`` changed from, or None when the client already shows its value.
+
+    That is the row the client confirmed, unless the value is back to what it was there: the client may
+    show the value sent in between.
+    """
+    for earlier in (acked,) if sent is acked else (acked, sent):
+        if not values_equal(new.get(column), earlier.get(column)) or (
+            (column in new.get("_syncing", ())) != (column in earlier.get("_syncing", ()))
+        ):
+            return earlier
+    return None
 
 
 def _numeric_delta(new_val: Any, old_val: Any) -> Tuple[Any, Optional[float], Optional[str]]:
@@ -176,6 +194,8 @@ class ClientViewportSubscription:
         self.event_seq: int = 0
         self.last_ack_seq: int = 0
         self.last_delivered_revision: int = 0
+        self.last_deferred_revision: int = 0  # of the medians and other values that SQL recomputes
+        self.cadence_seconds: Optional[float] = None  # the least time between two frames of an event stream
 
         # Reference frames for exact cell & structural diffing
         self.last_emitted_rows: List[Dict[str, Any]] = []
@@ -195,6 +215,13 @@ class ClientViewportSubscription:
         self.created_at: float = time.time()
         self.last_activity_at: float = self.created_at
         self._lock = threading.RLock()
+
+    def change_marks(self) -> Dict[str, int]:
+        """The last revisions that changed the view, and its set of rows or columns. A held view has none."""
+        if self.pause_mode != PauseMode.ACTIVE:
+            return {}
+        query = self.live_query
+        return {"changedRevision": query.changed_revision, "structureRevision": query.structure_revision}
 
     def record_sent_frame(self, frame: Dict[str, Any], *, had_structural_ops: bool = False) -> None:
         seq = int(frame.get("seq") or 0)
@@ -294,46 +321,19 @@ class SubscriptionBroker:
             groups, col_keys = self._coordinator._comparison_service.aggregate_relation_hierarchy(
                 snap_table, sub.live_query._effective_spec(), source_revision=desc.source_revision
             )
-            # Build temporary live view over the frozen snapshot groups.
-            row_dims = list(sub.spec.rows or [])
-            effective_col_keys = col_keys if col_keys else ("",)
-            gt_grp = groups.get(GRAND_TOTAL_CANONICAL_PATH)
-            gt_dict = None
-            if gt_grp is not None:
-                gt_scalars = sub.live_query.engine.materialize_row_scalars(
-                    gt_grp, col_keys=effective_col_keys, grand_total_group=gt_grp
-                )
-                gt_dict = {
-                    "_canonicalPath": GRAND_TOTAL_CANONICAL_PATH,
-                    "_path": GRAND_TOTAL_DISPLAY_PATH,
-                    "_id": "Grand Total",
-                    "_isTotal": True,
-                    "depth": 0,
-                    **gt_scalars,
-                }
-            rows_list: List[Dict[str, Any]] = []
-            for cpath, grp in sorted(groups.items()):
-                if cpath == GRAND_TOTAL_CANONICAL_PATH or grp.row_count <= 0:
-                    continue
-                scalars = sub.live_query.engine.materialize_row_scalars(
-                    grp, col_keys=effective_col_keys, grand_total_group=gt_grp,
-                    parent_group=groups.get(CanonicalPathCodec.encode(grp.path_values[:-1])),
-                )
-                rd: Dict[str, Any] = {
-                    "_canonicalPath": cpath,
-                    "_path": grp.display_path(),
-                    "_id": "" if not grp.path_values else str(grp.path_values[-1]),
-                    "_isTotal": False,
-                    "depth": max(0, len(grp.path_values) - 1),
-                    **scalars,
-                }
-                for idx, dim in enumerate(row_dims):
-                    if idx < len(grp.path_values):
-                        rd[dim] = grp.path_values[idx]
-                rows_list.append(rd)
+            rows_list, gt_dict = sub.live_query.materialize_groups(
+                groups,
+                col_keys,
+                sort_specs=sub.viewport.sort_specs,
+                expanded_paths=sub.viewport.expanded_paths,
+                frozen_row_order=sub.frozen_row_order if sub.viewport.sort_mode == "in_place" else None,
+            )
             return rows_list, gt_dict, desc.source_revision, col_keys, len(rows_list)
 
         frozen_order = sub.frozen_row_order if sub.viewport.sort_mode == "in_place" else None
+        sub.live_query.refresh_deferred()
+        # Read before the rows are: values that arrive in between are sent by the next poll.
+        sub.last_deferred_revision = sub.live_query.deferred_revision
         if sub.baseline_id:
             comp = self._coordinator.compute_comparison_for_live_query(
                 sub.live_query,
@@ -351,18 +351,19 @@ class SubscriptionBroker:
             gt_dict = comp.grand_total.to_row_dict(row_fields) if comp.grand_total is not None else None
             return rows_list, gt_dict, comp.current_revision, comp.col_keys, comp.total_rows
 
-        rows_list, gt_dict = sub.live_query.materialize_hierarchy_rows(
-            sort_specs=sub.viewport.sort_specs,
-            expanded_paths=sub.viewport.expanded_paths,
-            frozen_row_order=frozen_order,
-        )
-        return (
-            rows_list,
-            gt_dict,
-            sub.live_query.last_applied_revision,
-            sub.live_query.col_keys,
-            len(rows_list),
-        )
+        with sub.live_query._lock:  # another viewer's poll may advance the shared query
+            rows_list, gt_dict = sub.live_query.materialize_hierarchy_rows(
+                sort_specs=sub.viewport.sort_specs,
+                expanded_paths=sub.viewport.expanded_paths,
+                frozen_row_order=frozen_order,
+            )
+            return (
+                rows_list,
+                gt_dict,
+                sub.live_query.last_applied_revision,
+                sub.live_query.col_keys,
+                len(rows_list),
+            )
 
     def _build_snapshot_frame(
         self,
@@ -385,7 +386,7 @@ class SubscriptionBroker:
         sub.last_emitted_by_path = {str(r["_canonicalPath"]): dict(r) for r in window_rows}
         sub.last_emitted_grand_total = dict(grand_total) if grand_total is not None else None
         sub.last_emitted_col_keys = col_keys
-        if sub.viewport.sort_mode == "in_place":
+        if sub.viewport.sort_mode == "in_place" and sub.live_query.knows_order(sub.viewport.sort_specs):
             sub.frozen_row_order = [str(r["_canonicalPath"]) for r in all_rows]
         if sub.last_ack_seq == 0:
             sub.acked_rows_by_path = {k: dict(v) for k, v in sub.last_emitted_by_path.items()}
@@ -403,6 +404,7 @@ class SubscriptionBroker:
             "seq": sub.event_seq,
             "sourceRevision": source_revision,
             "dataRevision": source_revision,
+            **sub.change_marks(),
             "schemaVersion": sub.live_query.schema_version,
             "baselineId": sub.baseline_id,
             "frozenSnapshotId": sub.frozen_snapshot_id,
@@ -411,7 +413,7 @@ class SubscriptionBroker:
             "timestamp": time.time(),
             "dataOffset": start,
             "rowCount": total_rows,
-            "colKeys": list(col_keys),
+            "colKeys": ["" if key == EMPTY_TEXT_COLUMN else key for key in col_keys],
             "rows": [_wire_row(r) for r in window_rows],
             "grandTotal": _wire_row(grand_total) if grand_total is not None else None,
             "summary": {
@@ -507,6 +509,7 @@ class SubscriptionBroker:
             "_pctDelta",
             "_deltaUnit",
             "_varianceDrivers",
+            "_syncing",
         }
         row_dim_set = set(sub.spec.rows or [])
 
@@ -515,7 +518,7 @@ class SubscriptionBroker:
             cpath = str(row["_canonicalPath"])
             if cpath not in prev_set:
                 continue
-            prev_row = ref_by_path.get(cpath) or {}
+            acked_row, sent_row = ref_by_path.get(cpath) or {}, sub.last_emitted_by_path.get(cpath) or {}
             baseline_map = row.get("_baseline") if isinstance(row.get("_baseline"), Mapping) else {}
             delta_map = row.get("_delta") if isinstance(row.get("_delta"), Mapping) else {}
             pct_map = row.get("_pctDelta") if isinstance(row.get("_pctDelta"), Mapping) else {}
@@ -525,10 +528,11 @@ class SubscriptionBroker:
             for col_id, new_val in row.items():
                 if col_id in reserved_keys or col_id in row_dim_set:
                     continue
-                old_val = prev_row.get(col_id)
-                status_lifecycle_changed = row.get("_diffStatus") in {"new", "removed"} and row.get("_diffStatus") != prev_row.get("_diffStatus")
-                if values_equal(new_val, old_val) and not status_lifecycle_changed:
+                prev_row = _reference(col_id, row, acked_row, sent_row)
+                status_lifecycle_changed = row.get("_diffStatus") in {"new", "removed"} and row.get("_diffStatus") != acked_row.get("_diffStatus")
+                if prev_row is None and not status_lifecycle_changed:
                     continue
+                old_val = (prev_row or acked_row).get(col_id)
                 t_delta, t_pct, t_dir = _numeric_delta(new_val, old_val)
                 patch_item: Dict[str, Any] = {
                     "kind": "cell",
@@ -542,6 +546,7 @@ class SubscriptionBroker:
                     "tickPct": t_pct,
                     "tickDir": t_dir,
                     "diffStatus": row.get("_diffStatus"),
+                    "syncing": col_id in row.get("_syncing", ()),
                 }
                 if col_id in baseline_map or col_id in delta_map:
                     patch_item["baselineValue"] = baseline_map.get(col_id)
@@ -592,7 +597,7 @@ class SubscriptionBroker:
         # Contract D: Grand Total patch even when zero leaf rows in viewport changed!
         gt_patch: Dict[str, Any] = {}
         if grand_total is not None:
-            prev_gt = ref_gt or {}
+            acked_gt, sent_gt = ref_gt or {}, sub.last_emitted_grand_total or {}
             gt_base_map = grand_total.get("_baseline") if isinstance(grand_total.get("_baseline"), Mapping) else {}
             gt_delta_map = grand_total.get("_delta") if isinstance(grand_total.get("_delta"), Mapping) else {}
             gt_pct_map = grand_total.get("_pctDelta") if isinstance(grand_total.get("_pctDelta"), Mapping) else {}
@@ -603,9 +608,10 @@ class SubscriptionBroker:
             for col_id, new_val in grand_total.items():
                 if col_id in reserved_keys or col_id in row_dim_set:
                     continue
-                old_val = prev_gt.get(col_id)
-                if values_equal(new_val, old_val):
+                prev_gt = _reference(col_id, grand_total, acked_gt, sent_gt)
+                if prev_gt is None:
                     continue
+                old_val = prev_gt.get(col_id)
                 t_delta, t_pct, t_dir = _numeric_delta(new_val, old_val)
                 item: Dict[str, Any] = {
                     "value": encode_wire_value(new_val),
@@ -613,6 +619,7 @@ class SubscriptionBroker:
                     "tickDelta": encode_wire_value(t_delta),
                     "tickPct": t_pct,
                     "tickDir": t_dir,
+                    "syncing": col_id in grand_total.get("_syncing", ()),
                 }
                 if col_id in gt_base_map or col_id in gt_delta_map:
                     item["baselineValue"] = gt_base_map.get(col_id)
@@ -635,7 +642,7 @@ class SubscriptionBroker:
         sub.last_emitted_by_path = {str(r["_canonicalPath"]): dict(r) for r in next_window}
         sub.last_emitted_grand_total = dict(grand_total) if grand_total is not None else None
         sub.last_emitted_col_keys = col_keys
-        if sub.viewport.sort_mode == "in_place":
+        if sub.viewport.sort_mode == "in_place" and sub.live_query.knows_order(sub.viewport.sort_specs):
             sub.frozen_row_order = [str(r["_canonicalPath"]) for r in all_rows]
 
         caps = self._source_adapter.get_source_capabilities(sub.table)
@@ -651,6 +658,7 @@ class SubscriptionBroker:
             "seq": sub.event_seq,
             "sourceRevision": source_revision,
             "dataRevision": source_revision,
+            **sub.change_marks(),
             "schemaVersion": sub.live_query.schema_version,
             "baselineId": sub.baseline_id,
             "freshnessMode": caps.tier.value,
@@ -925,10 +933,14 @@ class SubscriptionBroker:
                 if delta.schema_changed:
                     schema_changed = True
 
+            sub.live_query.catch_up()
+            sub.live_query.refresh_deferred()
+
             # Check if SharedLiveQuery advanced via another subscriber on the same LiveQueryKey!
             if (
                 not drained_batches
                 and sub.live_query.last_applied_revision <= sub.last_delivered_revision
+                and sub.live_query.deferred_revision == sub.last_deferred_revision
                 and sub.live_query.query_epoch == sub.query_epoch
             ):
                 return {
@@ -939,6 +951,7 @@ class SubscriptionBroker:
                     "queryEpoch": sub.query_epoch,
                     "seq": sub.event_seq,
                     "sourceRevision": sub.last_delivered_revision,
+                    **sub.change_marks(),
                     "timestamp": time.time(),
                 }
 
@@ -967,6 +980,7 @@ class SubscriptionBroker:
                     "queryEpoch": sub.query_epoch,
                     "seq": sub.event_seq,
                     "sourceRevision": rev,
+                    **sub.change_marks(),
                     "timestamp": time.time(),
                 }
             return diff_frame
@@ -1150,6 +1164,14 @@ class SubscriptionBroker:
                 strategy_used="resume_resync_snapshot",
             )
 
+    def set_cadence(self, subscription_id: str, seconds: float) -> bool:
+        """Change the least time between two frames of an event stream, also of one that is open."""
+        sub = self.get_subscription(subscription_id)
+        if sub is None:
+            return False
+        sub.cadence_seconds = max(0.02, float(seconds))
+        return True
+
     def acknowledge(self, subscription_id: str, ack_seq: int) -> bool:
         with self._lock:
             sub = self._subscriptions.get(subscription_id)
@@ -1198,8 +1220,13 @@ class SubscriptionBroker:
         heartbeat_interval_seconds: float = 5.0,
         is_disconnected: Optional[Callable[[], Any]] = None,
     ) -> AsyncIterator[Dict[str, Any]]:
-        """Async generator for FastAPI SSE / WebSocket delivery with clean disconnect."""
+        """Async generator for FastAPI SSE / WebSocket delivery with clean disconnect.
+
+        Two frames are at least one cadence apart: the one set with ``set_cadence()``, or
+        ``poll_interval_seconds``. Changes made in between are merged into the next frame.
+        """
         last_heartbeat = time.monotonic()
+        last_sent = float("-inf")
         try:
             while True:
                 if is_disconnected is not None:
@@ -1208,18 +1235,25 @@ class SubscriptionBroker:
                         disc = await disc
                     if disc:
                         break
+                # Read every time: the viewer can change the cadence of an open stream.
+                sub = self.get_subscription(subscription_id)
+                cadence = max(0.02, (sub.cadence_seconds if sub is not None else None) or poll_interval_seconds)
+                wait = last_sent + cadence - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(min(wait, _STREAM_CHECK_SECONDS))
+                    continue
                 frame = self.poll_updates(subscription_id)
                 ftype = frame.get("type")
                 if ftype in {"AUTH_REVOKED", "INVALIDATE"}:
                     yield frame
                     break
                 if ftype in {"SNAPSHOT", "PATCH"}:
-                    last_heartbeat = time.monotonic()
+                    last_heartbeat = last_sent = time.monotonic()
                     yield frame
                 elif (time.monotonic() - last_heartbeat) >= heartbeat_interval_seconds:
                     last_heartbeat = time.monotonic()
                     yield frame
-                await asyncio.sleep(max(0.02, poll_interval_seconds))
+                await asyncio.sleep(min(cadence, _STREAM_CHECK_SECONDS))
         finally:
             self.unsubscribe(subscription_id)
 

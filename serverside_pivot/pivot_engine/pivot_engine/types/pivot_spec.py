@@ -37,6 +37,8 @@ class Measure:
     window_order_by: Optional[List[str]] = None  # Dimensions to order by for the window.
     window_frame_start: Optional[int] = None  # For moving windows (e.g. -3)
     window_frame_end: Optional[int] = None    # For moving windows (e.g. 0)
+    # "measures": a formula over measures, in every pivot column. "columns": one formula over displayed columns.
+    formula_scope: str = "measures"
 
     def __post_init__(self):
         if not self.alias and self.field:

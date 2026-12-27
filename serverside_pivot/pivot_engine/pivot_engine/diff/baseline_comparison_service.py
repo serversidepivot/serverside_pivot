@@ -15,12 +15,12 @@ This module owns Component 3B of the streaming and analytical diff architecture:
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 import hashlib
 import json
 import threading
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import pyarrow as pa
 
@@ -31,7 +31,11 @@ from ..streaming.exact_measure_engine import (
     GRAND_TOTAL_CANONICAL_PATH,
     GRAND_TOTAL_DISPLAY_PATH,
     GroupSufficientStats,
+    GroupValues,
+    PivotColumns,
+    column_prefix,
     MeasureDiffResult,
+    ROW_TOTAL_COL_KEY,
     SufficientStatsProjector,
     compute_measure_diff,
     encode_wire_value,
@@ -55,6 +59,7 @@ class BaselineComparisonRow:
     diffs: Dict[str, MeasureDiffResult]
     variance_drivers: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     is_grand_total: bool = False
+    syncing: FrozenSet[str] = frozenset()  # columns whose current value is still being recomputed
 
     def to_row_dict(self, row_fields: Sequence[str]) -> Dict[str, Any]:
         row: Dict[str, Any] = {
@@ -81,6 +86,8 @@ class BaselineComparisonRow:
             row[col_id] = diff_res.current
         if self.variance_drivers:
             row["_varianceDrivers"] = self.variance_drivers
+        if self.syncing:
+            row["_syncing"] = self.syncing
         return row
 
 
@@ -105,16 +112,43 @@ def _measure_lookup_for_col(
     for m in measures:
         if col_id == m.alias:
             return m
-    for ck in col_keys:
+    for ck in (*col_keys, ROW_TOTAL_COL_KEY):
         if not ck:
             continue
-        prefix = f"{ck}_"
+        prefix = column_prefix(ck)
         if col_id.startswith(prefix):
             suffix = col_id[len(prefix):]
             for m in measures:
                 if suffix == m.alias:
                     return m
     return None
+
+
+def shows_row_totals(spec: PivotSpec) -> bool:
+    """Whether the view has a total column beside its pivot columns."""
+    config = getattr(spec, "pivot_config", None)
+    return bool(spec.columns) and bool(getattr(config, "include_totals_column", False))
+
+
+# What a view shows of its groups, per viewer: it does not change the groups.
+_VIEW_ONLY_FIELDS = frozenset({"sort", "limit", "offset", "cursor", "column_sort_options"})
+
+
+def spec_identity(spec: PivotSpec) -> Dict[str, Any]:
+    """Every part of ``spec`` that decides the values of its groups. A field added later is part of it."""
+    identity = {k: v for k, v in vars(spec).items() if k not in _VIEW_ONLY_FIELDS}
+    identity["measures"] = [vars(m) for m in spec.measures or []]
+    return identity
+
+
+def fingerprint(payload: Mapping[str, Any]) -> str:
+    """A key for ``payload`` in which values of different types differ, such as 1 and '1'."""
+    def typed(value: Any) -> Any:
+        fields = getattr(value, "__dict__", None)
+        return [type(value).__name__, fields if fields else str(value)]
+
+    text = json.dumps(payload, sort_keys=True, default=typed, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
 
 
 def _numeric_sort_key(value: Any, *, descending: bool = False) -> Tuple[int, float]:
@@ -152,30 +186,12 @@ class BaselineComparisonService:
         auth_scope_fingerprint: str,
         schema_version: str,
     ) -> str:
-        payload = {
+        return fingerprint({
             "snapshot_id": snapshot_id,
-            "rows": list(spec.rows or []),
-            "columns": list(spec.columns or []),
-            "measures": [
-                {
-                    "field": m.field,
-                    "agg": m.agg,
-                    "alias": m.alias,
-                    "weight": getattr(m, "weighted_field", None),
-                    "formula": getattr(m, "formula", None),
-                    "window": getattr(m, "window_func", None),
-                    "filter": getattr(m, "filter_condition", None),
-                }
-                for m in (spec.measures or [])
-            ],
-            "filters": spec.filters or [],
-            "custom_dimensions": getattr(spec, "custom_dimensions", []) or [],
+            "spec": spec_identity(spec),
             "auth_scope": auth_scope_fingerprint,
             "schema_version": schema_version,
-        }
-        return hashlib.sha256(
-            json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()[:32]
+        })
 
     def aggregate_relation_hierarchy(
         self,
@@ -183,27 +199,26 @@ class BaselineComparisonService:
         spec: PivotSpec,
         *,
         source_revision: int,
+        reader: Callable[[Any], Any] = read,
+        columns: Optional[PivotColumns] = None,
     ) -> Tuple[Dict[str, GroupSufficientStats], Tuple[str, ...]]:
-        """Aggregate an Ibis relation into multi-level GroupSufficientStats via single-pass SQL."""
+        """Aggregate an Ibis relation into multi-level GroupSufficientStats via single-pass SQL.
+
+        ``reader`` runs each expression, for callers that need all of them to see one committed state.
+        ``columns`` receives the pivot columns that were found.
+        """
         from contextlib import nullcontext
 
         planning_lock = getattr(self._controller, "planning_lock", None)
         lock_ctx = planning_lock if planning_lock is not None else nullcontext()
 
         measures = list(spec.measures or [])
-        engine = ExactMeasureEngine(measures)
+        engine = ExactMeasureEngine(measures, row_totals=shows_row_totals(spec))
         row_dims = list(spec.rows or [])
         col_dims = list(spec.columns or [])
 
         groups: Dict[str, GroupSufficientStats] = {}
-        discovered_col_keys: List[str] = []
-        seen_col_keys = set()
-
-        def _extract_col_key(row_dict: Mapping[str, Any]) -> str:
-            if not col_dims:
-                return ""
-            parts = ["" if row_dict.get(cd) is None else str(row_dict.get(cd)) for cd in col_dims]
-            return "|".join(parts)
+        columns = PivotColumns(col_dims) if columns is None else columns
 
         with lock_ctx:
             from ..transport.core_bridge import core_records
@@ -219,14 +234,10 @@ class BaselineComparisonService:
                     expr = filtered.group_by(group_cols).aggregate(projections)
                 else:
                     expr = filtered.aggregate(projections)
-                arrow_res = read(expr)
-                for rdict in arrow_res.to_pylist():
+                for rdict in reader(expr).to_pylist():
                     path_vals = tuple(rdict.get(d) for d in level_row_dims)
                     cpath = CanonicalPathCodec.encode(path_vals)
-                    ck = _extract_col_key(rdict)
-                    if ck and ck not in seen_col_keys:
-                        seen_col_keys.add(ck)
-                        discovered_col_keys.append(ck)
+                    ck = columns.key(rdict)
                     existing = groups.get(cpath)
                     groups[cpath] = engine.init_group_from_projected_row(
                         rdict,
@@ -235,9 +246,18 @@ class BaselineComparisonService:
                         col_key=ck,
                         existing=existing,
                     )
+                if engine.needs_row_total_query:
+                    expr = (filtered.group_by(level_row_dims) if level_row_dims else filtered).aggregate(projections)
+                    for rdict in reader(expr).to_pylist():
+                        path_vals = tuple(rdict.get(d) for d in level_row_dims)
+                        existing = groups.get(CanonicalPathCodec.encode(path_vals))
+                        if existing is not None:
+                            engine.init_group_from_projected_row(
+                                rdict, path_values=path_vals, source_revision=source_revision,
+                                col_key=ROW_TOTAL_COL_KEY, existing=existing,
+                            )
 
-        discovered_col_keys.sort()
-        return groups, tuple(discovered_col_keys)
+        return groups, tuple(sorted(columns.members))
 
     def get_or_compute_baseline_state(
         self,
@@ -292,12 +312,23 @@ class BaselineComparisonService:
         frozen_row_order: Optional[Sequence[str]] = None,
         expanded_paths: Optional[Iterable[str]] = None,
         include_removed: bool = True,
+        current_values: Optional[Callable[[str, Sequence[str]], Tuple[Dict[str, Any], FrozenSet[str]]]] = None,
     ) -> BaselineComparisonResult:
-        """Align T1 and T0 hierarchies, evaluate formulas independently, and compute drivers."""
+        """Align T1 and T0 hierarchies, evaluate formulas independently, and compute drivers.
+
+        ``current_values`` gives a T1 group's output columns and which of them are still syncing. A column
+        that it leaves out is not known yet, and is left out of the row. Without it, the T1 groups hold
+        every measure.
+        """
         measures = list(spec.measures or [])
-        engine = ExactMeasureEngine(measures)
+        engine = ExactMeasureEngine(measures, row_totals=shows_row_totals(spec))
         union_col_keys = tuple(sorted(set(current_col_keys) | set(baseline_col_keys)))
         effective_col_keys = union_col_keys if union_col_keys else ("",)
+
+        base_values = GroupValues(engine, baseline_groups, effective_col_keys)
+        if current_values is None:
+            full = GroupValues(engine, current_groups, effective_col_keys)
+            current_values = lambda path, _col_keys: (full.row(path), frozenset())  # noqa: E731
 
         cur_gt = current_groups.get(GRAND_TOTAL_CANONICAL_PATH)
         base_gt = baseline_groups.get(GRAND_TOTAL_CANONICAL_PATH)
@@ -319,24 +350,8 @@ class BaselineComparisonService:
                 else (cg.path_values if cg is not None else (bg.path_values if bg is not None else CanonicalPathCodec.decode(cpath)))
             )
             depth = 0 if is_gt else max(0, len(path_vals) - 1)
-            parent_path = CanonicalPathCodec.encode(path_vals[:-1]) if path_vals else None
-
-            cur_scalars = (
-                engine.materialize_row_scalars(
-                    cg, col_keys=effective_col_keys, grand_total_group=cur_gt,
-                    parent_group=current_groups.get(parent_path) if parent_path is not None else None,
-                )
-                if cg is not None
-                else {}
-            )
-            base_scalars = (
-                engine.materialize_row_scalars(
-                    bg, col_keys=effective_col_keys, grand_total_group=base_gt,
-                    parent_group=baseline_groups.get(parent_path) if parent_path is not None else None,
-                )
-                if bg is not None
-                else {}
-            )
+            cur_scalars, syncing = current_values(cpath, effective_col_keys) if cg is not None else ({}, frozenset())
+            base_scalars = base_values.row(cpath) if bg is not None else {}
 
             if cg is not None and bg is None:
                 status = "added"
@@ -344,8 +359,30 @@ class BaselineComparisonService:
                 status = "removed"
             else:
                 status = "unchanged"
+            return _with_values(
+                BaselineComparisonRow(
+                    canonical_path=cpath,
+                    display_path=GRAND_TOTAL_DISPLAY_PATH if is_gt else CanonicalPathCodec.display_path(path_vals),
+                    path_values=path_vals,
+                    depth=depth,
+                    diff_status=status,
+                    current_values={},
+                    baseline_values={},
+                    diffs={},
+                    is_grand_total=is_gt,
+                    syncing=syncing,
+                ),
+                cur_scalars,
+                base_scalars,
+            )
 
-            all_col_ids = list(dict.fromkeys(list(cur_scalars.keys()) + list(base_scalars.keys())))
+        def _with_values(
+            row: BaselineComparisonRow, cur_scalars: Dict[str, Any], base_scalars: Dict[str, Any]
+        ) -> BaselineComparisonRow:
+            """``row`` with these values on each side and the differences between them."""
+            status = "unchanged" if row.diff_status == "modified" else row.diff_status
+            # A current group states every known column; a missing one is still being computed.
+            all_col_ids = list(base_scalars) if status == "removed" else list(cur_scalars)
             diffs: Dict[str, MeasureDiffResult] = {}
             any_changed = status in {"added", "removed"}
             for col_id in all_col_ids:
@@ -369,17 +406,8 @@ class BaselineComparisonService:
             if status == "unchanged" and any_changed:
                 status = "modified"
 
-            return BaselineComparisonRow(
-                canonical_path=cpath,
-                display_path=GRAND_TOTAL_DISPLAY_PATH if is_gt else CanonicalPathCodec.display_path(path_vals),
-                path_values=path_vals,
-                depth=depth,
-                diff_status=status,
-                current_values=cur_scalars,
-                baseline_values=base_scalars,
-                diffs=diffs,
-                is_grand_total=is_gt,
-            )
+            return replace(
+                row, diff_status=status, current_values=cur_scalars, baseline_values=base_scalars, diffs=diffs)
 
         grand_total_row: Optional[BaselineComparisonRow] = None
         if cur_gt is not None or base_gt is not None:
@@ -390,74 +418,6 @@ class BaselineComparisonService:
         for cpath in all_paths:
             row = _build_comparison_row(cpath, is_gt=False)
             rows_by_path[cpath] = row
-            parent_path = (
-                GRAND_TOTAL_CANONICAL_PATH
-                if len(row.path_values) <= 1
-                else CanonicalPathCodec.encode(row.path_values[:-1])
-            )
-            children_by_parent.setdefault(parent_path, []).append(row)
-
-        # Compute Top-3 child variance attribution ("PnL Explain") for parent rows.
-        def _attach_drivers(parent_row: BaselineComparisonRow) -> BaselineComparisonRow:
-            kids = children_by_parent.get(parent_row.canonical_path)
-            if not kids:
-                return parent_row
-            drivers: Dict[str, List[Dict[str, Any]]] = {}
-            for col_id, parent_diff in parent_row.diffs.items():
-                p_delta = parent_diff.delta
-                candidates: List[Tuple[float, BaselineComparisonRow, Any]] = []
-                for kid in kids:
-                    kd = kid.diffs.get(col_id)
-                    if kd is None or kd.delta is None:
-                        continue
-                    try:
-                        mag = abs(float(kd.delta))
-                    except (TypeError, ValueError):
-                        continue
-                    if mag > 0:
-                        candidates.append((mag, kid, kd.delta))
-                if not candidates:
-                    continue
-                candidates.sort(key=lambda item: item[0], reverse=True)
-                p_abs = abs(float(p_delta)) if isinstance(p_delta, (int, float, Decimal)) and p_delta != 0 else 0.0
-                top_list: List[Dict[str, Any]] = []
-                for _, kid, k_delta in candidates[:3]:
-                    share = (float(k_delta) / float(p_delta)) if p_abs > 0 else None
-                    top_list.append(
-                        {
-                            "path": kid.display_path,
-                            "canonicalPath": kid.canonical_path,
-                            "label": "" if not kid.path_values else str(kid.path_values[-1]),
-                            "delta": encode_wire_value(k_delta),
-                            "pctShare": round(share, 4) if share is not None else None,
-                            "status": kid.diff_status,
-                        }
-                    )
-                if top_list:
-                    drivers[col_id] = top_list
-            if not drivers:
-                return parent_row
-            return BaselineComparisonRow(
-                canonical_path=parent_row.canonical_path,
-                display_path=parent_row.display_path,
-                path_values=parent_row.path_values,
-                depth=parent_row.depth,
-                diff_status=parent_row.diff_status,
-                current_values=parent_row.current_values,
-                baseline_values=parent_row.baseline_values,
-                diffs=parent_row.diffs,
-                variance_drivers=drivers,
-                is_grand_total=parent_row.is_grand_total,
-            )
-
-        if grand_total_row is not None:
-            grand_total_row = _attach_drivers(grand_total_row)
-        for cpath in list(rows_by_path.keys()):
-            rows_by_path[cpath] = _attach_drivers(rows_by_path[cpath])
-
-        # Rebuild children_by_parent with attached drivers.
-        children_by_parent.clear()
-        for row in rows_by_path.values():
             parent_path = (
                 GRAND_TOTAL_CANONICAL_PATH
                 if len(row.path_values) <= 1
@@ -515,6 +475,82 @@ class BaselineComparisonService:
                     key=lambda r: (_numeric_sort_key(_row_sort_val(r), descending=desc), r.display_path),
                 )
             return sorted(siblings, key=lambda r: r.display_path)
+
+        if engine.finishes_rows:
+            # Ranks, running figures and column formulas of both sides, over the siblings in display order.
+            def _finish(siblings: List[BaselineComparisonRow]) -> List[BaselineComparisonRow]:
+                current = [dict(r.current_values) for r in siblings]
+                before = [dict(r.baseline_values) for r in siblings]
+                syncing = [set(r.syncing) for r in siblings]
+                engine.finish_rows([v for v in current if v], [s for v, s in zip(current, syncing) if v])
+                engine.finish_rows([v for v in before if v])
+                return [
+                    _with_values(replace(r, syncing=frozenset(s)), c, b)
+                    for r, s, c, b in zip(siblings, syncing, current, before)
+                ]
+
+            for siblings in children_by_parent.values():
+                siblings[:] = _finish(_sort_siblings(siblings))
+                rows_by_path.update((r.canonical_path, r) for r in siblings)
+            if grand_total_row is not None:
+                grand_total_row = _finish([grand_total_row])[0]
+
+        # Compute Top-3 child variance attribution ("PnL Explain") for parent rows.
+        def _attach_drivers(parent_row: BaselineComparisonRow) -> BaselineComparisonRow:
+            kids = children_by_parent.get(parent_row.canonical_path)
+            if not kids:
+                return parent_row
+            drivers: Dict[str, List[Dict[str, Any]]] = {}
+            for col_id, parent_diff in parent_row.diffs.items():
+                p_delta = parent_diff.delta
+                candidates: List[Tuple[float, BaselineComparisonRow, Any]] = []
+                for kid in kids:
+                    kd = kid.diffs.get(col_id)
+                    if kd is None or kd.delta is None:
+                        continue
+                    try:
+                        mag = abs(float(kd.delta))
+                    except (TypeError, ValueError):
+                        continue
+                    if mag > 0:
+                        candidates.append((mag, kid, kd.delta))
+                if not candidates:
+                    continue
+                candidates.sort(key=lambda item: item[0], reverse=True)
+                p_abs = abs(float(p_delta)) if isinstance(p_delta, (int, float, Decimal)) and p_delta != 0 else 0.0
+                top_list: List[Dict[str, Any]] = []
+                for _, kid, k_delta in candidates[:3]:
+                    share = (float(k_delta) / float(p_delta)) if p_abs > 0 else None
+                    top_list.append(
+                        {
+                            "path": kid.display_path,
+                            "canonicalPath": kid.canonical_path,
+                            "label": "" if not kid.path_values else str(kid.path_values[-1]),
+                            "delta": encode_wire_value(k_delta),
+                            "pctShare": round(share, 4) if share is not None else None,
+                            "status": kid.diff_status,
+                        }
+                    )
+                if top_list:
+                    drivers[col_id] = top_list
+            if not drivers:
+                return parent_row
+            return replace(parent_row, variance_drivers=drivers)
+
+        if grand_total_row is not None:
+            grand_total_row = _attach_drivers(grand_total_row)
+        for cpath in list(rows_by_path.keys()):
+            rows_by_path[cpath] = _attach_drivers(rows_by_path[cpath])
+
+        # Rebuild children_by_parent with attached drivers.
+        children_by_parent.clear()
+        for row in rows_by_path.values():
+            parent_path = (
+                GRAND_TOTAL_CANONICAL_PATH
+                if len(row.path_values) <= 1
+                else CanonicalPathCodec.encode(row.path_values[:-1])
+            )
+            children_by_parent.setdefault(parent_path, []).append(row)
 
         expanded_set = set(expanded_paths) if expanded_paths is not None else None
         if expanded_set is not None and "__ALL__" in expanded_set:

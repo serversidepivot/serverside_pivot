@@ -35,7 +35,7 @@ from .literals import exact_decimals
 from .postgres import ConnectionLostError, is_postgres, lost, reopen, to_arrow
 from .results import ExactArrowData
 
-__all__ = ["base_lookup", "exclusive", "lookup", "once_more", "prepare", "read", "read_batches",
+__all__ = ["base_lookup", "coherent_reads", "exclusive", "lookup", "once_more", "prepare", "read", "read_batches",
            "session"]
 
 _OWNER_ATTR = "_pivot_connection_owner"
@@ -174,6 +174,28 @@ def _run(backend: Any, expr: Any, method: str) -> Any:
     # What Ibis's own ``to_pyarrow`` does, except that an integer sum may be wider than its declared type.
     relation = backend._to_duckdb_relation(expr)
     return expr.__pyarrow_result__(relation.to_arrow_table(), data_mapper=ExactArrowData)
+
+
+@contextmanager
+def coherent_reads(backend: Any) -> Iterator[tuple[Any, Callable[[Any], Any]]]:
+    """``(cursor, read)`` whose reads all see one committed state of a DuckDB database.
+
+    They run in one transaction on their own cursor, beside any write. Other backends have no such cursor
+    here: ``(None, read)``, where each read sees what is committed when it runs.
+    """
+    if not _is_duckdb(backend) or _owner(backend).held():
+        yield None, read
+        return
+    with session(backend) as view:
+        view.con.execute("BEGIN TRANSACTION")
+        try:
+            def coherent(expr: Any) -> Any:
+                with exact_decimals():
+                    return _run(view, expr, "to_pyarrow")
+
+            yield view.con, coherent
+        finally:
+            view.con.execute("ROLLBACK")
 
 
 @contextmanager

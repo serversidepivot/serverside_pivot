@@ -1,5 +1,6 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { getDisplayOrderedLeafColumns } from './displayColumnOrder';
+import { useSteadyRows } from './useLiveCharts';
 
 import {
   TABLE_OVERLAY_CHART_PANE_ID,
@@ -12,6 +13,8 @@ import {
   buildPivotChartModel,
   buildSelectionChartModel
 } from '../utils/chartModelBuilders';
+
+const NO_LIVE_CLOCK = { live: false, held: false, version: 0 };
 
 /**
  * Builds the chart domain from its named dependencies.
@@ -53,7 +56,8 @@ export function useRuntimeChartModels({
   effectiveTopRows,
   getDisplayRows,
   handleRowSelect,
-  loadedRows,
+  liveChartClock = NO_LIVE_CLOCK,
+  loadedRows: tableRows,
   resolveDisplayRowIndex,
   rowFields,
   scrollToDisplayColumn,
@@ -74,7 +78,11 @@ export function useRuntimeChartModels({
   /** @type {any} */
   const visibleLeafColumns = useMemo(() => getDisplayOrderedLeafColumns(table), [table, columns, columnVisibility, columnPinning, columnOrderKey, columnSizing]);
   /** @type {any} */
-  const chartDisplayRows = useMemo(() => chartModelingActive ? [...effectiveTopRows, ...effectiveCenterRows, ...effectiveBottomRows] : [], [chartModelingActive, effectiveTopRows, effectiveCenterRows, effectiveBottomRows]);
+  const displayRows = useMemo(() => chartModelingActive ? [...effectiveTopRows, ...effectiveCenterRows, ...effectiveBottomRows] : [], [chartModelingActive, effectiveTopRows, effectiveCenterRows, effectiveBottomRows]);
+  /** @type {any} */
+  const chartDisplayRows = useSteadyRows(displayRows, liveChartClock);
+  /** @type {any} */
+  const loadedRows = useSteadyRows(tableRows, liveChartClock);
   /** @type {any} */
   const liveSelectionChartModel = useMemo(() => !chartModelingActive ? null : chartPanelType === 'combo' ? buildComboSelectionChartModel(selectedCells, chartDisplayRows, visibleLeafColumns, {
     hierarchyLevel: chartPanelHierarchyLevel,
@@ -172,7 +180,11 @@ export function useRuntimeChartModels({
     return chartPanelSource === 'selection' ? liveSelectionChartModel : livePivotChartModel;
   }, [chartPanelLocked, chartPanelLayers, chartPanelLockedModel, chartPanelLockedRequest, chartPanelSource, chartPanelType, chartPanelOrientation, chartPanelHierarchyLevel, chartPanelRowLimit, chartPanelColumnLimit, chartPanelSortMode, chartPanelMeasureIds, colFields, livePivotChartModel, liveSelectionChartModel, overlayChartData, rowFields, visibleLeafColumns]);
   /** @type {any} */
+  const paneModelsRef = useRef(/** @type {Record<string, { inputs: any[], model: any }>} */ ({}));
+  /** @type {any} */
   const chartCanvasPaneModels = useMemo(() => {
+    const previousModels = paneModelsRef.current;
+    paneModelsRef.current = {};
     if (chartCanvasPanes.length === 0) return {};
     /** @type {Record<string, any>} */
     const nextModels = {};
@@ -207,6 +219,17 @@ export function useRuntimeChartModels({
         nextModels[pane.id] = pane.lockedModel || null;
         return;
       }
+      // A live redraw concerns some charts only: the model of the others stays the same.
+      const ownRows = pane.source !== 'selection' && serverSide && chartPaneDataById[pane.id]?.rows?.length > 0;
+      const inputs = [pane, chartPaneDataById[pane.id], visibleLeafColumns, rowFields, colFields,
+        ownRows ? null : chartDisplayRows, ownRows ? null : loadedRows, pane.source === 'selection' ? selectedCells : null];
+      const previous = previousModels[pane.id];
+      if (previous && inputs.every((input, index) => input === previous.inputs[index])) {
+        nextModels[pane.id] = previous.model;
+        paneModelsRef.current[pane.id] = previous;
+        return;
+      }
+      paneModelsRef.current[pane.id] = { inputs, model: null };
       if (pane.source === 'selection') {
         nextModels[pane.id] = pane.chartType === 'combo' ? buildComboSelectionChartModel(selectedCells, chartDisplayRows, visibleLeafColumns, {
           hierarchyLevel: pane.hierarchyLevel,
@@ -255,6 +278,7 @@ export function useRuntimeChartModels({
         measureIds: pane.measureIds
       });
     });
+    Object.entries(paneModelsRef.current).forEach(([id, entry]) => { entry.model = nextModels[id]; });
     return nextModels;
   }, [chartCanvasPanes, chartDisplayRows, chartPaneDataById, colFields, loadedRows, rowFields, selectedCells, serverSide, visibleLeafColumns]);
   /** @type {(...args: any[]) => any} */

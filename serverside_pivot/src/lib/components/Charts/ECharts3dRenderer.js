@@ -5,6 +5,7 @@ import { LegendComponent, TooltipComponent } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { Bar3DChart, Line3DChart, Scatter3DChart } from 'echarts-gl/lib/export/charts';
 import { Grid3DComponent } from 'echarts-gl/lib/export/components';
+import { useIsNewDrawing } from './useIsNewDrawing';
 
 // Do not import the default echarts-for-react entry or `echarts-gl` barrel:
 // both register every available renderer. The opt-in 3D path needs only the
@@ -27,7 +28,7 @@ export default function ECharts3dRenderer({ echartsRef, option }) {
             echarts={echarts}
             option={option}
             style={{ width: '100%', height: '100%' }}
-            notMerge={true}
+            notMerge={useIsNewDrawing(option)}
         />
     );
 }

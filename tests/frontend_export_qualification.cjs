@@ -84,7 +84,7 @@ function makeCommandOptions(overrides = {}) {
     const {createRuntimeExportCommands} = loadFrontendModule(
         'src/lib/runtime/createRuntimeExportCommands.js',
         {
-            '../utils/exportUtils': {
+            '../utils/tableFileExport': {
                 exportPivotTable: async (...args) => { writerCalls.push({format: 'xlsx', args}); },
                 exportPivotTableCsv: async (...args) => { writerCalls.push({format: 'csv', args}); },
             },
@@ -212,7 +212,7 @@ function makeCommandOptions(overrides = {}) {
 
     const savedFiles = [];
     const {buildCsvExport, buildXlsxExport} = loadFrontendModule(
-        'src/lib/utils/exportUtils.js',
+        'src/lib/utils/tableFileExport.js',
         {'file-saver': {saveAs: (blob, filename) => savedFiles.push({blob, filename})}},
     );
     await buildCsvExport({
@@ -246,9 +246,7 @@ function makeCommandOptions(overrides = {}) {
 
     // A numeric formatter must not replace logical values in the explicit raw action.
     // The same selected rectangle must retain displayed row/column order in both MIME forms.
-    const exportUtils = loadFrontendModule('src/lib/utils/exportUtils.js', {
-        'file-saver': {saveAs: () => undefined},
-    });
+    const exportUtils = loadFrontendModule('src/lib/utils/exportUtils.js');
     const sales = {id: 'sales', columnDef: {header: 'Sales'}};
     const units = {id: 'units', columnDef: {header: 'Units'}};
     const rows = [

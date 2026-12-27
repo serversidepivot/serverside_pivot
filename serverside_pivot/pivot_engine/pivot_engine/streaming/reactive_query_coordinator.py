@@ -16,13 +16,13 @@ This module owns Component 4 of the streaming and analytical diff architecture:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from dataclasses import dataclass
 from decimal import Decimal
-import hashlib
-import json
+import logging
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 try:
     from enum import StrEnum
@@ -33,8 +33,15 @@ except ImportError:  # Python 3.10
         __str__ = str.__str__
         __format__ = str.__format__
 
+from ..core.authority.scope import compile_scope_predicate, is_protecting, submit_with_scope
 from ..core.connection import read
-from ..diff.baseline_comparison_service import BaselineComparisonResult, BaselineComparisonService
+from ..diff.baseline_comparison_service import (
+    BaselineComparisonResult,
+    BaselineComparisonService,
+    fingerprint,
+    shows_row_totals,
+    spec_identity,
+)
 from ..diff.snapshot_provider import SnapshotDescriptor, SnapshotProvider
 from ..resource_governor import (
     ResourceExhaustedError,
@@ -48,19 +55,36 @@ from ..resource_governor import (
 )
 from ..types.pivot_spec import Measure, PivotSpec
 from .exact_measure_engine import (
+    AmbiguousColumn,
     CanonicalPathCodec,
     DependencyScope,
     ExactMeasureEngine,
     GRAND_TOTAL_CANONICAL_PATH,
     GRAND_TOTAL_DISPLAY_PATH,
     GroupSufficientStats,
-    MeasureAlgebraClass,
+    GroupValues,
+    HIDDEN_MEASURE_PREFIX,
+    PivotColumns,
+    column_prefix,
+    ROW_TOTAL_COL_KEY,
     SufficientStatsProjector,
-    encode_wire_value,
     normalize_numeric,
-    values_equal,
+    split_live_measures,
+    value_of_no_rows,
 )
+from .record_reader import RecordReader, Undecided, record_reader
 from .versioned_source_adapter import CommittedChangeBatch, VersionedSourceAdapter
+
+
+_LOGGER = logging.getLogger(__name__)
+
+# SQL recomputes that run at the same time, for all live views together. The others wait their turn.
+_MAX_CONCURRENT_RECOMPUTES = 2
+# After a recompute the database rests for as long as the recompute took, up to this many seconds.
+_MAX_RECOMPUTE_REST_SECONDS = 5.0
+_MAX_RECOMPUTE_RETRY_SECONDS = 30.0
+# A recompute as short as this is waited for, so that its values arrive in the same frame as the sums.
+_SHORT_RECOMPUTE_SECONDS = 0.025
 
 
 class ExecutionStrategy(StrEnum):
@@ -99,6 +123,17 @@ class AuthoritativeQueryResult:
 
 
 @dataclass(frozen=True)
+class DeferredValues:
+    """Values that only SQL can compute, for every group, as they were at one committed revision."""
+
+    revision: int
+    # path -> pivot column -> output column id -> value
+    shown: Mapping[str, Mapping[str, Mapping[str, Any]]]
+    # The same before percentages, which is what rows are sorted by.
+    raw: Mapping[str, Mapping[str, Mapping[str, Any]]]
+
+
+@dataclass(frozen=True)
 class LiveQueryDelta:
     """Structured result of applying one CommittedChangeBatch to a SharedLiveQuery."""
 
@@ -117,110 +152,7 @@ class LiveQueryDelta:
 
 
 def build_live_spec_fingerprint(spec: PivotSpec) -> str:
-    payload = {
-        "table": spec.table,
-        "rows": list(spec.rows or []),
-        "columns": list(spec.columns or []),
-        "measures": [
-            {
-                "field": m.field,
-                "agg": m.agg,
-                "alias": m.alias,
-                "weight": getattr(m, "weighted_field", None),
-                "formula": getattr(m, "formula", None),
-                "window": getattr(m, "window_func", None),
-                "filter": getattr(m, "filter_condition", None),
-            }
-            for m in (spec.measures or [])
-        ],
-        "filters": spec.filters or [],
-        "custom_dimensions": getattr(spec, "custom_dimensions", []) or [],
-        "formula_ast_version": 1,
-        "custom_dim_ast_version": 1,
-    }
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, default=str, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()[:24]
-
-
-def _row_matches_filter_clause(row: Mapping[str, Any], clause: Mapping[str, Any]) -> bool:
-    if not isinstance(clause, Mapping):
-        return True
-    if ("op" in clause or "operator" in clause) and isinstance(clause.get("conditions"), list):
-        op = str(clause.get("op") or clause.get("operator") or "AND").upper()
-        subs = clause["conditions"]
-        if not subs:
-            return True
-        if op == "OR":
-            return any(_row_matches_filter_clause(row, sub) for sub in subs)
-        return all(_row_matches_filter_clause(row, sub) for sub in subs)
-
-    field = clause.get("field")
-    if not field:
-        return True
-    op = str(clause.get("op") or clause.get("type") or "=").strip().lower()
-    target = clause.get("value")
-    val = row.get(field)
-
-    if op in {"is null", "is_null", "isnull"}:
-        return val is None or (isinstance(val, str) and not val.strip())
-    if op in {"is not null", "is_not_null", "isnotnull"}:
-        return val is not None and not (isinstance(val, str) and not val.strip())
-    if val is None:
-        return False
-
-    case_sensitive = bool(clause.get("caseSensitive", False))
-    try:
-        if op in {"=", "==", "eq", "equals"}:
-            if not case_sensitive and isinstance(val, str) and isinstance(target, str):
-                return val.lower() == target.lower()
-            return val == target
-        if op in {"!=", "<>", "ne", "not_eq", "not_equals"}:
-            if not case_sensitive and isinstance(val, str) and isinstance(target, str):
-                return val.lower() != target.lower()
-            return val != target
-        if op in {">", "gt"}:
-            return val > target
-        if op in {">=", "gte"}:
-            return val >= target
-        if op in {"<", "lt"}:
-            return val < target
-        if op in {"<=", "lte"}:
-            return val <= target
-        if op == "in":
-            if not isinstance(target, (list, tuple, set)):
-                return val == target
-            if not case_sensitive and isinstance(val, str):
-                return val.lower() in {str(t).lower() for t in target if t is not None}
-            return val in target
-        if op in {"not in", "not_in", "notin"}:
-            if not isinstance(target, (list, tuple, set)):
-                return val != target
-            if not case_sensitive and isinstance(val, str):
-                return val.lower() not in {str(t).lower() for t in target if t is not None}
-            return val not in target
-        if op == "between" and isinstance(target, (list, tuple)) and len(target) == 2:
-            return target[0] <= val <= target[1]
-        if op in {"contains", "starts_with", "startswith", "ends_with", "endswith"}:
-            s_val = str(val)
-            s_tgt = str(target)
-            if not case_sensitive:
-                s_val = s_val.lower()
-                s_tgt = s_tgt.lower()
-            if op == "contains":
-                return s_tgt in s_val
-            if op in {"starts_with", "startswith"}:
-                return s_val.startswith(s_tgt)
-            return s_val.endswith(s_tgt)
-    except TypeError:
-        return False
-    return True
-
-
-def _row_matches_filters(row: Mapping[str, Any], filters: Sequence[Mapping[str, Any]]) -> bool:
-    if not filters:
-        return True
-    return all(_row_matches_filter_clause(row, f) for f in filters)
+    return fingerprint(spec_identity(spec))
 
 
 def _rls_filters_from_scope(row_scope: Any) -> List[Dict[str, Any]]:
@@ -240,11 +172,12 @@ def _rls_filters_from_scope(row_scope: Any) -> List[Dict[str, Any]]:
             elif "conditions" in spec:
                 out.append(dict(spec))
             else:
-                out.append({"field": field_name, **dict(spec)})
+                out.append({"field": field_name, "op": spec.get("op") or spec.get("type") or "=",
+                            "value": spec.get("value"), "caseSensitive": True})
         elif isinstance(spec, (list, tuple, set)):
-            out.append({"field": field_name, "op": "in", "value": list(spec)})
+            out.append({"field": field_name, "op": "in", "value": list(spec), "caseSensitive": True})
         else:
-            out.append({"field": field_name, "op": "=", "value": spec})
+            out.append({"field": field_name, "op": "=", "value": spec, "caseSensitive": True})
     return out
 
 
@@ -263,6 +196,7 @@ class SharedLiveQuery:
         account: WorkloadAccount = SYSTEM_ACCOUNT,
         row_scope: Any = None,
         max_incremental_bytes: int = 16 * 1024 * 1024,
+        submit: Optional[Callable[[Callable[[], None]], "Future[None]"]] = None,
     ) -> None:
         self.live_key = live_key
         self.spec = spec
@@ -274,17 +208,36 @@ class SharedLiveQuery:
         self._row_scope = row_scope
         self._max_incremental_bytes = max(0, int(max_incremental_bytes))
 
-        self.engine = ExactMeasureEngine(list(spec.measures or []))
+        measures = list(spec.measures or [])
+        row_totals = shows_row_totals(spec)
+        # Every measure, for groups that SQL has just read in full (a freeze or a baseline).
+        self.full_engine = ExactMeasureEngine(measures, row_totals=row_totals)
+        incremental, deferred, self._deferred_aliases = split_live_measures(self.full_engine.measures)
+        # What row deltas maintain in memory. Only these measures decide how a batch is applied.
+        self.engine = ExactMeasureEngine(incremental, row_totals=row_totals)
+        # What needs SQL. A background recompute maintains it: see refresh_deferred().
+        self._deferred_measures = deferred
+        self._deferred: Optional[DeferredValues] = None
+        self._submit = submit
+        self._recompute: Optional["Future[None]"] = None
+        self._recompute_seconds: Optional[float] = None
+        self._recompute_failures = 0
+        self._recompute_not_before = 0.0
+        self._closed = False
+        # The last revision that touched each group, per pivot column, and the last that touched any of them.
+        self._touched: Dict[str, Dict[str, int]] = {}
+        self._touched_everywhere = 0
+        self._last_touch = 0
+        # The last revision that reached any group of this view, and the last that added or removed one.
+        # A chart beside the table reads its rows again when they concern it.
+        self.changed_revision = 0
+        self.structure_revision = 0
         self._lock = threading.RLock()
         self.ref_count: int = 0
         self.query_epoch: int = 1
         self.schema_version: str = live_key.schema_version
         self.last_applied_revision: int = 0
-        self.strategy: ExecutionStrategy = (
-            ExecutionStrategy.INCREMENTAL_INITIALIZED
-            if self.engine.supports_incremental
-            else ExecutionStrategy.QUERY_ONLY_DIFF
-        )
+        self.strategy: ExecutionStrategy = ExecutionStrategy.INCREMENTAL_INITIALIZED
         self._lease: Optional[ResourceLease] = None
 
         # Authoritative in-memory group state (when strategy == INCREMENTAL_INITIALIZED)
@@ -294,21 +247,46 @@ class SharedLiveQuery:
         self.pivot_col_row_counts: Dict[str, int] = {}
 
         # Effective filters = user filters + server-owned RLS filters
-        self._effective_filters: List[Dict[str, Any]] = list(spec.filters or []) + _rls_filters_from_scope(row_scope)
+        rls_filters = _rls_filters_from_scope(row_scope)
+        self._effective_filters: List[Dict[str, Any]] = list(spec.filters or []) + rls_filters
+        # A grant is applied to the table itself, with the predicate of every other read: see _relation().
+        self._grant = row_scope if is_protecting(row_scope) else None
+        self._record_filters = self._effective_filters if self._grant is None else list(spec.filters or [])
+        # Selects the row images that belong to the view. Without one, every change is read again with SQL.
+        self._read_record: Optional[RecordReader] = None
+        self._columns = PivotColumns(spec.columns or [])
+        # True until SQL has given the state, and after a failure that may have left it incomplete.
+        self._behind = True
         self._has_custom_dims: bool = bool(getattr(spec, "custom_dimensions", None))
 
-    def _effective_spec(self) -> PivotSpec:
+    def _effective_spec(
+        self, measures: Optional[Sequence[Measure]] = None, filters: Optional[Sequence[Mapping[str, Any]]] = None
+    ) -> PivotSpec:
         copied = self.spec.copy() if hasattr(self.spec, "copy") else self.spec
-        copied.filters = list(self._effective_filters)
+        copied.filters = list(self._effective_filters if filters is None else filters)
+        copied.measures = list(self.full_engine.measures if measures is None else measures)
         return copied
+
+    def _relation(self) -> Any:
+        """The source table, limited to the rows that the view's grant allows."""
+        relation = self._controller.resolve_table(self.spec.table)
+        return relation if self._grant is None else relation.filter(compile_scope_predicate(relation, self._grant))
+
+    def _record_reader_for(self, schema: Any) -> Optional[RecordReader]:
+        from ..transport.core_bridge import core_record_predicates
+
+        if self._has_custom_dims:
+            return None
+        used = {*(self.spec.rows or []), *(self.spec.columns or [])}
+        used.update(f for m in self.engine.base_measures for f in (m.field, m.weighted_field) if f)
+        return record_reader(
+            schema, core_record_predicates(schema, self.spec, self._record_filters), self._grant, used)
 
     def _estimate_state_bytes(self, group_count: int, col_count: int) -> int:
         measure_count = max(1, len(self.spec.measures or []))
         return max(4096, group_count * max(1, col_count) * measure_count * 96)
 
     def _admit_incremental_lease_locked(self, group_count: int, col_count: int) -> bool:
-        if not self.engine.supports_incremental:
-            return False
         est_bytes = self._estimate_state_bytes(group_count, col_count)
         if est_bytes > self._max_incremental_bytes:
             self._release_lease_locked()
@@ -335,6 +313,11 @@ class SharedLiveQuery:
 
     def close(self) -> None:
         with self._lock:
+            self._closed = True
+            if self._recompute is not None:
+                self._recompute.cancel()
+            self._deferred = None
+            self._touched.clear()
             self.groups.clear()
             self.pivot_col_row_counts.clear()
             self._release_lease_locked()
@@ -347,11 +330,17 @@ class SharedLiveQuery:
             planning_lock = getattr(self._controller, "planning_lock", None)
             if planning_lock is not None:
                 with planning_lock:
-                    tbl = self._controller.resolve_table(table_name)
+                    tbl = self._relation()
             else:
-                tbl = self._controller.resolve_table(table_name)
+                tbl = self._relation()
+            self._read_record = self._record_reader_for(tbl.schema())
+            self._columns = PivotColumns(self.spec.columns or [])
+            if not self._has_custom_dims:
+                # A measure that SQL cannot compute is refused now, not in the background later.
+                SufficientStatsProjector.build_projections(tbl, self._deferred_measures)
             groups, col_keys = self._comparison_service.aggregate_relation_hierarchy(
-                tbl, self._effective_spec(), source_revision=rev
+                tbl, self._effective_spec(self.engine.measures, self._record_filters), source_revision=rev,
+                columns=self._columns,
             )
             return AuthoritativeQueryResult(
                 groups=groups,
@@ -361,19 +350,29 @@ class SharedLiveQuery:
             )
 
     def _execute_authoritative_dirty_paths(
-        self, dirty_paths: Sequence[Tuple[Any, ...]]
-    ) -> AuthoritativeQueryResult:
-        """Execute a coherent Tier B SQL query for specific dirty group paths."""
+        self, dirty_paths: Sequence[Tuple[Any, ...]], expected_revision: int
+    ) -> Optional[AuthoritativeQueryResult]:
+        """Execute a coherent Tier B SQL query for specific dirty group paths.
+
+        None if only the whole view can be read: the table is no longer at ``expected_revision`` (these groups
+        would be newer than the others, and totals of two revisions do not add up), or a path has a value
+        that a literal cannot name exactly.
+        """
         table_name = self.spec.table
         row_dims = list(self.spec.rows or [])
         col_dims = list(self.spec.columns or [])
-        measures = list(self.spec.measures or [])
+        measures = self.engine.measures
         from contextlib import nullcontext
 
         from ..transport.core_bridge import core_records
 
         with self._source_adapter._execution_locks.lock_for(table_name):
             rev, schema_ver = self._source_adapter.read_coherent_revision(table_name)
+            if rev != expected_revision or schema_ver != self.schema_version:
+                return None
+            # A literal of these types may not compare equal to the stored value it was read from.
+            if any(isinstance(value, (float, Decimal)) for path in dirty_paths for value in path):
+                return None
             planning_lock = getattr(self._controller, "planning_lock", None)
             lock_ctx = planning_lock if planning_lock is not None else nullcontext()
 
@@ -385,14 +384,8 @@ class SharedLiveQuery:
             recomputed: Dict[str, GroupSufficientStats] = {}
             seen_cols: Set[str] = set()
 
-            def _extract_ck(rdict: Mapping[str, Any]) -> str:
-                if not col_dims:
-                    return ""
-                return "|".join("" if rdict.get(cd) is None else str(rdict.get(cd)) for cd in col_dims)
-
             with lock_ctx:
-                base_tbl = self._controller.resolve_table(table_name)
-                filtered = core_records(base_tbl, self.spec, self._effective_filters)
+                filtered = core_records(self._relation(), self.spec, self._record_filters)
 
                 for depth, paths_at_depth in by_depth.items():
                     level_dims = row_dims[:depth]
@@ -430,7 +423,7 @@ class SharedLiveQuery:
                     for rdict in rows_out:
                         pvals = tuple(rdict.get(d) for d in level_dims)
                         cpath = CanonicalPathCodec.encode(pvals)
-                        ck = _extract_ck(rdict)
+                        ck = self._columns.key(rdict)
                         if ck:
                             seen_cols.add(ck)
                         existing = recomputed.get(cpath)
@@ -456,13 +449,7 @@ class SharedLiveQuery:
         gt = self.groups.get(GRAND_TOTAL_CANONICAL_PATH)
         if gt is None:
             return
-        for ck in self.col_keys:
-            # Estimate row count per pivot column from any initialized cell's nn_count or >=1
-            max_cnt = 0
-            for (cell_ck, _alias), cell in gt.cells.items():
-                if cell_ck == ck:
-                    max_cnt = max(max_cnt, cell.nn_count)
-            self.pivot_col_row_counts[ck] = max(1, max_cnt)
+        self.pivot_col_row_counts.update({ck: gt.col_row_counts.get(ck, 1) for ck in self.col_keys})
 
     def install_authoritative_result(
         self,
@@ -476,19 +463,22 @@ class SharedLiveQuery:
                 if result.schema_version != self.schema_version:
                     self.schema_version = result.schema_version
                     self.query_epoch += 1
+                same_structure = self.groups.keys() == result.groups.keys() and self.col_keys == tuple(result.col_keys)
                 self.groups = dict(result.groups)
                 self.col_keys = tuple(result.col_keys)
                 self.last_applied_revision = max(self.last_applied_revision, result.source_revision)
+                self._behind = False
+                # Which groups changed since the previous state is not known.
+                self._touched.clear()
+                self._touched_everywhere = self._last_touch = self.last_applied_revision
+                self.changed_revision = self.last_applied_revision
+                if not same_structure:
+                    self.structure_revision = self.last_applied_revision
                 self._rebuild_pivot_col_counts_locked()
                 self._admit_incremental_lease_locked(len(self.groups), len(self.col_keys))
                 return
 
-            # Partial Tier B replacement: reject stale schema mismatch -> force full resync.
-            if result.schema_version != self.schema_version:
-                full = self._execute_authoritative_full_locked()
-                self.install_authoritative_result(full, partial=False)
-                return
-
+            # Partial Tier B replacement, read at the revision of the batch being applied.
             for cpath, replacement in result.groups.items():
                 existing = self.groups.get(cpath)
                 if existing is not None and existing.applied_revision > result.source_revision:
@@ -500,7 +490,6 @@ class SharedLiveQuery:
             if result.col_keys:
                 merged_cols = sorted(set(self.col_keys) | set(result.col_keys))
                 self.col_keys = tuple(merged_cols)
-            self.last_applied_revision = max(self.last_applied_revision, result.source_revision)
 
     def initialize(self) -> AuthoritativeQueryResult:
         """Bootstrap the shared live query at a coherent authoritative revision."""
@@ -509,11 +498,42 @@ class SharedLiveQuery:
             self.install_authoritative_result(result, partial=False)
             return result
 
+    def ensure_ready(self) -> None:
+        """Wait until the state has been read. Whoever comes first reads it."""
+        with self._lock:
+            if not self._closed:
+                self.catch_up()
+
+    def catch_up(self) -> None:
+        """Read the whole state again if a batch could not be applied."""
+        with self._lock:
+            if self._behind:
+                self.initialize()
+
+    def _replace_from_sql_locked(
+        self, prev_paths: Set[str], prev_cols: Tuple[str, ...]
+    ) -> LiveQueryDelta:
+        """Read every group at the newest revision; the batches it covers are skipped later."""
+        full = self._execute_authoritative_full_locked()
+        self.install_authoritative_result(full, partial=False)
+        next_paths = set(self.groups.keys())
+        return LiveQueryDelta(
+            source_revision=full.source_revision,
+            schema_version=full.schema_version,
+            strategy_used="tier_c_authoritative",
+            dirty_paths=tuple(next_paths | prev_paths),
+            added_paths=tuple(next_paths - prev_paths),
+            removed_paths=tuple(prev_paths - next_paths),
+            dirty_cells=(),
+            grand_total_changed=True,
+            grand_total_dependents_dirty=self.engine.graph.has_grand_total_dependents,
+            columns_changed=(prev_cols != self.col_keys),
+            schema_changed=False,
+            query_epoch=self.query_epoch,
+        )
+
     def _extract_col_key_from_row(self, row: Mapping[str, Any]) -> str:
-        col_dims = list(self.spec.columns or [])
-        if not col_dims:
-            return ""
-        return "|".join("" if row.get(cd) is None else str(row.get(cd)) for cd in col_dims)
+        return self._columns.key(row)
 
     def _extract_path_tuple(self, row: Mapping[str, Any]) -> Tuple[Any, ...]:
         return tuple(row.get(d) for d in (self.spec.rows or []))
@@ -526,6 +546,19 @@ class SharedLiveQuery:
     ) -> LiveQueryDelta:
         """Apply one committed batch via Tier A, Tier B (revision-stamped), or Tier C."""
         with self._lock:
+            if self._behind:
+                return self._replace_from_sql_locked(set(self.groups.keys()), self.col_keys)
+            self._behind = True  # until the batch is fully applied
+            delta = self._apply_batch_locked(batch, on_before_tier_b_sql)
+            self._behind = False
+            return delta
+
+    def _apply_batch_locked(
+        self, batch: CommittedChangeBatch, on_before_tier_b_sql: Optional[Callable[[], None]]
+    ) -> LiveQueryDelta:
+        with self._lock:
+            prev_paths = set(self.groups.keys())
+            prev_cols = self.col_keys
             # Schema evolution check: invalidate state, bump queryEpoch, re-init!
             if batch.schema_changed or batch.schema_version != self.schema_version:
                 self.schema_version = batch.schema_version
@@ -568,29 +601,11 @@ class SharedLiveQuery:
             if (
                 self.strategy != ExecutionStrategy.INCREMENTAL_INITIALIZED
                 or not batch.row_deltas_complete
-                or self._has_custom_dims
+                or self._read_record is None
                 or batch.mode == "replace"
                 or not self.groups
             ):
-                prev_paths = set(self.groups.keys())
-                prev_cols = self.col_keys
-                full = self._execute_authoritative_full_locked()
-                self.install_authoritative_result(full, partial=False)
-                next_paths = set(self.groups.keys())
-                return LiveQueryDelta(
-                    source_revision=full.source_revision,
-                    schema_version=full.schema_version,
-                    strategy_used="tier_c_authoritative",
-                    dirty_paths=tuple(next_paths | prev_paths),
-                    added_paths=tuple(next_paths - prev_paths),
-                    removed_paths=tuple(prev_paths - next_paths),
-                    dirty_cells=(),
-                    grand_total_changed=True,
-                    grand_total_dependents_dirty=self.engine.graph.has_grand_total_dependents,
-                    columns_changed=(prev_cols != self.col_keys),
-                    schema_changed=False,
-                    query_epoch=self.query_epoch,
-                )
+                return self._replace_from_sql_locked(prev_paths, prev_cols)
 
             # Tier A: Exact Sufficient-Statistics Incremental Update
             row_dims = list(self.spec.rows or [])
@@ -603,21 +618,28 @@ class SharedLiveQuery:
             columns_changed = False
 
             # Track old/new filtered transitions
-            transitions: List[Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]] = []
+            transitions: List[Tuple[Optional[Mapping[str, Any]], Optional[Mapping[str, Any]]]] = []
+            images: Iterable[Tuple[Optional[Mapping[str, Any]], Optional[Mapping[str, Any]]]]
             if batch.changes:
-                for ch in batch.changes:
-                    old_r = ch.old_row if (ch.old_row is not None and _row_matches_filters(ch.old_row, self._effective_filters)) else None
-                    new_r = ch.new_row if (ch.new_row is not None and _row_matches_filters(ch.new_row, self._effective_filters)) else None
-                    if old_r is None and new_r is None:
-                        continue
-                    transitions.append((old_r, new_r))
+                images = [(ch.old_row, ch.new_row) for ch in batch.changes]
             else:
-                for old_r in batch.old_rows:
-                    if _row_matches_filters(old_r, self._effective_filters):
-                        transitions.append((old_r, None))
-                for new_r in batch.new_rows:
-                    if _row_matches_filters(new_r, self._effective_filters):
-                        transitions.append((None, new_r))
+                images = [*((row, None) for row in batch.old_rows), *((None, row) for row in batch.new_rows)]
+            try:
+                for old_image, new_image in images:
+                    old_r = self._read_record(old_image) if old_image is not None else None
+                    new_r = self._read_record(new_image) if new_image is not None else None
+                    for row in (old_r, new_r) if col_dims else ():
+                        if row is not None:
+                            self._columns.key(row)
+                    if old_r is not None or new_r is not None:
+                        transitions.append((old_r, new_r))
+            except (Undecided, AmbiguousColumn):
+                return self._replace_from_sql_locked(prev_paths, prev_cols)
+
+            def _touch(cpath: str, ck: str) -> None:
+                if self._deferred_measures:
+                    self._touched.setdefault(cpath, {})[ck] = batch.source_revision
+                    self._last_touch = max(self._last_touch, batch.source_revision)
 
             def _apply_one_side(
                 row: Mapping[str, Any],
@@ -644,6 +666,7 @@ class SharedLiveQuery:
                 for depth in range(0, len(row_dims) + 1):
                     pvals = full_vals[:depth]
                     cpath = CanonicalPathCodec.encode(pvals)
+                    _touch(cpath, ck)
                     grp = self.groups.get(cpath)
                     if grp is None:
                         if not is_add:
@@ -673,8 +696,7 @@ class SharedLiveQuery:
                     )
                     dirty_paths.add(cpath)
                     for cell_ck, alias in changed_cells:
-                        col_id = f"{cell_ck}_{alias}" if cell_ck else alias
-                        dirty_cells.add((cpath, col_id))
+                        dirty_cells.add((cpath, f"{column_prefix(cell_ck)}{alias}"))
                     if needs_b:
                         tier_b_needed_paths[cpath] = pvals
 
@@ -695,6 +717,7 @@ class SharedLiveQuery:
                     for depth in range(0, len(row_dims) + 1):
                         pvals = full_vals[:depth]
                         cpath = CanonicalPathCodec.encode(pvals)
+                        _touch(cpath, ck)
                         grp = self.groups.get(cpath)
                         if grp is None:
                             tier_b_needed_paths[cpath] = pvals
@@ -710,8 +733,7 @@ class SharedLiveQuery:
                         )
                         dirty_paths.add(cpath)
                         for cell_ck, alias in changed_cells:
-                            col_id = f"{cell_ck}_{alias}" if cell_ck else alias
-                            dirty_cells.add((cpath, col_id))
+                            dirty_cells.add((cpath, f"{column_prefix(cell_ck)}{alias}"))
                         if needs_b:
                             tier_b_needed_paths[cpath] = pvals
                 else:
@@ -739,7 +761,6 @@ class SharedLiveQuery:
                 self.col_keys = tuple(sorted(self.pivot_col_row_counts.keys()))
 
             strategy_used = "tier_a_incremental"
-            final_rev = batch.source_revision
 
             # Tier B: Targeted dirty-group SQL recomputation (with Blocker 1A revision stamp!).
             if tier_b_needed_paths:
@@ -752,10 +773,11 @@ class SharedLiveQuery:
                     finally:
                         self._lock.acquire()
                 auth_result = self._execute_authoritative_dirty_paths(
-                    list(tier_b_needed_paths.values())
+                    list(tier_b_needed_paths.values()), batch.source_revision
                 )
+                if auth_result is None:
+                    return self._replace_from_sql_locked(prev_paths, prev_cols)
                 self.install_authoritative_result(auth_result, partial=True)
-                final_rev = max(final_rev, auth_result.source_revision)
                 for cpath in tier_b_needed_paths:
                     dirty_paths.add(cpath)
                     if cpath not in self.groups and cpath != GRAND_TOTAL_CANONICAL_PATH:
@@ -764,18 +786,22 @@ class SharedLiveQuery:
             # Check admission budget after group growth
             self._admit_incremental_lease_locked(len(self.groups), len(self.col_keys))
 
-            self.last_applied_revision = max(self.last_applied_revision, final_rev)
+            self.last_applied_revision = max(self.last_applied_revision, batch.source_revision)
+            if dirty_paths or added_paths or removed_paths:
+                self.changed_revision = self.last_applied_revision
+            if added_paths or removed_paths or columns_changed:
+                self.structure_revision = self.last_applied_revision
             gt_changed = GRAND_TOTAL_CANONICAL_PATH in dirty_paths
             gt_dependents_dirty = gt_changed and self.engine.graph.has_grand_total_dependents
             if DependencyScope.SCOPE_PARENT in self.engine.graph.scope.values():
                 changed_parents = dirty_paths | added_paths | removed_paths
                 dirty_paths.update(
                     key for key, group in self.groups.items()
-                    if group.path_values and CanonicalPathCodec.encode(group.path_values[:-1]) in changed_parents
+                    if group.parent_path in changed_parents
                 )
 
             return LiveQueryDelta(
-                source_revision=self.last_applied_revision,
+                source_revision=batch.source_revision,
                 schema_version=self.schema_version,
                 strategy_used=strategy_used,
                 dirty_paths=tuple(sorted(dirty_paths)),
@@ -789,6 +815,141 @@ class SharedLiveQuery:
                 query_epoch=self.query_epoch,
             )
 
+    # ------------------------------------------------------------- values that need SQL
+
+    @property
+    def deferred_revision(self) -> int:
+        """The revision of the values that SQL recomputes; 0 before the first ones."""
+        deferred = self._deferred
+        return deferred.revision if deferred is not None else 0
+
+    def _deferred_is_current(self) -> bool:
+        return not self._deferred_measures or (
+            self._deferred is not None and self._deferred.revision >= self._last_touch
+        )
+
+    def refresh_deferred(self) -> None:
+        """Start the recompute of the values that need SQL, if rows changed since the last one.
+
+        It never holds up the caller, a commit or another view. One recompute runs at a time and reads the
+        newest revision, so commits made meanwhile are covered together by the next one.
+        """
+        with self._lock:
+            if self._closed or self._submit is None or self._deferred_is_current():
+                return
+            if self._recompute is not None and not self._recompute.done():
+                return
+            if time.monotonic() < self._recompute_not_before:
+                return
+            started = self._recompute = self._submit(self._recompute_deferred)
+            short = self._recompute_seconds is None or self._recompute_seconds < _SHORT_RECOMPUTE_SECONDS
+        if short:
+            try:
+                started.result(timeout=2 * _SHORT_RECOMPUTE_SECONDS)
+            except (FutureTimeoutError, CancelledError):
+                pass
+
+    def _recompute_deferred(self) -> None:
+        started = time.monotonic()
+        try:
+            values = self._read_deferred()
+        except Exception:  # noqa: BLE001 - whatever the database reports, the view keeps its last values
+            with self._lock:
+                self._recompute_failures += 1
+                rest = min(_MAX_RECOMPUTE_RETRY_SECONDS, 2.0 ** self._recompute_failures)
+                self._recompute_not_before = time.monotonic() + rest
+                self._recompute_seconds = time.monotonic() - started
+                if not self._closed:
+                    _LOGGER.warning("live recompute failed for table=%s; next try in %.0f s",
+                                    self.spec.table, rest, exc_info=True)
+            return
+        with self._lock:
+            if self._closed:
+                return
+            self._recompute_failures = 0
+            self._recompute_seconds = time.monotonic() - started
+            self._recompute_not_before = time.monotonic() + min(self._recompute_seconds, _MAX_RECOMPUTE_REST_SECONDS)
+            if self._deferred is None or values.revision >= self._deferred.revision:
+                self._deferred = values
+                self._touched = {
+                    path: newer for path, columns in self._touched.items()
+                    if (newer := {ck: rev for ck, rev in columns.items() if rev > values.revision})
+                }
+
+    def _read_deferred(self) -> DeferredValues:
+        table_name = self.spec.table
+        with self._source_adapter.committed_state(table_name) as (revision, reader):
+            groups, col_keys = self._comparison_service.aggregate_relation_hierarchy(
+                self._relation(),
+                self._effective_spec(self._deferred_measures, self._record_filters),
+                source_revision=revision,
+                reader=reader,
+            )
+        engine = ExactMeasureEngine(self._deferred_measures, row_totals=self.engine.row_totals)
+        values = GroupValues(engine, groups, col_keys if self.spec.columns else ("",))
+        return DeferredValues(
+            revision=revision,
+            shown={path: values.shown(path) for path in groups},
+            raw={path: values.raw(path) for path in groups},
+        )
+
+    def reader(
+        self, groups: Mapping[str, GroupSufficientStats]
+    ) -> Callable[[str, Sequence[str]], Tuple[Dict[str, Any], FrozenSet[str]]]:
+        """Read ``groups`` of this query: ``(path, pivot columns) -> (output columns, columns still syncing)``.
+
+        Call it under the query's lock. The reader keeps what it needs, so it can be used after that. A
+        column whose value is not known yet is left out and reported as syncing; it is never an empty value.
+        """
+        deferred = self._deferred
+        current = self._deferred_is_current()
+        everywhere = deferred is None or self._touched_everywhere > deferred.revision
+        touched = {} if current or deferred is None else {
+            path: {ck for ck, rev in columns.items() if rev > deferred.revision}
+            for path, columns in self._touched.items()
+        }
+        graph = self.full_engine.graph
+        aliases = [
+            (alias, graph.scope[alias] != DependencyScope.SCOPE_SELF, value_of_no_rows(graph.by_alias[alias]))
+            for alias in sorted(self._deferred_aliases) if not alias.startswith(HIDDEN_MEASURE_PREFIX)
+        ]
+        values: Optional[GroupValues] = None
+        values_for: Optional[Sequence[str]] = None
+
+        def read_row(path: str, col_keys: Sequence[str]) -> Tuple[Dict[str, Any], FrozenSet[str]]:
+            nonlocal values, values_for
+            if values is None or values_for is not col_keys:
+                values, values_for = GroupValues(self.engine, groups, col_keys), col_keys
+            row = values.row(path)
+            if not aliases:
+                return row, frozenset()
+            # Once the recompute is current, a group it does not have holds no rows, such as the total of an empty view.
+            known = deferred.shown.get(path, {} if current else None) if deferred is not None else None
+            changed = touched.get(path, ())
+            syncing: Set[str] = set()
+            for ck in (*col_keys, ROW_TOTAL_COL_KEY) if self.engine.row_totals else col_keys:
+                prefix = column_prefix(ck)
+                cells = known.get(ck, {}) if known is not None else {}
+                stale = everywhere or ck in changed or (ck == ROW_TOTAL_COL_KEY and bool(changed))
+                for alias, depends_on_others, no_rows in aliases:
+                    col_id = f"{prefix}{alias}"
+                    if known is not None:
+                        row[col_id] = cells.get(col_id, no_rows)
+                    if known is None or (not current and (stale or depends_on_others)):
+                        syncing.add(col_id)
+            return row, frozenset(syncing)
+
+        return read_row
+
+    def knows_order(self, sort_specs: Optional[Sequence[Mapping[str, Any]]]) -> bool:
+        """False while rows are to be sorted by a value that has never been computed."""
+        return self._deferred is not None or not any(
+            str(rule.get("field") or rule.get("id") or "").endswith(alias)
+            for rule in sort_specs or () for alias in self._deferred_aliases
+        )
+
+    # ------------------------------------------------------------- rows
+
     def materialize_hierarchy_rows(
         self,
         *,
@@ -796,110 +957,165 @@ class SharedLiveQuery:
         expanded_paths: Optional[Iterable[str]] = None,
         frozen_row_order: Optional[Sequence[str]] = None,
     ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
-        """Materialize ordered hierarchy row dicts + Grand Total from current live state."""
+        """Materialize ordered hierarchy row dicts + Grand Total from current live state.
+
+        A row's ``_syncing`` names its columns whose value is older than the row's revision.
+        """
         with self._lock:
-            row_dims = list(self.spec.rows or [])
-            effective_col_keys = self.col_keys if self.col_keys else ("",)
-            gt_group = self.groups.get(GRAND_TOTAL_CANONICAL_PATH)
+            col_keys = self.col_keys or ("",)
+            read_row = self.reader(self.groups)
+            deferred = self._deferred.raw if self._deferred is not None else {}
+            maintained = GroupValues(self.engine, self.groups, col_keys)
 
-            grand_total_dict: Optional[Dict[str, Any]] = None
-            if gt_group is not None:
-                gt_scalars = self.engine.materialize_row_scalars(
-                    gt_group, col_keys=effective_col_keys, grand_total_group=gt_group
-                )
-                grand_total_dict = {
-                    "_canonicalPath": GRAND_TOTAL_CANONICAL_PATH,
-                    "_path": GRAND_TOTAL_DISPLAY_PATH,
-                    "_id": "Grand Total",
-                    "_isTotal": True,
-                    "depth": 0,
-                    **gt_scalars,
+            def sort_values(path: str) -> Dict[str, Any]:
+                """What rows are sorted by: values before percentages, as in the main table."""
+                return {
+                    f"{column_prefix(ck)}{alias}": value
+                    for source in (deferred.get(path, {}), maintained.raw(path))
+                    for ck, values in source.items() for alias, value in values.items()
                 }
 
-            rows_by_path: Dict[str, Dict[str, Any]] = {}
-            children_by_parent: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
-            for cpath, grp in self.groups.items():
-                if cpath == GRAND_TOTAL_CANONICAL_PATH or grp.row_count <= 0:
-                    continue
-                parent_path = CanonicalPathCodec.encode(grp.path_values[:-1])
-                scalars = self.engine.materialize_row_scalars(
-                    grp, col_keys=effective_col_keys, grand_total_group=gt_group,
-                    parent_group=self.groups.get(parent_path),
-                )
-                row_dict: Dict[str, Any] = {
-                    "_canonicalPath": cpath,
-                    "_path": grp.display_path(),
-                    "_id": "" if not grp.path_values else ("" if grp.path_values[-1] is None else str(grp.path_values[-1])),
-                    "_isTotal": False,
-                    "depth": max(0, len(grp.path_values) - 1),
-                    "_has_children": len(grp.path_values) < len(row_dims),
-                    **scalars,
-                }
-                for idx, dim in enumerate(row_dims):
-                    if idx < len(grp.path_values):
-                        row_dict[dim] = grp.path_values[idx]
-                rows_by_path[cpath] = row_dict
-                children_by_parent.setdefault(parent_path, []).append((cpath, row_dict))
-
-            # Order siblings: either frozen_row_order (in_place Sort Lock) or live_sort
-            frozen_rank = (
-                {cpath: idx for idx, cpath in enumerate(frozen_row_order)}
-                if frozen_row_order is not None
-                else None
+            return self._ordered_rows(
+                self.groups, lambda path: read_row(path, col_keys), sort_values,
+                sort_specs, expanded_paths, frozen_row_order,
             )
 
-            def _sort_children(
-                items: List[Tuple[str, Dict[str, Any]]]
-            ) -> List[Tuple[str, Dict[str, Any]]]:
-                if frozen_rank is not None:
-                    # Surviving rows keep frozen order; newly added rows append stably.
-                    return sorted(
-                        items,
-                        key=lambda pair: (
-                            0 if pair[0] in frozen_rank else 1,
-                            frozen_rank.get(pair[0], 0),
-                            pair[1]["_path"],
-                        ),
-                    )
-                def member_key(pair: Tuple[str, Dict[str, Any]]) -> Any:
-                    row = pair[1]
-                    value = normalize_numeric(row.get(row_dims[row["depth"]])) if row_dims else None
-                    return (value is None, value, pair[0])
+    def materialize_groups(
+        self,
+        groups: Mapping[str, GroupSufficientStats],
+        col_keys: Sequence[str],
+        *,
+        sort_specs: Optional[Sequence[Mapping[str, Any]]] = None,
+        expanded_paths: Optional[Iterable[str]] = None,
+        frozen_row_order: Optional[Sequence[str]] = None,
+    ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        """The same rows for groups that SQL read in full, such as those of a frozen snapshot."""
+        values = GroupValues(self.full_engine, groups, col_keys or ("",))
+        return self._ordered_rows(
+            groups, lambda path: (values.row(path), frozenset()), values.row,
+            sort_specs, expanded_paths, frozen_row_order,
+        )
 
-                ordered = sorted(items, key=member_key)
-                level_dim = row_dims[ordered[0][1]["depth"]] if ordered and row_dims else None
-                for rule in reversed(sort_specs or ()):
-                    field = str(rule.get("field") or rule.get("id") or "")
-                    if field in row_dims and field != level_dim:
-                        continue
-                    desc = str(rule.get("order") or ("desc" if rule.get("desc") else "asc")).lower() == "desc"
-                    absolute = rule.get("absoluteSort") or rule.get("absolute_sort")
-                    present, missing = [], []
-                    for item in ordered:
-                        value = normalize_numeric(item[1].get(field))
-                        if value is None:
-                            missing.append(item)
-                        else:
-                            if absolute and isinstance(value, (int, float, Decimal)):
-                                value = abs(value)
-                            present.append((value, item))
-                    ranked = [item for _, item in sorted(present, key=lambda pair: pair[0], reverse=desc)]
-                    ordered = missing + ranked if rule.get("nullsFirst") or rule.get("nulls_first") else ranked + missing
-                return ordered
+    def _ordered_rows(
+        self,
+        groups: Mapping[str, GroupSufficientStats],
+        read_row: Callable[[str], Tuple[Dict[str, Any], FrozenSet[str]]],
+        sort_values: Callable[[str], Dict[str, Any]],
+        sort_specs: Optional[Sequence[Mapping[str, Any]]],
+        expanded_paths: Optional[Iterable[str]],
+        frozen_row_order: Optional[Sequence[str]],
+    ) -> Tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        row_dims = list(self.spec.rows or [])
 
-            expanded_set = set(expanded_paths) if expanded_paths is not None else None
-            if expanded_set is not None and "__ALL__" in expanded_set:
-                expanded_set = None
-            ordered_rows: List[Dict[str, Any]] = []
+        def finish(rows: List[Tuple[str, Dict[str, Any]]]) -> None:
+            """Add what depends on the displayed siblings, and say what is still syncing."""
+            syncing = [set(row.pop("_syncing")) for _, row in rows]
+            self.full_engine.finish_rows([row for _, row in rows], syncing)
+            for (_, row), pending in zip(rows, syncing):
+                if pending:
+                    row["_syncing"] = frozenset(pending)
 
-            def _walk(parent_path: str) -> None:
-                for cpath, row_dict in _sort_children(children_by_parent.get(parent_path, [])):
-                    ordered_rows.append(row_dict)
-                    if expanded_set is None or cpath in expanded_set or row_dict["_path"] in expanded_set:
-                        _walk(cpath)
+        grand_total_dict: Optional[Dict[str, Any]] = None
+        if GRAND_TOTAL_CANONICAL_PATH in groups:
+            scalars, syncing = read_row(GRAND_TOTAL_CANONICAL_PATH)
+            grand_total_dict = {
+                "_canonicalPath": GRAND_TOTAL_CANONICAL_PATH,
+                "_path": GRAND_TOTAL_DISPLAY_PATH,
+                "_id": "Grand Total",
+                "_isTotal": True,
+                "depth": 0,
+                "_syncing": syncing,
+                **scalars,
+            }
+            finish([(GRAND_TOTAL_CANONICAL_PATH, grand_total_dict)])
 
-            _walk(GRAND_TOTAL_CANONICAL_PATH)
-            return ordered_rows, grand_total_dict
+        children_by_parent: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
+        for cpath, grp in groups.items():
+            if cpath == GRAND_TOTAL_CANONICAL_PATH or grp.row_count <= 0:
+                continue
+            scalars, syncing = read_row(cpath)
+            row_dict: Dict[str, Any] = {
+                "_canonicalPath": cpath,
+                "_path": grp.display_path(),
+                "_id": "" if not grp.path_values else ("" if grp.path_values[-1] is None else str(grp.path_values[-1])),
+                "_isTotal": False,
+                "depth": max(0, len(grp.path_values) - 1),
+                "_has_children": len(grp.path_values) < len(row_dims),
+                "_syncing": syncing,
+                **scalars,
+            }
+            for idx, dim in enumerate(row_dims):
+                if idx < len(grp.path_values):
+                    row_dict[dim] = grp.path_values[idx]
+            children_by_parent.setdefault(grp.parent_path, []).append((cpath, row_dict))
+
+        # Order siblings: either frozen_row_order (in_place Sort Lock) or live_sort
+        frozen_rank = (
+            {cpath: idx for idx, cpath in enumerate(frozen_row_order)}
+            if frozen_row_order is not None
+            else None
+        )
+        # These have a value only once the rows are in order; the main table does not sort by them either.
+        unsortable = {
+            alias for alias, scope in self.full_engine.graph.scope.items()
+            if scope in (DependencyScope.SCOPE_GLOBAL_RANK, DependencyScope.SCOPE_PARENT)
+        }
+
+        def _sort_children(
+            items: List[Tuple[str, Dict[str, Any]]]
+        ) -> List[Tuple[str, Dict[str, Any]]]:
+            if frozen_rank is not None:
+                # Surviving rows keep frozen order; newly added rows append stably.
+                return sorted(
+                    items,
+                    key=lambda pair: (
+                        0 if pair[0] in frozen_rank else 1,
+                        frozen_rank.get(pair[0], 0),
+                        pair[1]["_path"],
+                    ),
+                )
+            def member_key(pair: Tuple[str, Dict[str, Any]]) -> Any:
+                row = pair[1]
+                value = normalize_numeric(row.get(row_dims[row["depth"]])) if row_dims else None
+                return (value is None, value, pair[0])
+
+            ordered = sorted(items, key=member_key)
+            level_dim = row_dims[ordered[0][1]["depth"]] if ordered and row_dims else None
+            for rule in reversed(sort_specs or ()):
+                field = str(rule.get("field") or rule.get("id") or "")
+                if field in unsortable or (field in row_dims and field != level_dim):
+                    continue
+                desc = str(rule.get("order") or ("desc" if rule.get("desc") else "asc")).lower() == "desc"
+                absolute = rule.get("absoluteSort") or rule.get("absolute_sort")
+                present, missing = [], []
+                for item in ordered:
+                    source = item[1] if field == level_dim else sort_values(item[0])
+                    value = normalize_numeric(source.get(field))
+                    if value is None:
+                        missing.append(item)
+                    else:
+                        if absolute and isinstance(value, (int, float, Decimal)):
+                            value = abs(value)
+                        present.append((value, item))
+                ranked = [item for _, item in sorted(present, key=lambda pair: pair[0], reverse=desc)]
+                ordered = missing + ranked if rule.get("nullsFirst") or rule.get("nulls_first") else ranked + missing
+            return ordered
+
+        expanded_set = set(expanded_paths) if expanded_paths is not None else None
+        if expanded_set is not None and "__ALL__" in expanded_set:
+            expanded_set = None
+        ordered_rows: List[Dict[str, Any]] = []
+
+        def _walk(parent_path: str) -> None:
+            siblings = _sort_children(children_by_parent.get(parent_path, []))
+            finish(siblings)
+            for cpath, row_dict in siblings:
+                ordered_rows.append(row_dict)
+                if expanded_set is None or cpath in expanded_set or row_dict["_path"] in expanded_set:
+                    _walk(cpath)
+
+        _walk(GRAND_TOTAL_CANONICAL_PATH)
+        return ordered_rows, grand_total_dict
 
 
 class ReactiveQueryCoordinator:
@@ -929,7 +1145,17 @@ class ReactiveQueryCoordinator:
         self._max_incremental_bytes_per_query = max_incremental_bytes_per_query
         self._lock = threading.RLock()
         self._live_queries: Dict[LiveQueryKey, SharedLiveQuery] = {}
+        self._recompute_pool: Optional[ThreadPoolExecutor] = None
         self._comparison_refs: Dict[ComparisonKey, int] = {}
+
+    def _submit_recompute(self, work: Callable[[], None]) -> "Future[None]":
+        """Run ``work`` in the background with the caller's row scope."""
+        with self._lock:
+            if self._recompute_pool is None:
+                self._recompute_pool = ThreadPoolExecutor(
+                    max_workers=_MAX_CONCURRENT_RECOMPUTES, thread_name_prefix="pivot-live-recompute"
+                )
+            return submit_with_scope(self._recompute_pool, work)
 
     def make_live_key(
         self,
@@ -961,24 +1187,26 @@ class ReactiveQueryCoordinator:
         """Return or initialize one shared live query for `(spec, auth_scope)`."""
         live_key = self.make_live_key(spec, row_scope=row_scope)
         with self._lock:
-            existing = self._live_queries.get(live_key)
-            if existing is not None:
-                existing.ref_count += 1
-                return existing
-            query = SharedLiveQuery(
-                live_key=live_key,
-                spec=spec,
-                controller=self._controller,
-                source_adapter=self._source_adapter,
-                comparison_service=self._comparison_service,
-                resource_governor=self._governor,
-                account=account_for_principal(principal),
-                row_scope=row_scope,
-                max_incremental_bytes=self._max_incremental_bytes_per_query,
-            )
-            query.ref_count = 1
-            self._live_queries[live_key] = query
-        query.initialize()
+            query = self._live_queries.get(live_key)
+            if query is None:
+                query = self._live_queries[live_key] = SharedLiveQuery(
+                    live_key=live_key,
+                    spec=spec,
+                    controller=self._controller,
+                    source_adapter=self._source_adapter,
+                    comparison_service=self._comparison_service,
+                    resource_governor=self._governor,
+                    account=account_for_principal(principal),
+                    row_scope=row_scope,
+                    max_incremental_bytes=self._max_incremental_bytes_per_query,
+                    submit=self._submit_recompute,
+                )
+            query.ref_count += 1
+        try:
+            query.ensure_ready()
+        except BaseException:
+            self.release_live_query(live_key)
+            raise
         return query
 
     def release_live_query(self, live_key: LiveQueryKey) -> None:
@@ -1029,6 +1257,7 @@ class ReactiveQueryCoordinator:
             cur_groups = {k: v.clone() for k, v in live_query.groups.items()}
             cur_cols = live_query.col_keys
             cur_rev = live_query.last_applied_revision
+            read_row = live_query.reader(cur_groups)
         return self._comparison_service.compare_states(
             spec=live_query.spec,
             current_groups=cur_groups,
@@ -1042,6 +1271,7 @@ class ReactiveQueryCoordinator:
             sort_specs=sort_specs,
             frozen_row_order=frozen_row_order,
             expanded_paths=expanded_paths,
+            current_values=read_row,
         )
 
     def close(self) -> None:
@@ -1050,3 +1280,6 @@ class ReactiveQueryCoordinator:
                 query.close()
             self._live_queries.clear()
             self._comparison_refs.clear()
+            pool, self._recompute_pool = self._recompute_pool, None
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
