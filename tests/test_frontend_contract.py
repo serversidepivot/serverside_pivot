@@ -579,6 +579,9 @@ def test_export_copy_uses_rich_html_clipboard_and_styled_xlsx_runtime_export():
             "exportUtils.js",
         )
     ).read_text(encoding="utf-8")
+    file_export_source = Path(
+        os.path.join(os.getcwd(), "serverside_pivot", "src", "lib", "utils", "tableFileExport.js")
+    ).read_text(encoding="utf-8")
 
     assert "buildStyledHtmlTableExport" in component_source
     assert "writeClipboardPayload" in component_source
@@ -587,14 +590,14 @@ def test_export_copy_uses_rich_html_clipboard_and_styled_xlsx_runtime_export():
     assert "style: buildExportStyleProfile" in component_source
     assert "ClipboardItem" in export_source
     assert "'text/html'" in export_source
-    assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in export_source
-    assert "XLSX.write" in export_source
-    assert "downloadHtmlTableAsExcel" in export_source
+    assert "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" in file_export_source
+    assert "XLSX.write" in file_export_source
+    assert "downloadHtmlTableAsExcel" in file_export_source
 
 
 def test_heavy_client_dependencies_are_loaded_only_by_the_features_that_need_them():
     root = Path(os.getcwd()) / "serverside_pivot"
-    export_source = (root / "src" / "lib" / "utils" / "exportUtils.js").read_text(encoding="utf-8")
+    export_source = (root / "src" / "lib" / "utils" / "tableFileExport.js").read_text(encoding="utf-8")
     export_command_source = (root / "src" / "lib" / "runtime" / "createRuntimeExportCommands.js").read_text(encoding="utf-8")
     chart_renderer_source = (root / "src" / "lib" / "components" / "Charts" / "ChartRenderers.js").read_text(encoding="utf-8")
     echarts_2d_source = (root / "src" / "lib" / "components" / "Charts" / "ECharts2dRenderer.js").read_text(encoding="utf-8")
@@ -614,6 +617,8 @@ def test_heavy_client_dependencies_are_loaded_only_by_the_features_that_need_the
     assert "loadXlsxWriter()" in xlsx_builder
     assert export_source.count("loadXlsxWriter()") == 2  # the definition and the call inside the builder
     assert "await loadXlsxHtmlParser()" in export_source
+    assert "from '../utils/tableFileExport'" not in export_command_source
+    assert 'webpackChunkName: "pivot-table-export"' in export_command_source
     assert "format === 'csv' ? exportPivotTableCsv : exportPivotTable" in export_command_source
 
     assert "from 'echarts-for-react'" not in chart_renderer_source
@@ -4536,8 +4541,7 @@ def test_frontend_resilience_source_handles_reset_jank_cell_errors_and_keyboard_
     assert "function SafeCellContent({ render })" in safe_cell_content_source
     cell_render = render_helpers_source.split("<CellErrorBoundary", 1)[1].split("</CellErrorBoundary>", 1)[0]
     assert "<SafeCellContent render={() => {" in cell_render
-    assert "renderTemplate(context)" in cell_render
-    assert "flexRender(renderTemplate, context)" in cell_render
+    assert "renderColumnTemplate(renderTemplate, context)" in cell_render
     assert "import { useCallback, useEffect, useMemo, useRef } from 'react';" in render_helpers_source
     assert "useEffect(() => { leafColumnsCacheRef.current = new Map(); }" in render_helpers_source
     assert "useMemo(() => { leafColumnsCacheRef.current = new Map(); }" not in render_helpers_source

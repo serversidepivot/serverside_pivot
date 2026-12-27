@@ -40,6 +40,7 @@ export function useChartWorkspacePresentation({
   chartCanvasLayoutRef,
   chartCanvasPaneModels,
   chartCanvasPanes,
+  chartDisplayRows,
   chartModal,
   chartModalPosition,
   chartPaneDataById,
@@ -182,8 +183,16 @@ export function useChartWorkspacePresentation({
   const renderChartCanvasPane = useCallback((pane, normalizedDockPosition) => <PivotChartPanel {...paneProps(pane, false, Boolean(pane.openSettingsOnMount))} dockPosition={normalizedDockPosition} onDockPositionChange={/** @param {any} [value] @returns {any} */ value => updateChartCanvasPane(pane.id, {
     dockPosition: normalizeChartDockPosition(value, normalizedDockPosition)
   })} onSettingsWidthBudgetChange={/** @param {any} [nextWidthHint] @returns {any} */ nextWidthHint => handleChartCanvasPaneWidthHintChange(pane.id, normalizedDockPosition === 'left' || normalizedDockPosition === 'right' ? nextWidthHint : null)} />, [handleChartCanvasPaneWidthHintChange, paneProps, updateChartCanvasPane]);
+  // The chart of a selection keeps the rows that were selected, also when they are scrolled away, with their figures of now.
+  /** @type {any} */
+  const chartModalRows = useMemo(() => {
+    if (!chartModal?.visibleRows) return null;
+    /** @type {Map<any, any>} */
+    const current = new Map((chartDisplayRows || []).map(/** @param {any} row */ row => [row?.id, row]));
+    return chartModal.visibleRows.map(/** @param {any} row */ row => current.get(row?.id) || row);
+  }, [chartModal, chartDisplayRows]);
   /** @param {any} [position] @returns {any} */
-  const renderChartWorkspaceModal = position => chartModal && chartModalPosition === position ? <PivotChartModal chartState={chartModal} onClose={() => setChartModal(null)} theme={theme} position={chartModalPosition} onPositionChange={setChartModalPosition} /> : null;
+  const renderChartWorkspaceModal = position => chartModal && chartModalPosition === position ? <PivotChartModal chartState={chartModal} currentRows={chartModalRows} onClose={() => setChartModal(null)} theme={theme} position={chartModalPosition} onPositionChange={setChartModalPosition} /> : null;
   /** @type {(...args: any[]) => any} */
   const renderFloatingChartCanvasPane = useCallback(pane => <PivotChartPanel key={pane.id} {...paneProps(pane, true)} />, [paneProps]);
 

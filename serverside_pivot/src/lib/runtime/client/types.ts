@@ -46,6 +46,7 @@ export interface NormalizedValConfig {
     orderBy?: string; // first / last (REQ-AGG-008)
     windowFn?: string;
     formula?: string;
+    formulaRef?: string;
     formulaScope?: 'measures' | 'columns';
     percentile?: number;
     separator?: string;

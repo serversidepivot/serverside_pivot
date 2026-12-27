@@ -413,6 +413,7 @@ export function useTransportResponseRuntime(
             ? runtime.clientTransportRef.current
             : payloadTransport,
         activeChartRequestRef: response.activeChartRequestRef,
+        completedChartRequestSignaturesRef: runtime.completedChartRequestSignaturesRef,
         activeExportRequestIdRef: response.activeExportRequestIdRef,
         exportJobControllerRef: response.exportJobControllerRef,
         activeRuntimePayloadFetchRef: response.activeRuntimePayloadFetchRef,

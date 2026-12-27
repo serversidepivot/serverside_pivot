@@ -56,6 +56,7 @@ __all__ = [
     "unguarded_table",
     "require_proven_path",
     "row_scoped",
+    "scope_values",
     "scoped_execution",
     "submit_with_scope",
     "wrap_with_scope",
@@ -179,27 +180,34 @@ def _coerce_exact(value: Any, dtype: Any, field_name: str) -> Any:
     return value
 
 
-def compile_scope_predicate(relation: Any, grant: Any) -> Any:
-    """Return the exact Ibis predicate for ``grant`` on ``relation`` (or None)."""
+def scope_values(schema: Any, grant: Any) -> Dict[str, Tuple[Any, ...]]:
+    """The values that ``grant`` allows in each of its columns, in the column's own type; None allows NULL."""
     fields = _grant_fields(grant)
-    if not fields:
-        return None
-    from ..physical.capabilities import backend_name
-
-    columns = set(relation.columns)
-    schema = relation.schema()
-    predicate = None
+    allowed: Dict[str, Tuple[Any, ...]] = {}
     for field_name in sorted(fields):
-        if field_name not in columns:
+        if field_name not in schema:
             raise ScopeColumnError(
                 f"Row policy column {field_name!r} is not present in the dataset; access denied."
             )
-        column = relation[field_name]
         values = tuple(fields[field_name])
         if not values:
             raise UnscopedAccessError("Row grant is empty; access denied.")
+        allowed[field_name] = tuple(_coerce_exact(v, schema[field_name], field_name) for v in values)
+    return allowed
+
+
+def compile_scope_predicate(relation: Any, grant: Any) -> Any:
+    """Return the exact Ibis predicate for ``grant`` on ``relation`` (or None)."""
+    if not _grant_fields(grant):
+        return None
+    from ..physical.capabilities import backend_name
+
+    schema = relation.schema()
+    predicate = None
+    for field_name, values in scope_values(schema, grant).items():
+        column = relation[field_name]
         dtype = schema[field_name]
-        non_null = [_coerce_exact(v, dtype, field_name) for v in values if v is not None]
+        non_null = [v for v in values if v is not None]
         terms = []
         if non_null:
             # Oracle converts text to a number by the session's locale; its literals are read exactly.

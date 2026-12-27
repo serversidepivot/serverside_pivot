@@ -392,6 +392,10 @@ DashTanstackPivot(
 adapter.push_stream_changes("orders", [{"order_id": 1, "amount": 99.0}], mode="update", key_fields=["order_id"])
 ```
 
+`cadenceMs` is the time between two updates on screen, from 25 to 5,000 milliseconds. Changes in between are combined. Users can change it in the live bar.
+
+Sums, counts and averages are kept up to date in memory. Medians, distinct counts and other measures that need all the rows are read from the database in the background, and are dimmed until they are up to date.
+
 | Piece | What it does |
 | :--- | :--- |
 | **SSE** `/v1/runtime/stream` | Streams a snapshot, then patches, to React and other HTTP clients. Dash uses its own endpoint. |

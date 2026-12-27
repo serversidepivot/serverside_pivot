@@ -3,7 +3,6 @@ import { useCallback } from 'react';
 import React from 'react';
 import Icons from '../../utils/Icons';
 import FilterPopover from '../../components/Filters/FilterPopover';
-import { flexRender } from '@tanstack/react-table';
 import { mergeStateStyles, toCssPx, toFiniteNumber } from '../../utils/styles';
 import { formatDisplayLabel } from '../../utils/helpers';
 import { findSortSpecifier, isAbsoluteSortSpecifier, shouldUseAbsoluteSort } from '../../utils/sorting';
@@ -12,7 +11,7 @@ import { CellErrorBoundary, SafeCellContent } from '../../presentation/safeCellC
 import type { useCellStyles } from './useCellStyles';
 import type { useHeaderStyles } from './useHeaderStyles';
 import type { RenderHelpersOptions } from './options';
-import { resolveHeaderRowSpan } from './shared';
+import { renderColumnTemplate, resolveHeaderRowSpan } from './shared';
 
 export function useHeaderRenderer(
     options: RenderHelpersOptions,
@@ -570,7 +569,7 @@ export function useHeaderRenderer(
                                         <SafeCellContent render={() => customHeader({ colId: String(header.column.id), label: displayedHeaderLabel })} />
                                       </CellErrorBoundary>
                                     : displayedHeaderLabel)
-                                : flexRender(header.column.columnDef.header, customHeader ? {
+                                : renderColumnTemplate(header.column.columnDef.header, customHeader ? {
                                     ...header.getContext(), publicHeaderRenderer: customHeader,
                                 } : header.getContext()))}
                         </span>

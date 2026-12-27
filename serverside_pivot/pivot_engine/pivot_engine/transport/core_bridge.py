@@ -30,7 +30,7 @@ from urllib.parse import unquote
 from ..core.authority.verifier import verify_scoped
 from ..core.exec import (
     column_members, detail, distinct_values, execute, materialize, measure_expr, record_predicate,
-    records,
+    record_predicates, records,
 )
 from ..core.identity import CanonicalPathCodec, ExactCDCStateError
 from ..core.ir import (
@@ -1534,14 +1534,14 @@ def core_drill_through(resolve: Callable[[str], Any], spec: Any, extra_filters: 
 # --------------------------------------------------------------------- record-level reads (live aggregation)
 
 
-def core_records(relation: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> Any:
-    """The E0 records of ``spec`` (its categories, then ``filters``) as an unmaterialized relation.
+def _record_query(schema: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> DetailQuery:
+    """The core query for the E0 records of ``spec`` (its categories, then ``filters``).
 
     Filters on measure aliases are post-aggregation and do not select records.  Every other filter must
     map exactly onto the core: an unmappable one (a row-scope filter, for instance) is an error, never a
     silently wider record set (REQ-SEC-001).
     """
-    families = {name: type_family(dtype) for name, dtype in relation.schema().items()}
+    families = {name: type_family(dtype) for name, dtype in schema.items()}
     reasons: List[str] = []
     categories = _categories(spec, families, reasons)
     aliases = frozenset(str(m.alias) for m in spec.measures or [])
@@ -1554,8 +1554,17 @@ def core_records(relation: Any, spec: Any, filters: Sequence[Mapping[str, Any]])
             mapped.append(item)
     if reasons:
         raise CoreUnsupported(reasons)
-    query = DetailQuery(dataset=str(spec.table), filters=tuple(mapped), categories=categories)
-    return records(query, lambda _name: relation)
+    return DetailQuery(dataset=str(spec.table), filters=tuple(mapped), categories=categories)
+
+
+def core_records(relation: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> Any:
+    """The E0 records of ``spec`` under ``filters`` as an unmaterialized relation."""
+    return records(_record_query(relation.schema(), spec, filters), lambda _name: relation)
+
+
+def core_record_predicates(schema: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> Tuple[Any, ...]:
+    """The row filters that :func:`core_records` applies, as fitted core predicates."""
+    return record_predicates(_record_query(schema, spec, filters), schema)
 
 
 def core_record_filter(relation: Any, f: Mapping[str, Any]) -> Any:
@@ -1565,7 +1574,8 @@ def core_record_filter(relation: Any, f: Mapping[str, Any]) -> Any:
     item = _dimension_filter(f, families, reasons)
     if reasons or item is None:
         raise CoreUnsupported(reasons or ["empty filter"])
-    return record_predicate(relation, item)
+    query = DetailQuery(dataset="records", filters=(item,))
+    return record_predicate(relation, record_predicates(query, relation.schema())[0])
 
 
 def core_measure_expr(relation: Any, m: Any) -> Any:

@@ -1,4 +1,4 @@
-import { ax as je, ay as Ie, az as De, aA as D, aB as ue, j as u, T as Ce, aC as se, aD as Te, aE as Be, aF as ke } from "./index-CvKUMfFJ.js";
+import { aF as Ie, aG as je, aH as De, aI as D, aJ as ue, j as u, T as Ce, aK as se, aL as Te, aM as ke, aN as Be } from "./index-oKyar2Ul.js";
 import { a as r } from "./charts-DthW1Q8W.js";
 const Fe = ({
   getValue: ce,
@@ -14,54 +14,54 @@ const Fe = ({
   setProps: Z,
   handleContextMenu: fe,
   editingDisabled: pe = !1,
-  editingDisabledReason: E = null,
+  editingDisabledReason: H = null,
   rowEditMode: w = "cell",
   editorConfig: V = null,
   rowEditSession: l = null,
   onRequestRowStart: q,
   onRowDraftChange: O,
-  onRequestRowSave: P,
+  onRequestRowSave: L,
   onRequestRowCancel: ee,
   requestEditorOptions: C,
-  editorOptions: H = [],
-  editorOptionsLoading: $ = !1,
+  editorOptions: E = [],
+  editorOptionsLoading: N = !1,
   editorOptionsError: p = null
 }) => {
-  const L = ce(), d = m && m.original && m.original._path || m.id, y = je(), c = y && typeof y.resolveCurrentCellValue == "function" ? y.resolveCurrentCellValue(d, a.id, L) : L, te = y && typeof y.resolveCellDisplayValue == "function" ? y.resolveCellDisplayValue(d, a.id, z !== void 0 ? z : L) : void 0, Y = te !== void 0 ? te : z !== void 0 ? z : L, s = !!(l && l.active), G = !!(y && y.editValueDisplayMode === "original" && !s), T = Ie(
-    Array.isArray(H) && H.length > 0 ? H : V && Array.isArray(V.options) ? V.options : []
+  const P = ce(), d = m && m.original && m.original._path || m.id, v = Ie(), c = v && typeof v.resolveCurrentCellValue == "function" ? v.resolveCurrentCellValue(d, a.id, P) : P, te = v && typeof v.resolveCellDisplayValue == "function" ? v.resolveCellDisplayValue(d, a.id, z !== void 0 ? z : P) : void 0, G = te !== void 0 ? te : z !== void 0 ? z : P, s = !!(l && l.active), J = !!(v && v.editValueDisplayMode === "original" && !s), T = je(
+    Array.isArray(E) && E.length > 0 ? E : V && Array.isArray(V.options) ? V.options : []
   ), xe = w === "row" || w === "hybrid", t = {
     ...V && typeof V == "object" ? V : {},
     options: T
-  }, i = De(t.editor, c), B = pe || !t || t.editable === !1, k = l && l.drafts && Object.prototype.hasOwnProperty.call(l.drafts, a.id) ? l.drafts[a.id] : void 0, N = l && l.errors ? l.errors[a.id] : null, le = l && l.focusColumnId ? String(l.focusColumnId) : null, J = !!(s && l && l.status !== "saving" && (!l.autoSave || !le || le === a.id || k !== void 0 || N)), [A, _] = r.useState(null), j = r.useRef(null), ae = r.useRef(`pivot-editor-${Math.random().toString(36).slice(2, 10)}`), f = !s && A !== null && !G ? A : k !== void 0 ? k : Y, [v, x] = r.useState(D(f, t)), [h, g] = r.useState(!!J), [Q, K] = r.useState(N || null), R = r.useRef(null), ne = r.useRef(D(f, t)), re = r.useRef(0), he = Array.isArray(t.validationRules) && t.validationRules.length > 0 ? t.validationRules : U && U[a.id] ? U[a.id] : [];
+  }, i = De(t.editor, c), k = pe || !t || t.editable === !1, B = l && l.drafts && Object.prototype.hasOwnProperty.call(l.drafts, a.id) ? l.drafts[a.id] : void 0, $ = l && l.errors ? l.errors[a.id] : null, le = l && l.focusColumnId ? String(l.focusColumnId) : null, Y = !!(s && l && l.status !== "saving" && (!l.autoSave || !le || le === a.id || B !== void 0 || $)), [R, K] = r.useState(null), I = r.useRef(null), ae = r.useRef(`pivot-editor-${Math.random().toString(36).slice(2, 10)}`), f = !s && R !== null && !J ? R : B !== void 0 ? B : G, [y, x] = r.useState(D(f, t)), [h, g] = r.useState(!!Y), [Q, M] = r.useState($ || null), A = r.useRef(null), ne = r.useRef(D(f, t)), re = r.useRef(0), he = Array.isArray(t.validationRules) && t.validationRules.length > 0 ? t.validationRules : U && U[a.id] ? U[a.id] : [];
   r.useEffect(() => {
     const e = D(f, t), n = ne.current, b = String(e) !== String(n);
     (!h || b) && x(e), ne.current = e;
   }, [f, h, t]), r.useEffect(() => {
-    h && R.current && (R.current.focus(), typeof R.current.select == "function" && i !== "checkbox" && i !== "select" && R.current.select());
+    h && A.current && (A.current.focus(), typeof A.current.select == "function" && i !== "checkbox" && i !== "select" && A.current.select());
   }, [i, h]), r.useEffect(() => {
-    !B || !h || (g(!1), x(D(f, t)));
-  }, [f, B, h, t]), r.useEffect(() => {
-    if (A !== null) {
-      if (G) {
-        _(null);
+    !k || !h || (g(!1), x(D(f, t)));
+  }, [f, k, h, t]), r.useEffect(() => {
+    if (R !== null) {
+      if (J) {
+        K(null);
         return;
       }
-      String(Y) === String(A) && _(null);
+      String(G) === String(R) && K(null);
     }
-  }, [G, Y, A]), r.useEffect(() => {
+  }, [J, G, R]), r.useEffect(() => {
     if (!s) {
       g(!1);
       return;
     }
-    g(J);
-  }, [s, J]), r.useEffect(() => {
-    K(N || null);
-  }, [N]), r.useEffect(() => {
+    g(Y);
+  }, [s, Y]), r.useEffect(() => {
+    M($ || null);
+  }, [$]), r.useEffect(() => {
     !h || !C || t.optionsSource && C(t, a.id, o || null);
   }, [a.id, o, h, C, t]), r.useEffect(() => () => {
-    j.current && clearTimeout(j.current);
+    I.current && clearTimeout(I.current);
   }, []);
-  const ye = (e) => Be(e, he, {
+  const ve = (e) => ke(e, he, {
     columnId: a.id,
     columnLabel: a.id,
     rowValues: s ? {
@@ -69,11 +69,11 @@ const Fe = ({
       ...l && l.drafts || {},
       [a.id]: e
     } : null
-  }), ve = () => Te(
+  }), ye = () => Te(
     f,
     t,
     /** @param {any} [nextValue] @returns {any} */
-    (e) => ke(e, oe, void 0, de)
+    (e) => Be(e, oe, void 0, de)
   ), ge = (e) => {
     const n = {
       rowId: d,
@@ -94,22 +94,22 @@ const Fe = ({
       return;
     }
     Z && Z({ cellUpdate: n });
-  }, M = (e) => (typeof O != "function" || O(d, a.id, e, {
+  }, _ = (e) => (typeof O != "function" || O(d, a.id, e, {
     columnConfig: o || null,
     editorConfig: t,
     currentValue: c
-  }), !0), F = ({ keepEditing: e = !1, nextValue: n = v } = {}) => {
-    const b = se(n, t, c), ie = ye(b);
-    return ie.valid ? (K(null), s ? (M(b), l && l.autoSave && typeof P == "function" ? (g(!1), P(d), !0) : (e || g(!1), !0)) : (String(b) !== String(c) && (_(b), j.current && clearTimeout(j.current), j.current = setTimeout(() => {
-      j.current = null, _(null);
-    }, 2e3), ge(b)), e || g(!1), !0)) : (K(ie.error || "Invalid value"), s && M(b), !1);
+  }), !0), F = ({ keepEditing: e = !1, nextValue: n = y } = {}) => {
+    const b = se(n, t, c), ie = ve(b);
+    return ie.valid ? (M(null), s ? (_(b), l && l.autoSave && typeof L == "function" ? (g(!1), L(d), !0) : (e || g(!1), !0)) : (String(b) !== String(c) && (K(b), I.current && clearTimeout(I.current), I.current = setTimeout(() => {
+      I.current = null, K(null);
+    }, 2e3), ge(b)), e || g(!1), !0)) : (M(ie.error || "Invalid value"), s && _(b), !1);
   }, be = () => {
-    if (B) {
+    if (k) {
       const n = Date.now();
-      E && typeof X == "function" && n - re.current > 400 && (re.current = n, X({
+      H && typeof X == "function" && n - re.current > 400 && (re.current = n, X({
         rowId: d,
         colId: a.id,
-        reason: E
+        reason: H
       }));
       return;
     }
@@ -121,7 +121,7 @@ const Fe = ({
       });
       return;
     }
-    x(D(k !== void 0 ? k : c ?? "", t)), g(!0), typeof C == "function" && t.optionsSource && C(t, a.id, o || null);
+    x(D(B !== void 0 ? B : c ?? "", t)), g(!0), typeof C == "function" && t.optionsSource && C(t, a.id, o || null);
   }, me = () => {
     F();
   }, S = {
@@ -137,8 +137,8 @@ const Fe = ({
     textAlign: i === "number" ? "right" : "left",
     background: "transparent",
     ...ue
-  }, I = {
-    ref: R,
+  }, j = {
+    ref: A,
     "data-edit-rowid": d,
     "data-edit-colid": a.id,
     "data-editor-type": i,
@@ -147,7 +147,7 @@ const Fe = ({
     onKeyDown: (e) => {
       if (e.key === "Enter" && i !== "textarea") {
         if (e.preventDefault(), s) {
-          F() && l && !l.autoSave && (e.ctrlKey || e.metaKey) && typeof P == "function" && P(d);
+          F() && l && !l.autoSave && (e.ctrlKey || e.metaKey) && typeof L == "function" && L(d);
           return;
         }
         F();
@@ -157,16 +157,16 @@ const Fe = ({
           ee(d);
           return;
         }
-        g(!1), K(null), x(D(c ?? "", t));
+        g(!1), M(null), x(D(c ?? "", t));
       }
     },
     style: S
   }, Ve = () => i === "textarea" ? /* @__PURE__ */ u.jsx(
     "textarea",
     {
-      ...I,
+      ...j,
       rows: t.rows || 3,
-      value: v,
+      value: y,
       onChange: (e) => x(e.target.value),
       placeholder: t.placeholder || "",
       style: {
@@ -185,18 +185,18 @@ const Fe = ({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        cursor: B ? "default" : "pointer"
+        cursor: k ? "default" : "pointer"
       },
       children: /* @__PURE__ */ u.jsx(
         "input",
         {
-          ...I,
+          ...j,
           type: "checkbox",
-          checked: !!v,
+          checked: !!y,
           onChange: (e) => {
             const n = !!e.target.checked;
             if (x(n), s) {
-              M(n);
+              _(n);
               return;
             }
             F({ nextValue: n });
@@ -208,27 +208,27 @@ const Fe = ({
   ) : i === "select" ? /* @__PURE__ */ u.jsxs(
     Ce,
     {
-      ...I,
+      ...j,
       size: "sm",
-      value: v ?? "",
+      value: y ?? "",
       onChange: (e) => {
         const n = e.target.value;
         if (x(n), s) {
-          M(se(n, t, c));
+          _(se(n, t, c));
           return;
         }
         t.saveOnChange !== !1 && F({ nextValue: n });
       },
-      disabled: $ || !!p,
+      disabled: N || !!p,
       title: p || void 0,
       style: {
         ...S,
         ...p ? { border: "2px solid #dc2626" } : {}
       },
       children: [
-        $ && /* @__PURE__ */ u.jsx("option", { value: "", children: "Loading…" }),
+        N && /* @__PURE__ */ u.jsx("option", { value: "", children: "Loading…" }),
         p && /* @__PURE__ */ u.jsx("option", { value: "", children: "Error loading options" }),
-        !$ && !p && !t.allowCustomValue && /* @__PURE__ */ u.jsx("option", { value: "", children: "Select…" }),
+        !N && !p && !t.allowCustomValue && /* @__PURE__ */ u.jsx("option", { value: "", children: "Select…" }),
         !p && T.map(
           /** @param {any} [option] @returns {any} */
           (e) => /* @__PURE__ */ u.jsx("option", { value: e.value, children: e.label }, `${String(e.value)}:${e.label}`)
@@ -239,13 +239,13 @@ const Fe = ({
     /* @__PURE__ */ u.jsx(
       "input",
       {
-        ...I,
+        ...j,
         type: "text",
-        value: v,
+        value: y,
         list: !p && T.length > 0 ? ae.current : void 0,
         onChange: (e) => x(e.target.value),
-        placeholder: $ ? "Loading…" : p ? "Error loading options" : t.placeholder || "",
-        title: p || I.title,
+        placeholder: N ? "Loading…" : p ? "Error loading options" : t.placeholder || "",
+        title: p || j.title,
         style: {
           ...S,
           ...p ? { border: "2px solid #dc2626" } : {}
@@ -259,9 +259,9 @@ const Fe = ({
   ] }) : /* @__PURE__ */ u.jsx(
     "input",
     {
-      ...I,
+      ...j,
       type: i === "date" ? "date" : i === "number" ? "number" : "text",
-      value: v,
+      value: y,
       min: t.min,
       max: t.max,
       step: t.step,
@@ -287,12 +287,12 @@ const Fe = ({
         justifyContent: i === "number" ? "flex-end" : "flex-start",
         paddingRight: i === "number" ? "8px" : "0",
         paddingLeft: i === "number" ? "0" : "8px",
-        cursor: B ? "default" : "cell",
+        cursor: k ? "default" : "cell",
         border: Q ? "1px solid red" : "1px solid transparent",
         ...ue
       },
-      title: Q || E || void 0,
-      children: ve()
+      title: Q || H || void 0,
+      children: ye()
     }
   );
 };

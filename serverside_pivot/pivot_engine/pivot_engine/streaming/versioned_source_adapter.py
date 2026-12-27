@@ -28,7 +28,7 @@ import re
 import threading
 import time
 import uuid
-from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 try:
     from enum import StrEnum
@@ -42,6 +42,7 @@ except ImportError:  # Python 3.10
 import pyarrow as pa
 
 from ..cdc.models import Change
+from ..core.connection import coherent_reads
 from ..execution_locks import TableExecutionLockRegistry
 from ..util.sql_builder import quote_ident
 
@@ -293,6 +294,52 @@ def _normalize_sql_param(value: Any) -> Any:
     if isinstance(value, Decimal):
         return value
     return value
+
+
+_INTEGER_TYPES = frozenset({
+    "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "HUGEINT", "UHUGEINT",
+})
+_EXACT_TYPES: Dict[str, type] = {
+    "VARCHAR": str, "BOOLEAN": bool, "DATE": dt.date, "TIMESTAMP": dt.datetime, "UUID": uuid.UUID,
+    **dict.fromkeys(_INTEGER_TYPES, int),
+}
+
+
+def _is_stored_as_is(value: Any, dtype: str) -> bool:
+    """True if a column of ``dtype`` returns ``value`` unchanged."""
+    if value is None:
+        return True
+    if dtype == "DOUBLE":
+        return type(value) is float
+    if type(value) is dt.datetime and value.tzinfo is not None:
+        return False
+    return type(value) is _EXACT_TYPES.get(dtype)
+
+
+def _stored_rows(raw_con: Any, rows: Sequence[Dict[str, Any]], types: Mapping[str, str]) -> List[Dict[str, Any]]:
+    """``rows`` with the values that the table will return for them.
+
+    The caller may write a date as text or a number with more digits than its column holds. Live views group,
+    filter and add up row images, so an image has to hold what SQL will read, not what was sent.
+    """
+    pending: List[Tuple[int, str, str, Any]] = []
+    for index, row in enumerate(rows):
+        for name, value in row.items():
+            dtype = types[name]
+            if _is_stored_as_is(value, dtype):
+                continue
+            if dtype in _EXACT_TYPES or dtype in {"DOUBLE", "FLOAT"} or dtype.startswith(("DECIMAL(", "ENUM(")):
+                pending.append((index, name, dtype, value))
+    if not pending:
+        return list(rows)
+    stored = [dict(row) for row in rows]
+    for start in range(0, len(pending), 500):
+        chunk = pending[start:start + 500]
+        select = ", ".join(f"CAST(? AS {dtype})" for _, _, dtype, _ in chunk)  # types come from DESCRIBE
+        values = raw_con.execute(f"SELECT {select}", [_normalize_sql_param(v) for *_, v in chunk]).fetchone()  # nosec B608
+        for (index, name, _, _), value in zip(chunk, values):
+            stored[index][name] = value
+    return stored
 
 
 def _compute_schema_version(column_types: Sequence[Tuple[str, str]]) -> str:
@@ -588,6 +635,25 @@ class VersionedSourceAdapter:
                 self._last_known_schemas[table] = schema_version
                 return rev, schema_version
 
+    @contextmanager
+    def committed_state(self, table: str) -> Iterator[Tuple[int, Callable[[Any], Any]]]:
+        """``(revision, read)`` of the committed table for a long read that must not hold up commits.
+
+        On DuckDB every ``read(expression)`` sees exactly ``revision``: all of them run in one transaction,
+        and commits go on beside it. On another backend a read can already see a later commit, never an
+        earlier one, so a caller must treat what changed after ``revision`` as out of date.
+        """
+        revision, _ = self.read_coherent_revision(table)
+        backend = self._ibis_connection()
+        with coherent_reads(backend) as (native, reader):
+            if native is not None:
+                row = native.execute(
+                    f"SELECT data_revision FROM {quote_ident(_REVISIONS_TABLE)} WHERE table_name = ?",  # nosec B608
+                    [table],
+                ).fetchone()
+                revision = int(row[0]) if row is not None else revision
+            yield revision, reader
+
     def current_revision_hint(self, table: str) -> int:
         with self._publish_lock:
             return self._last_known_revisions.get(table, 0)
@@ -821,7 +887,7 @@ class VersionedSourceAdapter:
         with self._execution_locks.lock_for(table):
             with self._duckdb_cursor() as raw_con:
                 self._ensure_revisions_table_locked(raw_con)
-                prev_schema_ver, table_columns, _ = self._inspect_schema_locked(table, cur=raw_con)
+                prev_schema_ver, table_columns, column_types = self._inspect_schema_locked(table, cur=raw_con)
                 if not table_columns:
                     raise SourceMutationError(f"Table '{table}' has no columns.")
 
@@ -852,6 +918,7 @@ class VersionedSourceAdapter:
                 try:
                     raw_con.execute("BEGIN TRANSACTION")
                     in_txn = True
+                    normalized_rows = _stored_rows(raw_con, normalized_rows, dict(column_types))
 
                     old_rows: List[Dict[str, Any]] = []
                     new_rows: List[Dict[str, Any]] = []

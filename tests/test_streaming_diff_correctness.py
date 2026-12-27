@@ -252,8 +252,8 @@ def test_tier_b_revision_race_no_double_apply():
         concurrent_batch_holder.append(b_rev3)
 
     delta2 = live_q.apply_batch(b_rev2, on_before_tier_b_sql=_commit_rev3_before_tier_b_sql)
-    assert delta2.strategy_used == "tier_b_targeted_sql"
-    assert delta2.source_revision == 3  # Tier B SQL already read rev 3!
+    assert delta2.strategy_used == "tier_c_authoritative"  # every group moves to rev 3, not only book A
+    assert delta2.source_revision == 3
 
     # Now replay rev 3 incrementally: Blocker 1A must skip it so pnl_sum stays 150.0 (not 250.0!)
     b_rev3 = concurrent_batch_holder[0]

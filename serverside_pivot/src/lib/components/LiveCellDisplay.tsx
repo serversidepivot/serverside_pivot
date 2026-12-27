@@ -3,7 +3,7 @@
  *
  * Subscribes ONLY to its own `(rowKey, colId)` entry inside `ViewportSubscriptionStore`:
  * - Triggers compositor-only tick flashes (an overlay's opacity via `Element.animate()`, ZERO React timers)
- *   with a ▲/▼ glyph so the direction is never conveyed by colour alone.
+ *   with a ▲/▼ glyph beside the figure, where there is room, so colour is not the only sign of the direction.
  * - Renders 4-way Diff Display (`Value`, `Δ`, `%Δ` or `pp`, `Split`) with tabular-nums.
  * - Renders `NEW` / `REMOVED` row badges on hierarchy cells & `softStale` syncing indicator.
  * - Renders an institutional **PnL Explain & 30-Point Rolling Sparkline** popover on hover.
@@ -110,6 +110,49 @@ function renderMiniSparkline(points: readonly number[], isDark: boolean): React.
     );
 }
 
+type Box = Pick<DOMRect, 'left' | 'right'>;
+
+/**
+ * Which side of its figure has room for a glyph: before it, else after it, else none, since the figure wins.
+ * All boxes are in screen pixels, so the glyph is measured as zoomed; half of its width is kept as a margin.
+ */
+export function glyphSide(cell: Box, figure: Box, glyphWidth: number): 'left' | 'right' | null {
+    const needed = glyphWidth * 1.5;
+    if (figure.left < cell.left || figure.right > cell.right) return null; // the figure itself is cut off
+    if (figure.left - cell.left >= needed) return 'left';
+    return cell.right - figure.right >= needed ? 'right' : null;
+}
+
+/** Glyphs waiting for the next frame, by cell: measured all together, so that a tick costs one layout. */
+const waitingGlyphs = new Map<HTMLElement, { figure: HTMLElement; show: () => void }>();
+
+/** Show a glyph in the free space beside its figure: before it, else after it, else not at all. */
+function showGlyphBesideFigure(glyph: HTMLElement, figure: HTMLElement, show: () => void): void {
+    if (waitingGlyphs.size === 0) {
+        window.requestAnimationFrame(() => {
+            const waiting = Array.from(waitingGlyphs);
+            waitingGlyphs.clear();
+            const placed = waiting.map(([element, entry]) => {
+                const cell = (element.closest('[role="gridcell"]') || element.parentElement) as HTMLElement;
+                // The characters themselves: in a narrow column they are wider than their element.
+                const text = document.createRange();
+                text.selectNodeContents(entry.figure);
+                const side = glyphSide(
+                    cell.getBoundingClientRect(), text.getBoundingClientRect(), element.getBoundingClientRect().width,
+                );
+                return { element, show: entry.show, side };
+            });
+            placed.forEach(({ element, show: start, side }) => {
+                if (!side) return;
+                element.style.left = side === 'left' ? 'auto' : '100%';
+                element.style.right = side === 'left' ? '100%' : 'auto';
+                start();
+            });
+        });
+    }
+    waitingGlyphs.set(glyph, { figure, show });
+}
+
 const prefersReducedMotion = (): boolean => (
     typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
@@ -158,6 +201,7 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
 
     const hostRef = useRef<HTMLSpanElement | null>(null);
     const flashRef = useRef<HTMLSpanElement | null>(null);
+    const figureRef = useRef<HTMLSpanElement | null>(null);
     const tickGlyphRef = useRef<HTMLSpanElement | null>(null);
     const lastAnimatedSeqRef = useRef<number>(meta ? meta.tickSeq : 0);
     const [popoverAnchor, setPopoverAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -209,15 +253,18 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
                 [{ opacity: 1 }, { opacity: 0 }],
                 { duration, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
             );
-            if (glyph && typeof glyph.animate === 'function') {
-                glyph.textContent = isUp ? '▲' : '▼';
-                glyph.style.color = isUp
-                    ? (isDark ? '#34d399' : '#059669')
-                    : (isDark ? '#fb7185' : '#dc2626');
-                glyph.animate(
-                    [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }],
-                    { duration: duration + 250, easing: 'ease-out' },
-                );
+            glyph?.getAnimations?.().forEach((running) => running.cancel()); // it shows the previous direction
+            if (glyph && figureRef.current) {
+                showGlyphBesideFigure(glyph, figureRef.current, () => {
+                    glyph.textContent = isUp ? '▲' : '▼';
+                    glyph.style.color = isUp
+                        ? (isDark ? '#34d399' : '#059669')
+                        : (isDark ? '#fb7185' : '#dc2626');
+                    glyph.animate(
+                        [{ opacity: 1 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }],
+                        { duration: duration + 250, easing: 'ease-out' },
+                    );
+                });
             }
         } catch {
             // Non-fatal in JSDOM / older webviews
@@ -295,9 +342,17 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
     }
 
     if (!meta) {
-        return <>{fallbackContent}</>;
+        // The same elements as a live cell, without a box: the first tick neither moves nor replaces the content.
+        return (
+            <span style={{ display: 'contents' }}>
+                <span key="figure" style={{ display: 'contents' }}>
+                    <span style={{ display: 'contents' }}>{fallbackContent}</span>
+                </span>
+            </span>
+        );
     }
 
+    const syncing = softStale || meta.softStale;
     const activeDelta = status.activeBaselineId ? meta.baselineDelta : meta.tickDelta;
     const activePct = status.activeBaselineId ? meta.baselinePct : meta.tickPct;
     const activeDeltaNum = decodeWireNumeric(activeDelta);
@@ -518,7 +573,8 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
             ref={hostRef}
             data-live-cell="true"
             data-tick-dir={meta.tickDir || undefined}
-            data-freshness={softStale || meta.softStale ? 'syncing' : 'live'}
+            data-freshness={syncing ? 'syncing' : 'live'}
+            title={syncing ? 'Syncing latest revision…' : undefined}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={scheduleDismiss}
             style={{
@@ -528,24 +584,29 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
                 width: '100%',
                 position: 'relative',
                 borderRadius: '3px',
-                padding: '1px 2px',
+                padding: '1px 0',
                 textDecoration: rowLifecycle === 'removed' ? 'line-through' : undefined,
-                opacity: rowLifecycle === 'removed' ? 0.62 : 1,
+                opacity: rowLifecycle === 'removed' ? 0.62 : (syncing ? 0.6 : 1),
+                // A value that syncs at once does not flicker.
+                transition: syncing ? 'opacity 160ms ease 300ms' : undefined,
             }}
         >
             <span
+                key="flash"
                 ref={flashRef}
                 aria-hidden="true"
                 data-live-flash="true"
-                style={{ position: 'absolute', inset: 0, borderRadius: '3px', opacity: 0, pointerEvents: 'none' }}
+                style={{ position: 'absolute', inset: '0 -2px', borderRadius: '3px', opacity: 0, pointerEvents: 'none' }}
             />
-            <span
-                ref={tickGlyphRef}
-                aria-hidden="true"
-                data-live-tick-glyph="true"
-                style={{ position: 'absolute', left: '2px', top: '50%', transform: 'translateY(-50%)', fontSize: '8px', lineHeight: 1, opacity: 0, pointerEvents: 'none' }}
-            />
-            <span style={{ position: 'relative', display: 'inline-flex', justifyContent: 'flex-end', maxWidth: '100%', minWidth: 0 }}>{primaryRendered}</span>
+            <span key="figure" style={{ position: 'relative', display: 'inline-flex', justifyContent: 'flex-end', maxWidth: '100%', minWidth: 0 }}>
+                <span ref={figureRef} style={{ display: 'contents' }}>{primaryRendered}</span>
+                <span
+                    ref={tickGlyphRef}
+                    aria-hidden="true"
+                    data-live-tick-glyph="true"
+                    style={{ position: 'absolute', right: '100%', top: '50%', transform: 'translateY(-50%)', width: '8px', margin: '0 2px', textAlign: 'center', fontSize: '8px', lineHeight: 1, opacity: 0, pointerEvents: 'none' }}
+                />
+            </span>
             {popoverNode && typeof document !== 'undefined' && document.body
                 ? ReactDOM.createPortal(popoverNode, document.body)
                 : popoverNode}

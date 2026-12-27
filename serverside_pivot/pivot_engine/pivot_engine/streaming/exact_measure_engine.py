@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, localcontext
+from functools import cached_property
 import json
 import math
 import re
@@ -38,10 +39,14 @@ from ..planner.expression_parser import SafeExpressionParser
 from ..types.pivot_spec import Measure
 from .exact_state import CanonicalScalarCodec
 
+from ..core.rejection import RequestRejected
 from ..core.identity import GRAND_TOTAL_CANONICAL_PATH, GRAND_TOTAL_DISPLAY_PATH  # noqa: E402
 ROW_TOTAL_COL_KEY = "__RowTotal__"
 
 _BRACKET_REF_RE = re.compile(r"\[([^\]]+)\]")
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Measures that only feed a formula. They are computed and never shown.
+HIDDEN_MEASURE_PREFIX = "__live_ref__"
 _EXTENSIVE_AGGS = frozenset({"sum", "count"})
 _ALGEBRAIC_AGGS = frozenset({"sum", "count", "avg", "weighted_avg", "wavg", "weighted_mean"})
 _EXTREMA_AGGS = frozenset({"min", "max"})
@@ -51,12 +56,55 @@ _HOLISTIC_AGGS = frozenset(
     {"count_distinct", "distinct_count", "median", "percentile", "stddev", "variance", "string_agg", "array_agg", "first", "last"}
 )
 
+# Window measures over the children of one node. ``running_avg`` is the average from the first sibling on.
+_SIBLING_WINDOWS = {
+    "rank": "rank", "dense_rank": "dense_rank", "cumulative": "sum", "cumulative_sum": "sum", "running_sum": "sum",
+    "running_avg": "avg", "moving_avg": "avg",
+}
+
 
 class MeasureAlgebraClass(StrEnum):
     ADDITIVE_ALGEBRAIC = "additive_algebraic"
     EXTREMA_MONOTONIC = "extrema_monotonic"
     POST_AGG_FORMULA = "post_agg_formula"
     HOLISTIC_SQL_ONLY = "holistic_sql_only"
+
+
+class AmbiguousColumn(RequestRejected):
+    """Two pivot columns have one name (values that contain ``|``), so their cells cannot be told apart."""
+
+    code = "unsupported_query"
+
+
+# The key of the pivot column whose value is an empty text. "" is the key of a view without pivot columns.
+EMPTY_TEXT_COLUMN = "\0"
+
+
+def column_prefix(col_key: str) -> str:
+    """What precedes a measure's name in the output columns of ``col_key``."""
+    if col_key == EMPTY_TEXT_COLUMN:
+        return "_"
+    return col_key if col_key in ("", ROW_TOTAL_COL_KEY) else f"{col_key}_"
+
+
+class PivotColumns:
+    """The names of the pivot columns, which are those of the main table: ``str`` of each value, joined by ``|``."""
+
+    def __init__(self, fields: Sequence[str]) -> None:
+        self._fields = list(fields)
+        self.members: Dict[str, Tuple[Any, ...]] = {}
+
+    def key(self, row: Mapping[str, Any]) -> str:
+        """The name of the row's column. Two columns with one name are refused, as in the main table."""
+        if not self._fields:
+            return ""
+        from ..transport.core_bridge import legacy_column_key
+
+        member = tuple(row.get(name) for name in self._fields)
+        name = legacy_column_key(member) or EMPTY_TEXT_COLUMN
+        if self.members.setdefault(name, member) != member:
+            raise AmbiguousColumn(f"core does not support: ambiguous pivot column key {name!r}")
+        return name
 
 
 class DependencyScope(StrEnum):
@@ -358,24 +406,77 @@ def classify_measure(measure: Measure) -> Tuple[MeasureAlgebraClass, DependencyS
     formula_expr = getattr(measure, "formula", None) or getattr(measure, "expression", None)
 
     scope = DependencyScope.SCOPE_SELF
+    if agg in _FORMULA_AGGS or formula_expr:
+        # Formulas read values before windows, and take no window of their own, as in the main table.
+        return MeasureAlgebraClass.POST_AGG_FORMULA, scope
     if window_fn in {"percent_of_total", "percent_of_grand_total", "percent_of_col"}:
         scope = DependencyScope.SCOPE_GRAND_TOTAL
     elif window_fn == "percent_of_parent":
         scope = DependencyScope.SCOPE_PARENT
     elif window_fn == "percent_of_row":
         scope = DependencyScope.SCOPE_ROW_TOTAL
-    elif window_fn in {"rank", "dense_rank", "running_sum", "cumulative_sum"}:
+    elif window_fn in _SIBLING_WINDOWS:
         scope = DependencyScope.SCOPE_GLOBAL_RANK
 
-    if agg in _FORMULA_AGGS or formula_expr:
-        return MeasureAlgebraClass.POST_AGG_FORMULA, scope
-    if scope == DependencyScope.SCOPE_GLOBAL_RANK:
+    if getattr(measure, "filter_condition", None):
+        # Row deltas are not tested against a measure's own condition; SQL applies it exactly.
         return MeasureAlgebraClass.HOLISTIC_SQL_ONLY, scope
     if agg in _ALGEBRAIC_AGGS:
         return MeasureAlgebraClass.ADDITIVE_ALGEBRAIC, scope
     if agg in _EXTREMA_AGGS:
         return MeasureAlgebraClass.EXTREMA_MONOTONIC, scope
     return MeasureAlgebraClass.HOLISTIC_SQL_ONLY, scope
+
+
+def value_of_no_rows(measure: Measure) -> Optional[int]:
+    """A pivot cell without rows: a count is 0 and anything else is NULL, as in the main table."""
+    return 0 if str(measure.agg or "sum").strip().lower() in {"count", "count_distinct", "distinct_count"} else None
+
+
+def formula_references(measure: Measure, measures: Sequence[Measure]) -> Set[str]:
+    """Aliases of the measures that a formula reads: ``[alias]``, ``alias`` or the name of a measured field."""
+    expression = str(getattr(measure, "formula", None) or getattr(measure, "expression", None) or "")
+    tokens = [token.strip() for token in _BRACKET_REF_RE.findall(expression)]
+    tokens += _IDENTIFIER_RE.findall(_BRACKET_REF_RE.sub(" ", expression))
+    by_name: Dict[str, str] = {}
+    for m in measures:
+        by_name.setdefault(m.alias.lower(), m.alias)
+        by_name.setdefault(_formula_identifier(m.alias).lower(), m.alias)
+    for m in measures:
+        if m.field:
+            by_name.setdefault(m.field.lower(), m.alias)
+            by_name.setdefault(_formula_identifier(m.field).lower(), m.alias)
+    return {by_name[token.lower()] for token in tokens if token.lower() in by_name} - {measure.alias}
+
+
+def split_live_measures(measures: Sequence[Measure]) -> Tuple[List[Measure], List[Measure], Set[str]]:
+    """Separate what row deltas can maintain from what needs SQL.
+
+    Returns ``(incremental, deferred, deferred_aliases)``. ``deferred`` also has the measures that the
+    deferred formulas read, so that a formula and its inputs are evaluated over the same rows.
+    """
+    by_alias = {m.alias: m for m in measures}
+    refs = {
+        m.alias: formula_references(m, measures) for m in measures
+        if classify_measure(m)[0] == MeasureAlgebraClass.POST_AGG_FORMULA
+    }
+    aliases = {m.alias for m in measures if classify_measure(m)[0] == MeasureAlgebraClass.HOLISTIC_SQL_ONLY}
+    while True:
+        dependents = {alias for alias, used in refs.items() if used & aliases} - aliases
+        if not dependents:
+            break
+        aliases |= dependents
+    needed, pending = set(aliases), list(aliases)
+    while pending:
+        for used in refs.get(pending.pop(), ()):
+            if used in by_alias and used not in needed:
+                needed.add(used)
+                pending.append(used)
+    return (
+        [m for m in measures if m.alias not in aliases],
+        [m for m in measures if m.alias in needed],
+        aliases,
+    )
 
 
 class SufficientStatsProjector:
@@ -419,11 +520,12 @@ class SufficientStatsProjector:
             if agg in _FORMULA_AGGS:
                 continue
             col = table[measure.field] if measure.field and measure.field in table.columns else None
-            if measure.filter_condition and col is not None:
-                col = col.where(core_record_filter(table, measure.filter_condition))
+            condition = core_record_filter(table, measure.filter_condition) if measure.filter_condition else None
+            if condition is not None and col is not None:
+                col = ibis.ifelse(condition, col, ibis.null())
 
             if agg == "count":
-                expr = col.count() if col is not None else table.count()
+                expr = col.count() if col is not None else table.count(where=condition)
                 projections.append(expr.name(alias))
             elif agg == "sum":
                 if col is None:
@@ -440,8 +542,8 @@ class SufficientStatsProjector:
                 if not (col is not None and measure.weighted_field):
                     raise RuntimeError("invariant violated: col is not None and measure.weighted_field")
                 w_col = table[measure.weighted_field]
-                if measure.filter_condition:
-                    w_col = w_col.where(core_record_filter(table, measure.filter_condition))
+                if condition is not None:
+                    w_col = ibis.ifelse(condition, w_col, ibis.null())
                 # Correction 1A: BOTH numerator AND denominator MUST share valid_mask!
                 valid_mask = col.notnull() & w_col.notnull()
                 prod_expr = col * w_col
@@ -517,7 +619,7 @@ class SufficientStatCell:
             return normalize_numeric(_div_exact(self.total, self.weight_sum))
         if self.agg in _EXTREMA_AGGS:
             return normalize_numeric(self.extremum) if self.nn_count > 0 else None
-        return None
+        return normalize_numeric(self.total)  # computed by SQL; row deltas cannot change it
 
     def apply_row_delta(
         self,
@@ -626,6 +728,13 @@ class GroupSufficientStats:
     # Keyed by (col_key, measure_alias) where col_key == "" for unpivoted measures.
     cells: Dict[Tuple[str, str], SufficientStatCell] = field(default_factory=dict)
     initialized: bool = True
+    # Rows per pivot column when the group was read. Only the grand total has them.
+    col_row_counts: Dict[str, int] = field(default_factory=dict)
+
+    @cached_property
+    def parent_path(self) -> Optional[str]:
+        """The canonical path of the group above, or None for the grand total."""
+        return CanonicalPathCodec.encode(self.path_values[:-1]) if self.path_values else None
 
     def display_path(self) -> str:
         return CanonicalPathCodec.display_path(self.path_values)
@@ -638,6 +747,7 @@ class GroupSufficientStats:
             row_count=self.row_count,
             cells={k: v.clone() for k, v in self.cells.items()},
             initialized=self.initialized,
+            col_row_counts=dict(self.col_row_counts),
         )
 
 
@@ -671,9 +781,7 @@ class CrossNodeDependencyGraph:
             elif dep_scope == DependencyScope.SCOPE_GLOBAL_RANK:
                 self.has_global_rank_dependents = True
             if alg_cls == MeasureAlgebraClass.POST_AGG_FORMULA:
-                raw_expr = str(getattr(m, "formula", None) or getattr(m, "expression", None) or "")
-                refs = set(_BRACKET_REF_RE.findall(raw_expr))
-                self.formula_deps[m.alias] = refs
+                self.formula_deps[m.alias] = formula_references(m, self.measures)
 
         # Topological sort of formulas.
         visited: Set[str] = set()
@@ -730,17 +838,25 @@ class CrossNodeDependencyGraph:
             if context.get(_formula_identifier(ref)) is None:
                 return None
         try:
-            res = self._parser.evaluate(compiled, context)
-            return normalize_numeric(res)
-        except (ValueError, ZeroDivisionError, ArithmeticError):
+            return normalize_numeric(self._parser.evaluate(compiled, context))
+        except (ValueError, ArithmeticError):
+            if not any(isinstance(value, Decimal) for value in context.values()):
+                return None
+        try:  # a Decimal takes no binary-float operand, such as the 0.5 of ``[amount] * 0.5``
+            return normalize_numeric(self._parser.evaluate(
+                compiled, {k: float(v) if isinstance(v, Decimal) else v for k, v in context.items()}))
+        except (ValueError, ArithmeticError):
             return None
 
 
 class ExactMeasureEngine:
     """Component 3A: Initializes, updates, and evaluates sufficient-stats group states."""
 
-    def __init__(self, measures: Sequence[Measure]) -> None:
-        self.measures: List[Measure] = list(measures)
+    def __init__(self, measures: Sequence[Measure], *, row_totals: bool = False) -> None:
+        column_formulas = [m for m in measures if getattr(m, "formula_scope", "measures") == "columns"]
+        self.column_formulas = CrossNodeDependencyGraph(column_formulas)
+        self.measures: List[Measure] = [m for m in measures if m not in column_formulas]
+        self.row_totals = bool(row_totals)  # the view shows a total column beside its pivot columns
         self.graph = CrossNodeDependencyGraph(self.measures)
         self.base_measures: List[Measure] = [
             m
@@ -778,8 +894,10 @@ class ExactMeasureEngine:
         row_cnt = int(row.get(SufficientStatsProjector.ROW_COUNT_COL) or 0)
         if col_key == "":
             group.row_count = row_cnt
-        else:
+        elif col_key != ROW_TOTAL_COL_KEY:
             group.row_count += row_cnt
+            if not path_values:
+                group.col_row_counts[col_key] = row_cnt
 
         for measure in self.base_measures:
             alias = measure.alias
@@ -846,7 +964,7 @@ class ExactMeasureEngine:
                         initialized=True,
                     )
             else:
-                cell = SufficientStatCell(agg=agg, initialized=False)
+                cell = SufficientStatCell(agg=agg, total=row.get(alias))
             group.cells[(col_key, alias)] = cell
         group.applied_revision = source_revision
         return group
@@ -920,6 +1038,160 @@ class ExactMeasureEngine:
 
         return needs_tier_b, dirty_cells
 
+    @property
+    def needs_row_total_query(self) -> bool:
+        """A median of the pivot columns' medians is not the row's median: SQL has to read the rows."""
+        return self.row_totals and any(
+            self.graph.algebra_class[m.alias] == MeasureAlgebraClass.HOLISTIC_SQL_ONLY for m in self.base_measures
+        )
+
+    def raw_values(
+        self, group: Optional[GroupSufficientStats], col_keys: Sequence[str]
+    ) -> Dict[str, Dict[str, Any]]:
+        """Values before any window, per pivot column: base measures, then the formulas over them."""
+        if group is None:
+            return {}
+        keys = list(col_keys) or [""]
+        if self.row_totals and keys != [""]:
+            keys.append(ROW_TOTAL_COL_KEY)
+        out: Dict[str, Dict[str, Any]] = {}
+        for ck in keys:
+            values: Dict[str, Any] = {}
+            for m in self.base_measures:
+                cell = group.cells.get((ck, m.alias))
+                if cell is None and ck == ROW_TOTAL_COL_KEY:
+                    cell = self._merged_cell(group, m)
+                values[m.alias] = cell.value() if cell is not None else value_of_no_rows(m)
+            for alias in self.graph.formula_order:
+                values[alias] = self.graph.evaluate_formula(alias, values)
+            out[ck] = values
+        return out
+
+    @staticmethod
+    def _merged_cell(group: GroupSufficientStats, measure: Measure) -> SufficientStatCell:
+        """The statistics of all of a group's rows, from those of its pivot columns."""
+        agg = str(measure.agg or "sum").strip().lower()
+        merged = SufficientStatCell(agg=agg)
+        for (_, alias), cell in group.cells.items():
+            if alias != measure.alias or cell.nn_count <= 0:
+                continue
+            if agg in _EXTREMA_AGGS:
+                pick = min if agg == "min" else max
+                merged.extremum = (
+                    cell.extremum if merged.extremum is None else pick(merged.extremum, cell.extremum)
+                )
+            else:
+                merged.total = _add_exact(merged.total, cell.total)
+                merged.weight_sum = _add_exact(merged.weight_sum, cell.weight_sum)
+            merged.nn_count += cell.nn_count
+        return merged
+
+    def windowed_values(
+        self,
+        raw: Mapping[str, Mapping[str, Any]],
+        *,
+        grand_total: Mapping[str, Mapping[str, Any]],
+        parent: Mapping[str, Mapping[str, Any]],
+    ) -> Dict[str, Dict[str, Any]]:
+        """``raw_values`` with percentages applied, per pivot column and keyed by output column id."""
+
+        def across_columns(values: Mapping[str, Mapping[str, Any]], alias: str) -> Any:
+            """The value over all pivot columns: the shown row total, or else the sum of the cells."""
+            if ROW_TOTAL_COL_KEY in values:
+                return values[ROW_TOTAL_COL_KEY].get(alias)
+            cells = [v.get(alias) for v in values.values()]
+            present = [v for v in cells if v is not None]
+            total = present[0] if present else None
+            for value in present[1:]:
+                total = _add_exact(total, value)
+            return total
+
+        out: Dict[str, Dict[str, Any]] = {}
+        for ck, values in raw.items():
+            prefix = column_prefix(ck)
+            shown: Dict[str, Any] = {}
+            for alias, value in values.items():
+                if alias.startswith(HIDDEN_MEASURE_PREFIX):
+                    continue
+                scope = self.graph.scope[alias]
+                if scope == DependencyScope.SCOPE_ROW_TOTAL:
+                    value = _percent_ratio(value, across_columns(raw, alias))
+                elif scope == DependencyScope.SCOPE_PARENT:
+                    value = _percent_ratio(value, parent.get(ck, {}).get(alias))
+                elif scope == DependencyScope.SCOPE_GRAND_TOTAL:
+                    window = str(self.graph.by_alias[alias].window_func or "").strip().lower()
+                    value = _percent_ratio(
+                        value,
+                        grand_total.get(ck, {}).get(alias) if window == "percent_of_col"
+                        else across_columns(grand_total, alias),
+                    )
+                shown[f"{prefix}{alias}"] = value
+            out[ck] = shown
+        return out
+
+    def apply_sibling_windows(self, siblings: Sequence[Dict[str, Any]]) -> None:
+        """Rank, running sum and moving average over one node's children, in display order.
+
+        As in the main table, NULLs are ignored, the largest value ranks first, ties share a rank, and the
+        frame runs from the first sibling to the row unless the measure declares one. These measures have
+        no meaning per pivot column, so only a view without column fields has them.
+        """
+        for m in self.base_measures:
+            if self.graph.scope[m.alias] != DependencyScope.SCOPE_GLOBAL_RANK:
+                continue
+            rows = [row for row in siblings if m.alias in row]
+            values = [row[m.alias] for row in rows]
+            window = str(m.window_func or "").strip().lower()
+            kind = _SIBLING_WINDOWS[window]
+            if kind in {"rank", "dense_rank"}:
+                present = sorted((v for v in values if v is not None), reverse=True)
+                ranks: Dict[Any, int] = {}
+                for position, value in enumerate(present, start=1):
+                    ranks.setdefault(value, position if kind == "rank" else len(ranks) + 1)
+                for row, value in zip(rows, values):
+                    row[m.alias] = None if value is None else ranks[value]
+                continue
+            framed = window == "moving_avg" and (
+                m.window_frame_start is not None or m.window_frame_end is not None)
+            if framed:
+                first, last = m.window_frame_start, m.window_frame_end or 0
+                for index, row in enumerate(rows):
+                    low = 0 if first is None else max(0, index + first)
+                    frame = [v for v in values[low:max(low, index + last + 1)] if v is not None]
+                    row[m.alias] = float(sum(frame)) / len(frame) if frame else None
+                continue
+            total, count = None, 0
+            for row, value in zip(rows, values):
+                if value is not None:
+                    total, count = value if total is None else _add_exact(total, value), count + 1
+                row[m.alias] = total if kind == "sum" or total is None else float(total) / count
+
+    @property
+    def finishes_rows(self) -> bool:
+        """Whether :meth:`finish_rows` changes anything."""
+        return bool(self.column_formulas.formula_order) or any(
+            self.graph.scope[m.alias] == DependencyScope.SCOPE_GLOBAL_RANK for m in self.base_measures
+        )
+
+    def finish_rows(self, siblings: Sequence[Dict[str, Any]], syncing: Sequence[Set[str]] = ()) -> None:
+        """What needs the displayed rows: sibling windows, then the formulas over displayed columns.
+
+        ``siblings`` are one node's children in display order. ``syncing`` has, per row, the columns that
+        are still being recomputed; a formula over one of them is syncing too.
+        """
+        if not self.finishes_rows:
+            return
+        self.apply_sibling_windows(siblings)
+        for index, row in enumerate(siblings):
+            pending = syncing[index] if syncing else set()
+            for alias in self.column_formulas.formula_order:
+                m = self.column_formulas.by_alias[alias]
+                refs = [ref.strip() for ref in _BRACKET_REF_RE.findall(str(m.expression or ""))]
+                if pending.intersection(refs):
+                    pending.add(alias)
+                if not any(ref in pending and ref not in row for ref in refs):
+                    row[alias] = self.column_formulas.evaluate_formula(alias, {ref: row.get(ref) for ref in refs})
+
     def materialize_row_scalars(
         self,
         group: GroupSufficientStats,
@@ -928,57 +1200,42 @@ class ExactMeasureEngine:
         grand_total_group: Optional[GroupSufficientStats] = None,
         parent_group: Optional[GroupSufficientStats] = None,
     ) -> Dict[str, Any]:
-        """Materialize scalar values (base measures, formulas, and window ratios)."""
-        result: Dict[str, Any] = {}
-        active_col_keys = list(col_keys) if col_keys else [""]
+        """One group's output columns: base measures, formulas and percentages (no sibling windows)."""
+        shown = self.windowed_values(
+            self.raw_values(group, col_keys),
+            grand_total=self.raw_values(grand_total_group, col_keys),
+            parent=self.raw_values(parent_group, col_keys),
+        )
+        return {col_id: value for values in shown.values() for col_id, value in values.items()}
 
-        # Precompute Grand Total base values for SCOPE_GRAND_TOTAL window ratios.
-        gt_base: Dict[Tuple[str, str], Any] = {}
-        if grand_total_group is not None:
-            for ck in active_col_keys:
-                for m in self.base_measures:
-                    cell = grand_total_group.cells.get((ck, m.alias))
-                    gt_base[(ck, m.alias)] = cell.value() if cell is not None else None
 
-        # Precompute row totals across pivot columns for SCOPE_ROW_TOTAL ratios.
-        row_totals: Dict[str, Any] = {}
-        if len(active_col_keys) > 1 or (len(active_col_keys) == 1 and active_col_keys[0] != ""):
-            for m in self.base_measures:
-                agg = str(m.agg or "sum").strip().lower()
-                if agg in _EXTENSIVE_AGGS:
-                    total_val: Any = None
-                    for ck in active_col_keys:
-                        c = group.cells.get((ck, m.alias))
-                        v = c.value() if c is not None else None
-                        if v is not None:
-                            total_val = v if total_val is None else _add_exact(total_val, v)
-                    row_totals[m.alias] = total_val
+class GroupValues:
+    """Output values of a set of groups at one revision. Each group's raw values are computed once."""
 
-        for ck in active_col_keys:
-            prefix = f"{ck}_" if ck else ""
-            local_scalars: Dict[str, Any] = {}
+    def __init__(
+        self, engine: ExactMeasureEngine, groups: Mapping[str, GroupSufficientStats], col_keys: Sequence[str]
+    ) -> None:
+        self._engine = engine
+        self._groups = groups
+        self._col_keys = list(col_keys)
+        self._raw: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
-            # 1. Base measures
-            for m in self.base_measures:
-                cell = group.cells.get((ck, m.alias))
-                raw_val = cell.value() if cell is not None else None
-                scope = self.graph.scope[m.alias]
-                if scope == DependencyScope.SCOPE_GRAND_TOTAL:
-                    val = _percent_ratio(raw_val, gt_base.get((ck, m.alias)))
-                elif scope == DependencyScope.SCOPE_ROW_TOTAL:
-                    val = _percent_ratio(raw_val, row_totals.get(m.alias))
-                elif scope == DependencyScope.SCOPE_PARENT:
-                    parent_cell = parent_group.cells.get((ck, m.alias)) if parent_group else None
-                    val = _percent_ratio(raw_val, parent_cell.value() if parent_cell is not None else None)
-                else:
-                    val = raw_val
-                local_scalars[m.alias] = val
-                result[f"{prefix}{m.alias}"] = val
+    def raw(self, path: str) -> Dict[str, Dict[str, Any]]:
+        """Values before percentages, per pivot column and measure."""
+        values = self._raw.get(path)
+        if values is None:
+            values = self._raw[path] = self._engine.raw_values(self._groups.get(path), self._col_keys)
+        return values
 
-            # 2. Topological AST formulas
-            for f_alias in self.graph.formula_order:
-                f_val = self.graph.evaluate_formula(f_alias, local_scalars)
-                local_scalars[f_alias] = f_val
-                result[f"{prefix}{f_alias}"] = f_val
+    def shown(self, path: str) -> Dict[str, Dict[str, Any]]:
+        """Values as displayed, per pivot column and output column id."""
+        group = self._groups.get(path)
+        parent = group.parent_path if group is not None else None
+        return self._engine.windowed_values(
+            self.raw(path),
+            grand_total=self.raw(GRAND_TOTAL_CANONICAL_PATH),
+            parent=self.raw(parent) if parent is not None else {},
+        )
 
-        return result
+    def row(self, path: str) -> Dict[str, Any]:
+        return {col_id: value for values in self.shown(path).values() for col_id, value in values.items()}

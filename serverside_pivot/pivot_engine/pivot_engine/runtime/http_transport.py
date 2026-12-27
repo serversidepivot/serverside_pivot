@@ -1037,6 +1037,7 @@ def register_runtime_http_transport(
         from .subscription_service import (
             build_pivot_spec_from_subscription_state,
             build_viewport_window_from_payload,
+            stream_cadence_ms,
         )
 
         envelope = body if isinstance(body, dict) else {}
@@ -1071,7 +1072,6 @@ def register_runtime_http_transport(
         viewport = build_viewport_window_from_payload(payload, state)
         baseline_id = payload.get("baselineId") or payload.get("snapshotId")
         known_rev = payload.get("knownRevision")
-        poll_interval_ms = max(25, min(5000, int(payload.get("intervalMs") or 100)))
 
         try:
             sub, initial_snapshot = gateway.subscription_service.broker.subscribe(
@@ -1090,6 +1090,8 @@ def register_runtime_http_transport(
                 content={"type": "ERROR", "code": SnapshotExpiredError.code, "message": str(exc)},
             )
 
+        gateway.subscription_service.broker.set_cadence(sub.subscription_id, stream_cadence_ms(payload) / 1000.0)
+
         def _format_sse(frame: Dict[str, Any]) -> str:
             event_name = "control" if frame.get("type") in {"AUTH_REVOKED", "INVALIDATE", "HEARTBEAT"} else "frame"
             seq_val = frame.get("seq")
@@ -1103,7 +1105,6 @@ def register_runtime_http_transport(
             yield _format_sse(initial_snapshot)
             async for frame in gateway.subscription_service.broker.stream_events(
                 sub.subscription_id,
-                poll_interval_seconds=poll_interval_ms / 1000.0,
                 is_disconnected=request.is_disconnected,
             ):
                 yield _format_sse(frame)

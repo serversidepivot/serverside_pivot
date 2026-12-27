@@ -87,6 +87,8 @@ The exports and types of `serverside_pivot` and `serverside_pivot/react` on npm.
 
 You can change the `/v1/runtime` and `/v1/ssrm` prefixes when you register the routes.
 
+**Live update interval:** `/v1/runtime/stream` takes `cadenceMs` in its body, the least time between two updates in milliseconds. The default is 100, and the server keeps the value between 25 and 5,000. `intervalMs` is the older name and still works. To change the interval of an open stream, post the action `set_cadence` with `subscriptionId` and `cadenceMs` to `/v1/runtime/subscription`. The answer has the value in use.
+
 **Protocol V1** is defined by [the request schema](../serverside_pivot/pivot_engine/pivot_engine/runtime/runtime-contract.schema.json) and [the response schema](../serverside_pivot/pivot_engine/pivot_engine/runtime/runtime-response.schema.json).
 
 **Not stable yet:** the contents of live-update frames, which have no schema, and the packaged API's `/pivot/*`, `/admin/*`, `/metrics` and `/_serverside_pivot/*` routes. They work, but may change in any release.

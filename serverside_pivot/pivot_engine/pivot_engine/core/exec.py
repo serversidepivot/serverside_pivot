@@ -621,6 +621,11 @@ def records(query: DetailQuery, resolve: Resolver) -> Any:
     return out
 
 
+def record_predicates(query: DetailQuery, schema: Any) -> Tuple[Any, ...]:
+    """The row filters :func:`records` applies, fitted to ``schema``."""
+    return tuple(_checked(query, schema).filters)
+
+
 def record_predicate(relation: Any, f: Any) -> Any:
     """The boolean expression of one IR filter over ``relation`` (exact core semantics: NULLs, case, sets)."""
     from .physical.union_all import _predicate

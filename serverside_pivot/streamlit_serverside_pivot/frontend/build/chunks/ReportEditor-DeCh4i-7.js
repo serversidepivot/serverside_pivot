@@ -1,4 +1,4 @@
-import { am as vl, aG as jl, j as l, I as S, aH as Sl, T as X, ar as Je, ao as Cl, a7 as T, aI as wl } from "./index-CvKUMfFJ.js";
+import { am as vl, aO as jl, j as l, I as S, aP as Sl, T as Q, ar as Ge, ao as Cl, a7 as T, aQ as wl } from "./index-oKyar2Ul.js";
 import { a as f } from "./charts-DthW1Q8W.js";
 const ne = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, Ye = [
   { value: "eq", label: "Equals" },
@@ -32,7 +32,7 @@ const ne = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(
   "_has_children",
   "_is_expanded",
   "__col_schema"
-]), _ = "default", me = "branch:", Ze = ["", "solid", "dashed", "dotted", "double"], Xe = (e = "") => ({ _id: ne(), field: e, operator: "eq", value: "", values: [] }), Re = () => ({ op: "AND", clauses: [] }), ml = () => ({ _id: ne(), label: "", condition: Re(), child: null }), ve = (e = {}) => {
+]), _ = "default", me = "branch:", Ze = ["", "solid", "dashed", "dotted", "double"], Qe = (e = "") => ({ _id: ne(), field: e, operator: "eq", value: "", values: [] }), Re = () => ({ op: "AND", clauses: [] }), ml = () => ({ _id: ne(), label: "", condition: Re(), child: null }), ve = (e = {}) => {
   const t = e && typeof e == "object" ? e : {}, n = Number(t.indent), i = Number(t.borderWidth), r = typeof t.borderStyle == "string" && Ze.includes(t.borderStyle) ? t.borderStyle : "";
   return {
     indent: Number.isFinite(n) && n >= 0 ? Math.floor(n) : "",
@@ -46,7 +46,7 @@ const ne = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(
     borderColor: typeof t.borderColor == "string" ? t.borderColor : "",
     borderWidth: Number.isFinite(i) && i > 0 ? Math.floor(i) : ""
   };
-}, G = (e = "") => ({
+}, J = (e = "") => ({
   _id: ne(),
   field: e,
   label: "",
@@ -64,13 +64,13 @@ const ne = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(
   operator: Ye.some((t) => t.value === e.operator) ? e.operator : "eq",
   value: e.value !== void 0 && e.value !== null ? String(e.value) : "",
   values: Array.isArray(e.values) ? e.values.map(String).filter(Boolean) : []
-}, Ie = (e) => ({
+}, Ne = (e) => ({
   op: e && e.op === "OR" ? "OR" : "AND",
   clauses: Array.isArray(e && e.clauses) ? e.clauses.map($l).filter(Boolean) : []
 }), $e = (e) => !e || typeof e != "object" ? null : {
   _id: typeof e._id == "string" ? e._id : ne(),
   label: typeof e.label == "string" ? e.label : "",
-  condition: Ie(e.condition),
+  condition: Ne(e.condition),
   sourceRowPath: Array.isArray(e.sourceRowPath) ? e.sourceRowPath.map(String).filter(Boolean) : [],
   sourcePathFields: Array.isArray(e.sourcePathFields) ? e.sourcePathFields.map(String).filter(Boolean) : [],
   child: e.child ? M(e.child) : null
@@ -83,7 +83,7 @@ function M(e) {
     condition: { op: "AND", clauses: [{ field: e.field || "", operator: "eq", value: i, values: [] }] },
     child: r
   })).filter(Boolean));
-  const n = e.filters && typeof e.filters == "object" ? Ie(e.filters) : null;
+  const n = e.filters && typeof e.filters == "object" ? Ne(e.filters) : null;
   return {
     _id: typeof e._id == "string" ? e._id : ne(),
     field: typeof e.field == "string" ? e.field : "",
@@ -98,7 +98,7 @@ function M(e) {
     branches: t
   };
 }
-const Ne = (e) => `${me}${e}`, Se = (e) => {
+const Ie = (e) => `${me}${e}`, Se = (e) => {
   if (typeof e != "string" || !e.startsWith(me)) return -1;
   const t = parseInt(e.slice(me.length), 10);
   return Number.isFinite(t) ? t : -1;
@@ -109,7 +109,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
       (i) => i && i.field && i.agg
     ).flatMap(
       /** @param {any} [config] @returns {any} */
-      (i) => i.agg === "formula" ? [i.field] : [`${i.field}_${i.agg}`, Je(i)]
+      (i) => i.agg === "formula" ? [i.field] : [`${i.field}_${i.agg}`, Ge(i)]
     )
   );
   return (e || []).filter(
@@ -125,7 +125,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
     /** @param {any} [config] @returns {any} */
     (n) => {
       if (!n || !n.field || !n.agg) return;
-      const i = n.agg === "formula" ? n.field : `${n.field}_${n.agg}`, r = t.some((a) => a.value === i) ? Je(n) : i, s = n.agg === "formula" ? n.label || T(n.field) : `${T(n.field)} (${wl(n.agg, n.weightField)})`;
+      const i = n.agg === "formula" ? n.field : `${n.field}_${n.agg}`, r = t.some((a) => a.value === i) ? Ge(n) : i, s = n.agg === "formula" ? n.label || T(n.field) : `${T(n.field)} (${wl(n.agg, n.weightField)})`;
       t.push({ value: r, label: s });
     }
   ), t;
@@ -139,7 +139,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
     }
     return `${n} ${i} ${t.value || "..."}`;
   }
-).join(` ${e.op} `), Qe = (e, t) => {
+).join(` ${e.op} `), Xe = (e, t) => {
   if (!e) return "";
   const n = (t || []).find(
     /** @param {any} [item] @returns {any} */
@@ -212,7 +212,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
       }
       C.set(d, A);
     }
-  }, I = (h, A, d = /* @__PURE__ */ new Set()) => {
+  }, N = (h, A, d = /* @__PURE__ */ new Set()) => {
     if (!h) return;
     const v = h._id || `${A}:${h.field || ""}`;
     if (d.has(v)) {
@@ -220,16 +220,16 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
       return;
     }
     const j = new Set(d);
-    j.add(v), h.field ? p.size > 0 && !p.has(h.field) && r.push(`Field "${T(h.field)}" at ${A} is no longer available.`) : r.push(`Missing field at ${A}.`), B(Ue(h), A), h.topN && !a && r.push(`Top-N at ${A} needs at least one measure selected.`), h.filters && !Fe(h.filters) ? r.push(`Level filter at ${A} has incomplete rules.`) : h.filters && !qe(h.filters, b) && r.push(`Level filter at ${A} does not match any loaded rows.`), h.defaultChild && I(h.defaultChild, `${A} > Default children`, j), (h.branches || []).forEach(
+    j.add(v), h.field ? p.size > 0 && !p.has(h.field) && r.push(`Field "${T(h.field)}" at ${A} is no longer available.`) : r.push(`Missing field at ${A}.`), B(Ue(h), A), h.topN && !a && r.push(`Top-N at ${A} needs at least one measure selected.`), h.filters && !Fe(h.filters) ? r.push(`Level filter at ${A} has incomplete rules.`) : h.filters && !qe(h.filters, b) && r.push(`Level filter at ${A} does not match any loaded rows.`), h.defaultChild && N(h.defaultChild, `${A} > Default children`, j), (h.branches || []).forEach(
       /** @param {any} [branch] @param {any} [index] @returns {any} */
       (x, D) => {
         const R = x.label && x.label.trim() ? x.label.trim() : `Row override ${D + 1}`, y = `${A} > ${R}`;
-        Fe(x.condition) ? qe(x.condition, b) || r.push(`Row override "${R}" does not match any loaded rows.`) : r.push(`Row override "${R}" needs a complete row rule.`), Array.isArray(x.sourcePathFields) && x.sourcePathFields.length > 0 && x.sourcePathFields[x.sourcePathFields.length - 1] !== h.field && r.push(`Row override "${R}" was created for another level and no longer points to this row path.`), Rl(x.sourceRowPath, b) || s.push(`Row override "${R}" points to a row path that is not in the current loaded rows.`), x.child && I(x.child, `${y} > Custom children`, j), x.child || s.push(`Row override "${R}" has no Custom children; it only renames the matching row.`);
+        Fe(x.condition) ? qe(x.condition, b) || r.push(`Row override "${R}" does not match any loaded rows.`) : r.push(`Row override "${R}" needs a complete row rule.`), Array.isArray(x.sourcePathFields) && x.sourcePathFields.length > 0 && x.sourcePathFields[x.sourcePathFields.length - 1] !== h.field && r.push(`Row override "${R}" was created for another level and no longer points to this row path.`), Rl(x.sourceRowPath, b) || s.push(`Row override "${R}" points to a row path that is not in the current loaded rows.`), x.child && N(x.child, `${y} > Custom children`, j), x.child || s.push(`Row override "${R}" has no Custom children; it only renames the matching row.`);
       }
     );
   };
-  return e ? I(e, "Level 1") : r.push("Report needs at least Level 1."), { errors: r, warnings: s, valid: r.length === 0 };
-}, Il = (e) => !e || !e.branchBadge ? `Level ${e ? e.levelNumber : 1}` : e.branchDepth === 0 ? `Override children ${e.branchBadge}` : `Override child level ${e.branchBadge}.${e.branchDepth + 1}`, re = (e, t) => {
+  return e ? N(e, "Level 1") : r.push("Report needs at least Level 1."), { errors: r, warnings: s, valid: r.length === 0 };
+}, Nl = (e) => !e || !e.branchBadge ? `Level ${e ? e.levelNumber : 1}` : e.branchDepth === 0 ? `Override children ${e.branchBadge}` : `Override child level ${e.branchBadge}.${e.branchDepth + 1}`, re = (e, t) => {
   let n = e;
   for (let i = 0; n && i < t.length; i += 1) {
     const r = t[i];
@@ -276,7 +276,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
       (s, a) => a === n ? $e(i(s)) : s
     )
   }
-), Nl = (e) => {
+), Il = (e) => {
   if (!e) return [];
   const t = [], n = (i, r) => {
     i && (t.push({
@@ -299,7 +299,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
           depth: r.depth + 1,
           badge: p
         }), s.child && n(s.child, {
-          nodePath: [...r.nodePath, Ne(a)],
+          nodePath: [...r.nodePath, Ie(a)],
           depth: r.depth + 2,
           levelNumber: r.levelNumber + 1,
           branchBadge: p,
@@ -321,13 +321,13 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
     branchBadge: null,
     branchDepth: 0
   }), t;
-}, le = (e = []) => e.join(">"), we = (e = [], t = []) => le(e) === le(t), Z = (e) => e == null ? "" : String(e), J = (e) => e ? e.type === "node" ? `node:${le(e.path)}` : e.type === "branch" ? `branch:${le(e.nodePath)}:${e.branchIndex}` : e.type === "rowPath" ? `rowPath:${le(e.nodePath)}:${e.field}:${Z(e.value)}` : "" : "", je = (e, t) => (e || []).find(
+}, le = (e = []) => e.join(">"), we = (e = [], t = []) => le(e) === le(t), Z = (e) => e == null ? "" : String(e), G = (e) => e ? e.type === "node" ? `node:${le(e.path)}` : e.type === "branch" ? `branch:${le(e.nodePath)}:${e.branchIndex}` : e.type === "rowPath" ? `rowPath:${le(e.nodePath)}:${e.field}:${Z(e.value)}` : "" : "", je = (e, t) => (e || []).find(
   /** @param {any} [item] @returns {any} */
   (n) => n.kind === "node" && we(n.nodePath, t)
 ) || null, el = (e, t, n) => (e || []).find(
   /** @param {any} [item] @returns {any} */
   (i) => i.kind === "branch" && we(i.nodePath, t) && i.branchIndex === n
-) || null, Ge = (e, t, n) => {
+) || null, Je = (e, t, n) => {
   if (!e || !t) return !1;
   const i = Z(n);
   return (e.condition && Array.isArray(e.condition.clauses) ? e.condition.clauses : []).some(
@@ -340,13 +340,13 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
   condition: {
     op: "AND",
     clauses: [{
-      ...Xe(e),
+      ...Qe(e),
       operator: "eq",
       value: Z(t),
       values: []
     }]
   },
-  child: G(i)
+  child: J(i)
 }), Pe = (e) => {
   if (!e) return null;
   try {
@@ -421,7 +421,7 @@ const Ne = (e) => `${me}${e}`, Se = (e) => {
     );
     return [...i, ...s];
   }
-  const n = je(e, [...t.nodePath, Ne(t.branchIndex)]);
+  const n = je(e, [...t.nodePath, Ie(t.branchIndex)]);
   return n ? [n] : [];
 }, H = (e, t = {}) => ({
   border: `1px solid ${e.border}`,
@@ -529,10 +529,10 @@ function te({
   ] });
 }
 function De({ condition: e, allFields: t, getFieldLabel: n = T, onSave: i, onClose: r, theme: s, title: a, description: p }) {
-  const [C, b] = f.useState(() => Ie(e)), B = H(s), I = f.useCallback(() => {
+  const [C, b] = f.useState(() => Ne(e)), B = H(s), N = f.useCallback(() => {
     b(
       /** @param {any} [prev] @returns {any} */
-      (d) => ({ ...d, clauses: [...d.clauses, Xe(t[0] || "")] })
+      (d) => ({ ...d, clauses: [...d.clauses, Qe(t[0] || "")] })
     );
   }, [t]), h = f.useCallback((d, v) => {
     b(
@@ -646,7 +646,7 @@ function De({ condition: e, allFields: t, getFieldLabel: n = T, onSave: i, onClo
                       /* @__PURE__ */ l.jsxs("div", { style: { flex: 1, display: "flex", flexDirection: "column", gap: "8px" }, children: [
                         /* @__PURE__ */ l.jsxs("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" }, children: [
                           /* @__PURE__ */ l.jsx(
-                            X,
+                            Q,
                             {
                               size: "sm",
                               "aria-label": "Filter field",
@@ -660,7 +660,7 @@ function De({ condition: e, allFields: t, getFieldLabel: n = T, onSave: i, onClo
                             }
                           ),
                           /* @__PURE__ */ l.jsx(
-                            X,
+                            Q,
                             {
                               size: "sm",
                               "aria-label": "Filter operator",
@@ -742,7 +742,7 @@ function De({ condition: e, allFields: t, getFieldLabel: n = T, onSave: i, onClo
               "button",
               {
                 type: "button",
-                onClick: I,
+                onClick: N,
                 style: {
                   ...W(s),
                   width: "100%",
@@ -812,7 +812,7 @@ function rl({ value: e, onChange: t, theme: n }) {
     /* @__PURE__ */ l.jsxs("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" }, children: [
       /* @__PURE__ */ l.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px", fontSize: "11px", color: n.textSec }, children: [
         "Border",
-        /* @__PURE__ */ l.jsx(X, { size: "sm", "aria-label": "Border", value: i.borderStyle, onChange: (a) => s({ borderStyle: a.target.value }), style: { ...r, width: "100%" }, children: Ze.map((a) => /* @__PURE__ */ l.jsx("option", { value: a, children: a || "None" }, a || "none")) })
+        /* @__PURE__ */ l.jsx(Q, { size: "sm", "aria-label": "Border", value: i.borderStyle, onChange: (a) => s({ borderStyle: a.target.value }), style: { ...r, width: "100%" }, children: Ze.map((a) => /* @__PURE__ */ l.jsx("option", { value: a, children: a || "None" }, a || "none")) })
       ] }),
       /* @__PURE__ */ l.jsxs("label", { style: { display: "flex", flexDirection: "column", gap: "5px", fontSize: "11px", color: n.textSec }, children: [
         "Border color",
@@ -935,7 +935,7 @@ function nl({
   );
 }
 function Vl({ item: e, selected: t, theme: n, sortByOptions: i, getFieldLabel: r = T, onSelect: s }) {
-  const a = e.node, p = Il(e), C = a.field ? r(a.field) : "Select field", b = Ue(a), B = Qe(a.sortBy, i);
+  const a = e.node, p = Nl(e), C = a.field ? r(a.field) : "Select field", b = Ue(a), B = Xe(a.sortBy, i);
   return /* @__PURE__ */ l.jsx("button", { type: "button", onClick: s, style: tl(n, t, e.depth), children: /* @__PURE__ */ l.jsxs("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px" }, children: [
     /* @__PURE__ */ l.jsxs("div", { style: { minWidth: 0, display: "flex", flexDirection: "column", gap: "7px" }, children: [
       /* @__PURE__ */ l.jsxs("div", { style: { display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }, children: [
@@ -985,7 +985,7 @@ function il({
   onDragOver: p,
   onDrop: C
 }) {
-  const b = e.node, B = b.field ? r(b.field) : "Select field", I = b.label && b.label.trim() ? b.label.trim() : B, h = Qe(b.sortBy, i);
+  const b = e.node, B = b.field ? r(b.field) : "Select field", N = b.label && b.label.trim() ? b.label.trim() : B, h = Xe(b.sortBy, i);
   return /* @__PURE__ */ l.jsxs(
     "button",
     {
@@ -1015,7 +1015,7 @@ function il({
               "Level ",
               e.levelNumber
             ] }),
-            /* @__PURE__ */ l.jsx("span", { style: { fontSize: "12px", fontWeight: 800, color: n.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: I })
+            /* @__PURE__ */ l.jsx("span", { style: { fontSize: "12px", fontWeight: 800, color: n.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: N })
           ] }),
           /* @__PURE__ */ l.jsxs("div", { style: { fontSize: "11px", color: n.textSec, marginTop: "3px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, children: [
             B,
@@ -1041,7 +1041,7 @@ function Kl({
   onRemove: C,
   onEditFilter: b,
   titleLabel: B = "Title",
-  canRemove: I = !0
+  canRemove: N = !0
 }) {
   const h = H(s), A = e && e.levelNumber ? `Level ${e.levelNumber}` : "Level", d = !!(t.filters && t.filters.clauses && t.filters.clauses.length > 0), j = [
     t.field ? i(t.field) : "Select field",
@@ -1071,7 +1071,7 @@ function Kl({
             children: "Apply"
           }
         ),
-        I && /* @__PURE__ */ l.jsxs("button", { type: "button", onClick: C, style: W(s, !1, !0), children: [
+        N && /* @__PURE__ */ l.jsxs("button", { type: "button", onClick: C, style: W(s, !1, !0), children: [
           /* @__PURE__ */ l.jsx(S.Delete, {}),
           " ",
           e && e.path && e.path.length === 0 ? "Clear report" : "Remove level"
@@ -1089,7 +1089,7 @@ function Kl({
           /* @__PURE__ */ l.jsxs("div", { children: [
             /* @__PURE__ */ l.jsx("div", { style: E(s), children: "Break Down By" }),
             /* @__PURE__ */ l.jsxs(
-              X,
+              Q,
               {
                 size: "sm",
                 "aria-label": "Break down by",
@@ -1136,7 +1136,7 @@ function Kl({
                 }
               ),
               /* @__PURE__ */ l.jsx(
-                X,
+                Q,
                 {
                   size: "sm",
                   "aria-label": "Sort by",
@@ -1255,7 +1255,7 @@ function Kl({
     )
   ] });
 }
-function Gl({
+function Jl({
   draft: e,
   allFields: t,
   getFieldLabel: n = T,
@@ -1265,7 +1265,7 @@ function Gl({
   onApply: a,
   onCancel: p
 }) {
-  const [C, b] = f.useState(null), [B, I] = f.useState(!1), h = e && e.child ? e.child : G(""), A = Array.isArray(e && e.selectedPath) ? e.selectedPath : [], d = re(h, A) || h, v = !!(d.filters && d.filters.clauses && d.filters.clauses.length > 0), j = Ee(h, e.childLevelNumber || 2), x = Math.max(0, A.length), D = (e && Number.isFinite(Number(e.childLevelNumber)) ? Number(e.childLevelNumber) : 2) + A.length, R = H(r), y = [
+  const [C, b] = f.useState(null), [B, N] = f.useState(!1), h = e && e.child ? e.child : J(""), A = Array.isArray(e && e.selectedPath) ? e.selectedPath : [], d = re(h, A) || h, v = !!(d.filters && d.filters.clauses && d.filters.clauses.length > 0), j = Ee(h, e.childLevelNumber || 2), x = Math.max(0, A.length), D = (e && Number.isFinite(Number(e.childLevelNumber)) ? Number(e.childLevelNumber) : 2) + A.length, R = H(r), y = [
     d.field ? n(d.field) : "Select field",
     e.title && e.title.trim() ? `Title: ${e.title.trim()}` : null,
     d.topN ? `Top ${d.topN}` : null,
@@ -1290,7 +1290,7 @@ function Gl({
         /** @param {any} [node] @returns {any} */
         ($) => ({
           ...$,
-          defaultChild: $.defaultChild || G("")
+          defaultChild: $.defaultChild || J("")
         })
       ),
       selectedPath: c
@@ -1406,7 +1406,7 @@ function Gl({
             /* @__PURE__ */ l.jsxs("div", { children: [
               /* @__PURE__ */ l.jsx("div", { style: E(r), children: "Break Down By" }),
               /* @__PURE__ */ l.jsxs(
-                X,
+                Q,
                 {
                   size: "sm",
                   "aria-label": "Break down by",
@@ -1441,7 +1441,7 @@ function Gl({
                   }
                 ),
                 /* @__PURE__ */ l.jsx(
-                  X,
+                  Q,
                   {
                     size: "sm",
                     "aria-label": "Sort by",
@@ -1503,7 +1503,7 @@ function Gl({
                   "button",
                   {
                     type: "button",
-                    onClick: () => I(!0),
+                    onClick: () => N(!0),
                     style: H(r, {
                       flex: 1,
                       display: "flex",
@@ -1597,12 +1597,12 @@ function Gl({
             });
           })
         ),
-        onClose: () => I(!1)
+        onClose: () => N(!1)
       }
     )
   ] });
 }
-function Jl({
+function Gl({
   item: e,
   branch: t,
   theme: n,
@@ -1687,7 +1687,7 @@ function Jl({
     )
   ] });
 }
-function Xl({
+function Ql({
   reportDef: e,
   setReportDef: t,
   availableFields: n,
@@ -1699,7 +1699,7 @@ function Xl({
   setColFields: C,
   setValConfigs: b,
   savedReports: B,
-  setSavedReports: I,
+  setSavedReports: N,
   activeReportId: h,
   setActiveReportId: A,
   showNotification: d,
@@ -1713,7 +1713,7 @@ function Xl({
   ), O = f.useMemo(
     () => Fl(n, a),
     [n, a]
-  ), Q = f.useCallback(
+  ), X = f.useCallback(
     (o) => vl(o, i),
     [i]
   ), fe = f.useMemo(
@@ -1730,7 +1730,7 @@ function Xl({
         return { ...w, root: P };
       }
     );
-  }, [t]), U = f.useMemo(() => Nl(g), [g]), N = f.useMemo(() => Ee(g), [g]), oe = f.useMemo(
+  }, [t]), U = f.useMemo(() => Il(g), [g]), I = f.useMemo(() => Ee(g), [g]), oe = f.useMemo(
     () => Ol(U, y),
     [U, y]
   );
@@ -1758,15 +1758,15 @@ function Xl({
     if (!w) return !1;
     const m = Array.isArray(w.branches) ? w.branches : [], P = m.findIndex(
       /** @param {any} [branch] @returns {any} */
-      (ae) => Ge(ae, o.field, o.value)
-    ), L = P >= 0 ? m[P] : null, ye = L && L.child ? L.child : w.defaultChild || G(""), K = Z(o.label || o.value);
+      (ae) => Je(ae, o.field, o.value)
+    ), L = P >= 0 ? m[P] : null, ye = L && L.child ? L.child : w.defaultChild || J(""), K = Z(o.label || o.value);
     return $({
       request: o,
       nodePath: u,
       branchIndex: P,
       rowLabel: K,
       title: L && L.label ? L.label : K,
-      child: Pe(ye) || G(""),
+      child: Pe(ye) || J(""),
       selectedPath: [],
       childLevelNumber: Number.isFinite(Number(o.levelNumber)) ? Number(o.levelNumber) + 1 : 2
     }), k({ type: "node", path: u }), !0;
@@ -1797,7 +1797,7 @@ function Xl({
         Oe(v) || (se.current = !1);
         return;
       }
-      if (J(v) === J(y)) {
+      if (G(v) === G(y)) {
         se.current = !1, he();
         return;
       }
@@ -1817,7 +1817,7 @@ function Xl({
       (m) => ge(m, o, u, () => w)
     );
   }, [F]), ol = f.useCallback((o) => {
-    const u = G(o);
+    const u = J(o);
     F(u), $(null), k({ type: "node", path: [] });
   }, [F]);
   f.useCallback((o, u) => {
@@ -1829,7 +1829,7 @@ function Xl({
         /** @param {any} [node] @returns {any} */
         (m) => ({
           ...m,
-          defaultChild: G("")
+          defaultChild: J("")
         })
       )
     ), k({ type: "node", path: [...o, _] });
@@ -1857,10 +1857,10 @@ function Xl({
         /** @param {any} [branch] @returns {any} */
         (P) => ({
           ...P,
-          child: G(O[0] || "")
+          child: J(O[0] || "")
         })
       )
-    ), k({ type: "node", path: [...o, Ne(u)] });
+    ), k({ type: "node", path: [...o, Ie(u)] });
   }, [O, F]), dl = f.useCallback((o, u) => {
     F(
       /** @param {any} [prevRoot] @returns {any} */
@@ -1937,8 +1937,8 @@ function Xl({
       k({ type: "node", path: o.nodePath });
     }
   }, []), xl = f.useCallback(() => {
-    if (!g || !N.length) return;
-    const o = N[N.length - 1];
+    if (!g || !I.length) return;
+    const o = I[I.length - 1];
     if (!o || !o.node || !o.node.field) return;
     const u = [...o.path, _];
     $(null), F(
@@ -1949,11 +1949,11 @@ function Xl({
         /** @param {any} [node] @returns {any} */
         (m) => ({
           ...m,
-          defaultChild: m.defaultChild || G("")
+          defaultChild: m.defaultChild || J("")
         })
       )
     ), k({ type: "node", path: u });
-  }, [N, g, F]), fl = f.useCallback((o, u) => {
+  }, [I, g, F]), fl = f.useCallback((o, u) => {
     o === null || o === u || (F(
       /** @param {any} [prevRoot] @returns {any} */
       (w) => ll(w, o, u)
@@ -1977,7 +1977,7 @@ function Xl({
     }, P = (K) => {
       const ae = Array.isArray(K.branches) ? K.branches : [], He = ae.findIndex(
         /** @param {any} [branch] @returns {any} */
-        (be) => Ge(be, o.field, o.value)
+        (be) => Je(be, o.field, o.value)
       );
       return He >= 0 ? {
         ...K,
@@ -2005,7 +2005,7 @@ function Xl({
       return;
     }
     const o = `report-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, u = D.trim() || `Report ${(B || []).length + 1}`;
-    I([
+    N([
       ...B || [],
       {
         id: o,
@@ -2015,7 +2015,7 @@ function Xl({
         createdAt: (/* @__PURE__ */ new Date()).toISOString()
       }
     ]), A(o), R(""), d && d(`Report "${u}" saved`, "info");
-  }, [p, a, e, D, q, g, B, A, I, d]);
+  }, [p, a, e, D, q, g, B, A, N, d]);
   return /* @__PURE__ */ l.jsxs("div", { style: { display: "flex", flexDirection: "column", gap: "18px", padding: "2px 0 8px" }, children: [
     (B || []).length > 0 && /* @__PURE__ */ l.jsxs("div", { children: [
       /* @__PURE__ */ l.jsxs("div", { style: E(r), children: [
@@ -2048,7 +2048,7 @@ function Xl({
                 {
                   type: "button",
                   onClick: (u) => {
-                    u.stopPropagation(), I(
+                    u.stopPropagation(), N(
                       /** @param {any} [prev] @returns {any} */
                       (w) => (w || []).filter(
                         /** @param {any} [current] @returns {any} */
@@ -2094,11 +2094,11 @@ function Xl({
             {
               type: "button",
               onClick: xl,
-              disabled: !N.length || !N[N.length - 1].node.field,
+              disabled: !I.length || !I[I.length - 1].node.field,
               style: {
                 ...W(r, !1, !1),
-                opacity: !N.length || !N[N.length - 1].node.field ? 0.5 : 1,
-                pointerEvents: !N.length || !N[N.length - 1].node.field ? "none" : "auto"
+                opacity: !I.length || !I[I.length - 1].node.field ? 0.5 : 1,
+                pointerEvents: !I.length || !I[I.length - 1].node.field ? "none" : "auto"
               },
               children: [
                 /* @__PURE__ */ l.jsx(S.Add, {}),
@@ -2107,16 +2107,16 @@ function Xl({
             }
           )
         ] }),
-        children: g ? /* @__PURE__ */ l.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "8px" }, children: N.map(
+        children: g ? /* @__PURE__ */ l.jsx("div", { style: { display: "flex", flexDirection: "column", gap: "8px" }, children: I.map(
           /** @param {any} [item] @returns {any} */
           (o) => /* @__PURE__ */ l.jsx(
             il,
             {
               item: o,
-              selected: !c && J(y) === J({ type: "node", path: o.path }),
+              selected: !c && G(y) === G({ type: "node", path: o.path }),
               theme: r,
               sortByOptions: fe,
-              getFieldLabel: Q,
+              getFieldLabel: X,
               onSelect: () => ul(o.path),
               onDragStart: (
                 /** @param {any} [event] @returns {any} */
@@ -2142,7 +2142,7 @@ function Xl({
           /* @__PURE__ */ l.jsxs("div", { children: [
             /* @__PURE__ */ l.jsx("div", { style: E(r), children: "Break Down By" }),
             /* @__PURE__ */ l.jsxs(
-              X,
+              Q,
               {
                 size: "sm",
                 "aria-label": "Level 1 field",
@@ -2155,7 +2155,7 @@ function Xl({
                   /* @__PURE__ */ l.jsx("option", { value: "", children: "Select field..." }),
                   O.map(
                     /** @param {any} [field] @returns {any} */
-                    (o) => /* @__PURE__ */ l.jsx("option", { value: o, children: Q(o) }, o)
+                    (o) => /* @__PURE__ */ l.jsx("option", { value: o, children: X(o) }, o)
                   )
                 ]
               }
@@ -2178,7 +2178,7 @@ function Xl({
             ql,
             {
               item: o,
-              selected: !c && J(y) === J({
+              selected: !c && G(y) === G({
                 type: "branch",
                 nodePath: o.nodePath,
                 branchIndex: o.branchIndex
@@ -2191,10 +2191,10 @@ function Xl({
             Vl,
             {
               item: o,
-              selected: !c && J(y) === J({ type: "node", path: o.nodePath }),
+              selected: !c && G(y) === G({ type: "node", path: o.nodePath }),
               theme: r,
               sortByOptions: fe,
-              getFieldLabel: Q,
+              getFieldLabel: X,
               onSelect: () => Te(o)
             },
             `outline-node:${le(o.nodePath)}:${o.node._id}`
@@ -2211,11 +2211,11 @@ function Xl({
         description: "Configure Custom children for the row gear you clicked.",
         icon: /* @__PURE__ */ l.jsx(S.Settings, {}),
         children: /* @__PURE__ */ l.jsx(
-          Gl,
+          Jl,
           {
             draft: c,
             allFields: O,
-            getFieldLabel: Q,
+            getFieldLabel: X,
             sortByOptions: fe,
             theme: r,
             onChange: $,
@@ -2236,13 +2236,13 @@ function Xl({
         children: /* @__PURE__ */ l.jsx(
           Kl,
           {
-            item: N.find(
+            item: I.find(
               /** @param {any} [item] @returns {any} */
               (o) => we(o.path, y.path)
             ) || (oe ? { ...oe, path: oe.nodePath } : { path: y.path, levelNumber: y.path.length + 1 }),
             node: ee.node,
             allFields: O,
-            getFieldLabel: Q,
+            getFieldLabel: X,
             sortByOptions: fe,
             theme: r,
             onUpdate: (
@@ -2266,7 +2266,7 @@ function Xl({
         description: "Override applies to this row only. Configure its rule and Custom children.",
         icon: /* @__PURE__ */ l.jsx(S.Settings, {}),
         children: /* @__PURE__ */ l.jsx(
-          Jl,
+          Gl,
           {
             item: oe,
             branch: ee.branch,
@@ -2341,7 +2341,7 @@ function Xl({
       {
         condition: ke.condition,
         allFields: O,
-        getFieldLabel: Q,
+        getFieldLabel: X,
         theme: r,
         onSave: (
           /** @param {any} [nextCondition] @returns {any} */
@@ -2364,7 +2364,7 @@ function Xl({
           description: "Rows that don't match are grouped into 'Others' to keep totals intact. Applies to this level and all its children.",
           condition: o.filters || Re(),
           allFields: O,
-          getFieldLabel: Q,
+          getFieldLabel: X,
           theme: r,
           onSave: (
             /** @param {any} [nextCondition] @returns {any} */
@@ -2382,5 +2382,5 @@ function Xl({
   ] });
 }
 export {
-  Xl as ReportEditor
+  Ql as ReportEditor
 };
