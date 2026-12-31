@@ -10,7 +10,7 @@
   "dependencies": {
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "serverside_pivot": "0.4.4",
+    "serverside_pivot": "0.5.0",
     "xlsx": "npm:@e965/xlsx@0.20.3"
   },
   "devDependencies": {
