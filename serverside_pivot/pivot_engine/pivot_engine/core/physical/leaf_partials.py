@@ -172,7 +172,7 @@ def _provider(raw: Any, plan: LogicalPlan, *, split: bool = False) -> AggregateP
         metrics = {f"__cell{len(keys)}_{n}": _merged(
             cube, indices[s.field], aggs[s.field], _member_condition(cube, schema, plan.query.columns, tuple(member)))
             for n, s, member in entries}
-        return cube.group_by(list(keys)).aggregate(**metrics)
+        return cube.group_by(list(keys)).aggregate(**metrics) if keys else cube.aggregate(**metrics)
 
     def eligible_records(keys: Sequence[str], restriction: Restriction) -> Any:
         return eligible(partial_records(keys, restriction))

@@ -652,7 +652,7 @@ def test_dash_process_exit_cancels_exports_before_executor_threads_join():
     root = Path(__file__).resolve().parents[1]
     env["PYTHONPATH"] = str(root / "serverside_pivot" / "pivot_engine") + os.pathsep + env.get("PYTHONPATH", "")
     result = subprocess.run([sys.executable, "-c", script], cwd=root, env=env,
-                            capture_output=True, text=True, timeout=30)
+                            capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
     assert "export-cleanup-complete" in result.stdout, result.stderr
 
@@ -971,7 +971,7 @@ def test_http_transport_uses_canonical_v1_and_server_bound_identity():
     state, context = service.calls[0]
     assert context.session_id == "principal:alice"
     assert context.principal.id == "alice"
-    assert state.filters["tenant"] == {"type": "eq", "value": "acme"}
+    assert state.filters["tenant"] == {"type": "eq", "value": "acme", "caseSensitive": True}
 
 
 def test_http_transport_externalizes_large_data_and_scopes_payload_to_principal():

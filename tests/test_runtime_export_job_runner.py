@@ -837,15 +837,16 @@ def test_grouped_export_without_pivot_columns_contains_every_group(tmp_path, lay
         adapter.controller.close()
 
 
+@pytest.mark.parametrize("view", [
+    {}, {"view_mode": "report", "report_def": {"root": {"field": "region", "topN": 2}}}], ids=["pivot", "report"])
 @pytest.mark.parametrize("change, code", [
-    ({"val_configs": [{"field": "sales", "agg": "sum", "windowFn": "percent_of_grand_total"}]}, "export_unsupported_calculation"),
     ({"val_configs": [{"field": "sales", "agg": "sum"}, {"field": "f1", "agg": "formula", "formula": "sales * 2"}]},
      "export_unsupported_calculation"),
     ({"measure_axis": {"placement": "rows", "labelField": "Measure Name", "members": []}}, "export_unsupported_layout"),
-    ({"col_fields": [], "view_mode": "report"}, "export_unsupported_layout"),
+    ({"col_fields": [], "view_mode": "tree"}, "export_unsupported_layout"),
     ({"col_fields": ["day"]}, "export_too_many_columns"),
 ])
-def test_refused_export_says_why(tmp_path, change, code):
+def test_refused_export_says_why(tmp_path, change, code, view):
     """The job keeps a code that the grid turns into a sentence, instead of a bare "failed"."""
     import pyarrow as pa
     from pivot_engine import create_tanstack_adapter
@@ -857,7 +858,7 @@ def test_refused_export_says_why(tmp_path, change, code):
         tmp_path, adapter, governor=adapter.controller.resource_governor)
     state = PivotViewState(**{
         "row_fields": ["region"], "val_configs": [{"field": "sales", "agg": "sum"}],
-        "export_request": {"format": "csv", "allRows": True}, **change})
+        "export_request": {"format": "csv", "allRows": True}, **view, **change})
     try:
         runner.start(job, context, state)
         done = wait_for(lambda: (item := snapshot(store)).phase in {"completed", "failed"} and item, timeout=10)
@@ -1008,30 +1009,47 @@ def test_empty_bounded_export_preserves_column_headers(tmp_path, fmt, all_rows):
 
 
 @pytest.mark.parametrize("fmt", ["csv", "xlsx"])
-@pytest.mark.parametrize("window_fn", ["percent_of_grand_total", " PERCENT_OF_TOTAL ", "percent_of_col", "percent_of_row"])
-def test_bounded_export_rejects_normalized_window_functions_before_native_execution(tmp_path, monkeypatch, fmt, window_fn):
+@pytest.mark.parametrize("columns", [[], ["year"]])
+@pytest.mark.parametrize("layout", [{}, {"layout_mode": "tabular", "show_subtotals": False}])
+def test_a_whole_table_export_has_the_shares_of_the_whole_table(tmp_path, fmt, columns, layout):
+    """Although it is read page by page (REQ-AGG-011)."""
     import pyarrow as pa
     from pivot_engine import create_tanstack_adapter
+
+    regions = [f"R{i:03d}" for i in range(150)]
+    records = [(region, year, float(i * 7 % 23 - 4))
+               for i, region in enumerate(regions) for year in (1, 2) if (i + year) % 5]
     adapter = create_tanstack_adapter(backend_uri=":memory:")
-    adapter.controller.load_data_from_arrow("sales", pa.table({
-        "region": [f"R{i:04d}" for i in range(350)], "sales": [1.0] * 350,
-    }))
-    native_calls = []
-    original = adapter.controller.run_pivot_async
-    async def execute(*args, **kwargs):
-        native_calls.append(True)
-        return await original(*args, **kwargs)
-    monkeypatch.setattr(adapter.controller, "run_pivot_async", execute)
-    runner, store, payloads, governor, service, context, job = setup_runner(tmp_path, adapter, governor=adapter.controller.resource_governor)
-    state = PivotViewState(row_fields=["region"], val_configs=[{"field": "sales", "agg": "sum", "windowFn": window_fn}],
-                           layout_mode="tabular", show_subtotals=False, show_col_totals=False,
-                           export_request={"format": fmt, "allRows": True})
+    adapter.controller.load_data_from_arrow("sales", pa.table(dict(zip(("region", "year", "sales"), zip(*records)))))
+
+    def of(region, year):
+        return [value for r, y, value in records if region in (None, r) and year in (None, y)]
+
+    def expected(region):
+        shares = []
+        for year in (1, 2) if columns else (None,):
+            cell, total, column, row = of(region, year), of(None, None), of(None, year), of(region, None)
+            shares += [sum(cell) / sum(total), (sum(cell) / len(cell)) / (sum(column) / len(column)),
+                       max(cell) / max(row) if max(row) else None] if cell else [None, None, None]
+        return shares
+
+    runner, store, payloads, _, _, context, job = setup_runner(
+        tmp_path, adapter, governor=adapter.controller.resource_governor)
+    state = PivotViewState(
+        row_fields=["region"], col_fields=columns, show_col_totals=True, show_row_totals=True,
+        val_configs=[{"field": "sales", "agg": agg, "windowFn": window, "alias": agg} for agg, window in (
+            ("sum", "percent_of_grand_total"), ("avg", "percent_of_col"), ("max", "percent_of_row"))],
+        export_request={"format": fmt, "allRows": True}, **layout)
     try:
         runner.start(job, context, state)
-        done = wait_for(lambda: (item := snapshot(store)).phase in {"completed", "failed"} and item)
-        assert native_calls == []
-        assert done.phase == "failed" and done.payload_ref is None
-        assert list(tmp_path.iterdir()) == []
+        done = wait_for(lambda: (item := snapshot(store)).phase in {"completed", "failed"} and item, timeout=20)
+        assert (done.phase, done.error_code) == ("completed", None)
+        path = payloads.get(done.payload_ref["id"]).file_path
+        _, *rows = read_csv_export(path) if fmt == "csv" else read_xlsx_export(path)
+        assert [row[0] for row in rows] == [*regions, "Grand Total"]
+        for region, *cells in rows:
+            shares = [float(cell) if cell not in ("", None) else None for cell in cells]
+            assert shares == pytest.approx(expected(None if region == "Grand Total" else region)), region
     finally:
         runner.close()
         payloads.clear()

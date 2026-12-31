@@ -136,18 +136,3 @@ export function displayRowKey(row: RowLike): string | null {
 export function rowIdentity(row: RowLike): string {
     return canonicalRowKey(row) || displayRowKey(row) || '';
 }
-
-/** Display keys shared by more than one canonical row in a frame (they cannot identify a row). */
-export function ambiguousDisplayKeys(rows: RowLike[]): Set<string> {
-    const owners = new Map<string, string>();
-    const ambiguous = new Set<string>();
-    for (const row of rows) {
-        const display = displayRowKey(row);
-        const canonical = canonicalRowKey(row);
-        if (display === null || !canonical) continue;
-        const owner = owners.get(display);
-        if (owner === undefined) owners.set(display, canonical);
-        else if (owner !== canonical) ambiguous.add(display);
-    }
-    return ambiguous;
-}

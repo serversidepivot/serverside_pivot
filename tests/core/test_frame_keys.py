@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+import ibis
 import pyarrow as pa
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -46,9 +47,13 @@ def test_columnar_keys_equal_the_codec(frame):
         assert record["dims"] == {k: raw[k] for k in frame.rows[:depth]}
 
 
-def test_negative_zero_keeps_its_own_encoding():
-    frame = ResultFrame(table=pa.table({"f": pa.array([0.0, -0.0, 0.0]), "m": [1, 2, 3],
-                                        DEPTH: pa.array([1, 1, 1], type=pa.int16())}), rows=("f",), measures=("m",))
-    keys = [r["key"] for r in frame.records()]
-    assert keys == [CanonicalPathCodec.encode([0.0]), CanonicalPathCodec.encode([-0.0]), CanonicalPathCodec.encode([0.0])]
-    assert keys[0] != keys[1]
+def test_zero_has_one_key_whatever_its_sign():
+    """A database keeps 0.0 and -0.0 in one group, and names it after either of them."""
+    con = ibis.duckdb.connect()
+    zeros = con.sql("SELECT f, count(*) AS n FROM (VALUES (-0.0::DOUBLE), (0.0::DOUBLE)) v(f) GROUP BY f")
+    assert zeros.to_pyarrow().to_pydict()["n"] == [2]
+
+    for first, second in (0.0, -0.0), (-0.0, 0.0):
+        frame = ResultFrame(table=pa.table({"f": pa.array([first, second]), "m": [1, 2],
+                                            DEPTH: pa.array([1, 1], type=pa.int16())}), rows=("f",), measures=("m",))
+        assert {record["key"] for record in frame.records()} == {CanonicalPathCodec.encode([0.0])}

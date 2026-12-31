@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable
+from typing import Any, Callable, Dict, Iterable
 
 import pyarrow as pa
 
+from pivot_engine import PivotRuntimeService, register_pivot_app, register_runtime_http_transport
 from pivot_engine.runtime.dataset_authorization import RuntimeDatasetAuthorizer
 
 TABLE = "sales"
@@ -69,6 +70,42 @@ def claims_authorizer() -> RuntimeDatasetAuthorizer:
             }
         }
     )
+
+
+def live_endpoints(
+    adapter: Any, policy: RuntimeDatasetAuthorizer, user: Callable[[], Any], *, mutations: Any = None
+) -> Dict[str, Callable[..., tuple[int, Any]]]:
+    """The live endpoint of a FastAPI host and of a Dash host, for the signed-in ``user()``.
+
+    Each one sends a command, ``send(table, action, payload, state)``, and returns ``(status, answer)``.
+    """
+    from dash import Dash, html
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from serverside_pivot import DashTanstackPivot
+
+    service = PivotRuntimeService(adapter_getter=lambda: adapter)
+    api = FastAPI()
+    register_runtime_http_transport(
+        api, lambda: service, current_user_dependency=lambda: user(), dataset_authorizer=policy,
+        mutation_authorizer=mutations)
+    dash = Dash(__name__)
+    dash.layout = html.Div([DashTanstackPivot(id="pivot", table="trades", serverSide=True)])
+    register_pivot_app(dash, adapter_getter=lambda: adapter, pivot_id="pivot", runtime_dataset_authorizer=policy,
+                       runtime_principal_getter=lambda _request: user())
+    fast, flask = TestClient(api), dash.server.test_client()
+
+    def of_react(table, action, payload=None, state=None):
+        answer = fast.post("/v1/runtime/subscription", json={
+            "table": table, "action": action, "payload": payload or {}, "state": state or {}})
+        return answer.status_code, answer.json()
+
+    def of_dash(table, action, payload=None, state=None):
+        answer = flask.post("/_serverside_pivot/subscription", json={
+            "pivotId": "pivot", "table": table, "action": action, "payload": payload or {}, "state": state or {}})
+        return answer.status_code, answer.get_json()
+
+    return {"fastapi": of_react, "dash": of_dash}
 
 
 def _flatten(value: Any) -> str:

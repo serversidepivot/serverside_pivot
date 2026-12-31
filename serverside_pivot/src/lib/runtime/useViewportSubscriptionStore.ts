@@ -7,17 +7,21 @@
  * - Per-Cell Granular Subscription: each rendered leaf cell subscribes ONLY to its own
  *   `cellKey = `${rowId}::${colId}`` so ticking 3 cells triggers 3 leaf re-renders, never a
  *   full-table re-render.
+ * - One state on the screen: the live figures are the only ones shown for the rows that the live view covers and for
+ *   the grand total. The grid's own answers give the rows, and the figures of rows that are not covered yet.
  * - React 16/17/18/19 compatible (`useSyncExternalStore` when present, safe state fallback otherwise).
  * - Unified across all 3 transports:
  *   1. FastAPI SSE (`POST /v1/runtime/stream` + `POST /v1/runtime/subscription`)
  *   2. Dash Same-Origin Fast-Lane (`POST /_serverside_pivot/subscription`)
  *   3. Client-Side Engine (`ClientPivotTransport.getSubscriptionEngine()`)
+ *   The first two are loaded when they are used (`live/serverSubscription.ts`).
  */
 
-import React, { useEffect, useRef, useState } from 'react';
-import { ambiguousDisplayKeys, canonicalRowKey, displayRowKey } from './rowIdentity';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { canonicalRowKey, displayRowKey } from './rowIdentity';
 import {
     decodeWireNumeric,
+    START,
     type BaselineCellDiff,
     type BaselineDescriptor,
     type CellLiveMeta,
@@ -27,19 +31,26 @@ import {
     type ExplainPosition,
     type PinnedExplainCell,
     type ProtocolV2Frame,
+    type LiveFreshness,
+    type ReceivedFreshness,
     type RowLifecycleKind,
     type SortLockMode,
     type StreamCellPatch,
     type StreamingConfig,
+    type StreamRowOp,
     type StreamUpdateBatch,
     type SubscriptionStatusSnapshot,
     type VarianceDriver,
 } from './streamingTypes';
-import { getMeasureId, getServerMeasureIds } from '../utils/measureIdentity';
 import type { ClientPivotTransport } from './client/clientPivotTransport';
 import type { NormalizedValConfig } from './client/types';
+import type { ServerConnection, ServerInputs, ServerKind } from './live/serverSubscription';
+import type { ScreenRows } from '../hooks/rowModel/useScreenRows';
 
 const MAX_SPARKLINE_POINTS = 30;
+const MAX_READ_MARKS = 500;
+/** The mode in which the server holds no figures: the grid reads its own rows again. */
+const RELOAD = 'visible_reload';
 
 /** The keys under which grids and transports know the grand total. */
 const GRAND_TOTAL_KEYS = ['__grand_total__', '__GRAND_TOTAL__', 'Grand Total', '[]'];
@@ -99,6 +110,25 @@ export interface ViewportSubscriptionCallbacks {
     ) => void;
     onAuthoritativeSnapshot?: (frame: ProtocolV2Frame) => void;
     onTriggerViewportRefresh?: () => void;
+    /** Read the visible rows again, all with one request. False: not now. */
+    onReadRows?: () => boolean;
+}
+
+/** What was known of the live view when the grid asked for rows. */
+export interface ReadMark {
+    readonly subscriptionId: string | null;
+    readonly changedRevision: number;
+    /** The last moment for which these rows are known to be right. The answer has every change that was told before. */
+    asOf: ReceivedFreshness;
+}
+
+/** What one frame changes: the cells and rows to draw again, and the figures for the grid. */
+interface FrameChanges {
+    readonly cells: Set<string>;
+    readonly rows: Set<string>;
+    readonly patches: Map<string, Record<string, unknown>>;
+    readonly covered: Set<string>;
+    readonly changed: Set<string>;
 }
 
 export interface SubscriptionQueryContext {
@@ -117,6 +147,11 @@ export interface SubscriptionQueryContext {
     readonly expanded?: boolean | Record<string, unknown>;
     readonly viewportStart?: number;
     readonly viewportEnd?: number;
+    /** The whole state of the table, as its own requests have it. Without it the state is made from the fields above. */
+    readonly state?: Record<string, unknown> | null;
+    readonly layoutMode?: string;
+    /** The rows of the blocks on the screen; null while they are not known. Undefined: the host does not tell them. */
+    readonly screen?: (ScreenRows & { readonly rowCount?: number | null }) | null;
 }
 
 /**
@@ -124,16 +159,26 @@ export interface SubscriptionQueryContext {
  * row lifecycle badges, and toolbar control state.
  */
 export class ViewportSubscriptionStore {
-    /** Display keys of the last snapshot that name more than one canonical row. */
-    private ambiguousDisplay: Set<string> = new Set();
+    /** Which canonical row a display key names. Null: it names more than one, so it identifies none of them. */
+    private displayOwners: Map<string, string | null> = new Map();
     private cellMap: Map<string, CellLiveMeta>;
     private rowLifecycleMap: Map<string, RowLifecycleKind>;
     private currentViewportRowKeys: Set<string>;
     private changedRowKeys: Set<string>;
+    /** Cells whose value the server is computing again. */
+    private syncingCells: Set<string> = new Set();
+    /** Rows on the screen that the live view has not covered for a while. */
+    private lateRows: ReadonlySet<string> = new Set();
+    /** Properties of a live row that name it. They are the grid's own, as its other labels. */
+    private labels: ReadonlySet<string> = new Set();
+    /** What the live view had told when the grid asked for rows, by the number of the request. */
+    private reads: Map<number, ReadMark> = new Map();
+    /** How old the live view was in the last frame that said it. */
+    private told: ReceivedFreshness | null = null;
     /**
-     * Latest row values delivered by the stream, keyed by row key. While the stream is held
-     * (frozen or paused) these override rows that arrive through ordinary viewport fetches, so
-     * scrolling or a refresh never leaks live values into a held view.
+     * Latest row values delivered by the stream, keyed by row key. They override what ordinary viewport fetches bring:
+     * for the rows of the window, and during a hold (frozen or paused) for every row that was streamed, so scrolling
+     * or a refresh never leaks other values into a held view.
      */
     private streamRowValues: Map<string, Record<string, unknown>> = new Map();
     private cellListeners: Map<string, Set<() => void>>;
@@ -172,14 +217,15 @@ export class ViewportSubscriptionStore {
         this.status = {
             active: false,
             connectionStatus: 'idle',
-            capabilityTier: 'tier_1_exact_cdc',
-            supportsExactRowDeltas: true,
+            mode: null,
+            message: null,
+            noCopy: null,
+            freshness: null,
             subscriptionId: null,
             serverEpochId: null,
             sourceRevision: 0,
             changedRevision: 0,
             structureRevision: 0,
-            rowsRevision: 0,
             lastAckSeq: 0,
             queryEpoch: 0,
             paused: false,
@@ -192,6 +238,9 @@ export class ViewportSubscriptionStore {
             changedOnly: false,
             activeBaselineId: null,
             activeBaselineLabel: null,
+            chosenBaseline: null,
+            start: null,
+            previewing: false,
             baselines: [],
             lastError: null,
             lastFrameAt: null,
@@ -229,6 +278,8 @@ export class ViewportSubscriptionStore {
         this.rowLifecycleMap.clear();
         this.currentViewportRowKeys.clear();
         this.changedRowKeys.clear();
+        this.syncingCells.clear();
+        this.lateRows = new Set();
         this.cellListeners.forEach((set) => {
             set.forEach((fn) => fn());
         });
@@ -317,7 +368,7 @@ export class ViewportSubscriptionStore {
     public getRowKey(row: Record<string, unknown> | null | undefined): string {
         const canonical = canonicalRowKey(row);
         const display = displayRowKey(row);
-        return this.displayKeyed && display && !this.ambiguousDisplay.has(display)
+        return this.displayKeyed && display && !this.isAmbiguous(display)
             ? display
             : canonical || display || '';
     }
@@ -327,25 +378,116 @@ export class ViewportSubscriptionStore {
         if (this.callbacks.onTriggerViewportRefresh) this.callbacks.onTriggerViewportRefresh();
     }
 
+    /** Have the grid read its visible rows again, all with one request. False: it cannot now. */
+    public readRows(): boolean {
+        if (this.callbacks.onReadRows) return this.callbacks.onReadRows();
+        this.requestRefresh();
+        return true;
+    }
+
     /** True while the view is frozen on a snapshot or paused. */
     public isHeld(): boolean {
         return Boolean(this.status.active && (this.status.frozenSnapshotId || this.status.paused));
     }
 
-    /**
-     * Overlay held stream values onto a row loaded by an ordinary viewport fetch. Returns the
-     * row unchanged while the stream is live.
-     */
+    /** Overlay held stream values onto a row. Returns the row unchanged while the stream is live. */
     public overlayHeldRow = <T>(row: T): T => (this.isHeld() ? this.overlayStreamRow(row) : row);
 
-    /** Whether the table has to read its rows again to show this frame: cells alone are patched in place. */
-    private changesRows(frame: ProtocolV2Frame): boolean {
-        const known = this.shownRowCount;
-        this.shownRowCount = frame.rowCount ?? known;
-        if (frame.rowOps && frame.rowOps.length > 0) return true;
-        // Expanding a group changes the count too; the table reads those rows by itself.
-        const structural = typeof frame.structureRevision === 'number' && frame.structureRevision > this.status.structureRevision;
-        return structural && known !== undefined && this.shownRowCount !== known;
+    /**
+     * A row that an ordinary viewport fetch brought, with the figures to show for it. The browser engine gives the grid
+     * rows of its own state, so there only a hold keeps other figures.
+     */
+    public overlayGridRow = <T>(row: T): T => (this.displayKeyed ? this.overlayHeldRow(row) : this.overlayShownRow(row));
+
+    /** The names of the row fields: a live row has them as labels, not as figures. */
+    public setLabels(names: readonly string[]): void {
+        this.labels = new Set(names);
+    }
+
+    private isFigure(colId: string): boolean {
+        return isFigure(colId) && !this.labels.has(colId);
+    }
+
+    /** The grid asks for rows. What was known by then says later whether they are still the right ones. */
+    public noteRead = (version: number): void => {
+        if (!Number.isFinite(version) || this.reads.has(version)) return;
+        const { subscriptionId, changedRevision } = this.status;
+        const asOf = this.told ?? this.received({ state: 'refreshed', ageMs: 0, maxStalenessMs: null });
+        this.reads.set(version, { subscriptionId, changedRevision, asOf });
+        if (this.reads.size > MAX_READ_MARKS) this.reads.delete(this.reads.keys().next().value as number);
+    };
+
+    public getReadMark(version: number): ReadMark | undefined {
+        return this.reads.get(version);
+    }
+
+    public getToldFreshness(): ReceivedFreshness | null {
+        return this.told;
+    }
+
+    private received(freshness: LiveFreshness): ReceivedFreshness {
+        const at = Date.now();
+        return { ...freshness, at, tick: typeof performance === 'undefined' ? at : performance.now() };
+    }
+
+    /** Whether the last complete frame, with its row operations since, has this row. */
+    public covers(rowKey: string): boolean {
+        return this.currentViewportRowKeys.has(rowKey);
+    }
+
+    /** True for a row that the screen has shown for a while without the live view covering it. */
+    public isRowLate(rowKey: string): boolean {
+        return this.lateRows.has(rowKey);
+    }
+
+    public setLateRows(rows: ReadonlySet<string>): void {
+        const before = this.lateRows;
+        if (before.size === 0 && rows.size === 0) return;
+        this.lateRows = rows;
+        before.forEach((key) => { if (!rows.has(key)) this.emitRow(key); });
+        rows.forEach((key) => { if (!before.has(key)) this.emitRow(key); });
+    }
+
+    /** The live view has ended: the table shows its own figures, and none of them waits for a newer one. */
+    public endStream(): void {
+        this.currentViewportRowKeys.clear();
+        this.streamRowValues.clear();
+        this.displayOwners.clear();
+        this.setLateRows(new Set());
+        this.settleCells(this.syncingCells);
+    }
+
+    /** These cells are not being computed any more. */
+    private settleCells(cells: Iterable<string>): void {
+        Array.from(cells).forEach((key) => {
+            this.syncingCells.delete(key);
+            const meta = this.cellMap.get(key);
+            if (!meta || !meta.softStale) return;
+            this.cellMap.set(key, { ...meta, softStale: false });
+            this.emitCell(key);
+        });
+    }
+
+    private isAmbiguous(display: string): boolean {
+        return this.displayOwners.get(display) === null;
+    }
+
+    /** Note which row a display key names. Once a second row has it, its figures are kept under canonical keys only. */
+    private own(row: Record<string, unknown>): void {
+        const display = displayRowKey(row);
+        const canonical = canonicalRowKey(row);
+        if (display === null || !canonical) return;
+        const owner = this.displayOwners.get(display);
+        if (owner === canonical || owner === null) return;
+        this.displayOwners.set(display, owner === undefined ? canonical : null);
+        if (owner === undefined || display === owner || display === canonical) return;
+        this.uncover(display);
+        this.cellMap.forEach((meta, key) => { if (meta.rowKey === display) this.cellMap.delete(key); });
+    }
+
+    private uncover(rowKey: string): void {
+        this.currentViewportRowKeys.delete(rowKey);
+        this.streamRowValues.delete(rowKey);
     }
 
     /** True when the stream keeps this row up to date: it is in the table's current window. */
@@ -360,8 +502,6 @@ export class ViewportSubscriptionStore {
     public overlayShownRow = <T>(row: T): T => (
         this.isHeld() || this.isRowStreamed(row as unknown as Record<string, unknown>) ? this.overlayStreamRow(row) : row
     );
-
-    private shownRowCount: number | undefined;
 
     private overlayStreamRow = <T>(row: T): T => {
         if (!row || typeof row !== 'object' || this.streamRowValues.size === 0) return row;
@@ -450,6 +590,27 @@ export class ViewportSubscriptionStore {
         if (this.controlHandlers.selectBaseline) this.controlHandlers.selectBaseline(baselineId);
     };
 
+    /**
+     * What the figures are to be compared with now. A comparison takes the server much longer than the figures alone,
+     * so nobody who does not look at the differences asks for those since the start.
+     */
+    public wantedBaseline(): string | null {
+        const { chosenBaseline, start, diffDisplayMode, changedOnly, pinnedExplainCell, previewing } = this.status;
+        if (chosenBaseline !== START) return chosenBaseline;
+        return start && (diffDisplayMode !== 'value' || changedOnly || pinnedExplainCell || previewing) ? START : null;
+    }
+
+    private previewTimer: ReturnType<typeof setTimeout> | null = null;
+
+    /** The preview of a cell opened or closed. A pointer that crosses the table opens one after the other. */
+    public preview = (open: boolean): void => {
+        if (this.previewTimer) clearTimeout(this.previewTimer);
+        this.previewTimer = open === this.status.previewing ? null : setTimeout(() => {
+            this.previewTimer = null;
+            this.patchStatus({ previewing: open });
+        }, open ? PREVIEW_AFTER_MS : PREVIEW_ENDS_MS);
+    };
+
     public setCadenceMs = (ms: number): void => {
         this.patchStatus({ cadenceMs: ms });
         if (this.controlHandlers.setCadence) this.controlHandlers.setCadence(ms);
@@ -478,6 +639,163 @@ export class ViewportSubscriptionStore {
         this.patchStatus({ pinnedExplainCell: null });
     };
 
+    private labelOf(baselineId: string | null | undefined): string | null {
+        if (baselineId === null) return null;
+        return this.status.baselines.find((b) => b.snapshotId === baselineId)?.label ?? this.status.activeBaselineLabel;
+    }
+
+    /** The age of what is shown. Rows that the grid has to read again are as old as before the change until it did. */
+    private freshnessOf(frame: ProtocolV2Frame, known: ReceivedFreshness | null): ReceivedFreshness | null {
+        if (!frame.freshness) return known;
+        this.told = this.received(frame.freshness);
+        return frame.mode === RELOAD && frame.rowsCurrent === false && this.told.state !== 'stopped' ? known : this.told;
+    }
+
+    /** Bring the rows that the grid has to the live figures. */
+    private patchGrid(patches: Map<string, Record<string, unknown>>, sourceRevision?: number): void {
+        if (this.transitionInFlight || !this.callbacks.onPatchRows || patches.size === 0) return;
+        this.callbacks.onPatchRows(
+            patches,
+            sourceRevision ?? this.status.sourceRevision,
+            this.currentViewportRowKeys.size > 0 ? this.currentViewportRowKeys : new Set(patches.keys()),
+        );
+    }
+
+    /** Take a complete row of the view: every figure, with its difference to the baseline. */
+    private ingestRow(row: Record<string, unknown>, changes: FrameChanges, now: number): void {
+        const displayKey = String(row._path || row._id || row._canonicalPath || '');
+        const canonicalKey = String(row._canonicalPath || row._rowKey || displayKey);
+        if (!displayKey && !canonicalKey) return;
+        const keysToIndex = Array.from(new Set([displayKey, canonicalKey].filter(
+            (k) => Boolean(k) && (k === canonicalKey || !this.isAmbiguous(k)),
+        )));
+        keysToIndex.forEach((k) => changes.covered.add(k));
+
+        const rawLifecycle = row._lifecycle ?? row._diffStatus;
+        const lifecycle: RowLifecycleKind = rawLifecycle === 'new'
+            ? 'new'
+            : (rawLifecycle === 'removed' ? 'removed' : 'normal');
+        keysToIndex.forEach((k) => {
+            if (this.rowLifecycleMap.get(k) !== lifecycle) {
+                this.rowLifecycleMap.set(k, lifecycle);
+                changes.rows.add(k);
+            }
+        });
+
+        const baselineDiffs = (row._baselineDiff && typeof row._baselineDiff === 'object')
+            ? (row._baselineDiff as Record<string, BaselineCellDiff>)
+            : null;
+        const srvBaseline = (row._baseline && typeof row._baseline === 'object')
+            ? (row._baseline as Record<string, unknown>)
+            : null;
+        const srvDelta = (row._delta && typeof row._delta === 'object')
+            ? (row._delta as Record<string, unknown>)
+            : null;
+        const srvPctDelta = (row._pctDelta && typeof row._pctDelta === 'object')
+            ? (row._pctDelta as Record<string, unknown>)
+            : null;
+        const srvDeltaUnit = (row._deltaUnit && typeof row._deltaUnit === 'object')
+            ? (row._deltaUnit as Record<string, unknown>)
+            : null;
+        const driversMap = (row._varianceDrivers && typeof row._varianceDrivers === 'object')
+            ? (row._varianceDrivers as Record<string, readonly VarianceDriver[]>)
+            : null;
+
+        // Columns that the server is recomputing: their value here is older than this revision.
+        const syncing = new Set<string>(Array.isArray(row._syncing) ? row._syncing.map(String) : []);
+        let rowHasNonZeroDelta = lifecycle === 'new' || lifecycle === 'removed';
+        const rowPatchObj: Record<string, unknown> = {};
+        Object.keys(row).forEach((colId) => {
+            if (!this.isFigure(colId)) return;
+            const val = row[colId];
+            const numericVal = decodeWireNumeric(val);
+            rowPatchObj[colId] = numericVal !== null ? numericVal : val;
+            const bd = baselineDiffs ? baselineDiffs[colId] : undefined;
+            const bVal = bd ? bd.baselineValue : (srvBaseline ? (srvBaseline[colId] ?? null) : null);
+            const bDelta = bd ? bd.delta : (srvDelta ? (srvDelta[colId] ?? null) : null);
+            const bDeltaNum = decodeWireNumeric(bDelta);
+            if (bDeltaNum !== null && Math.abs(bDeltaNum) > 1e-9) {
+                rowHasNonZeroDelta = true;
+            }
+            const bPctRaw = bd ? bd.pctDelta : (srvPctDelta ? srvPctDelta[colId] : null);
+            const bPct = typeof bPctRaw === 'number' && Number.isFinite(bPctRaw) ? bPctRaw : null;
+            const dUnit: 'abs' | 'pp' = (bd?.deltaUnit === 'pp' || (srvDeltaUnit && srvDeltaUnit[colId] === 'pp'))
+                ? 'pp'
+                : 'abs';
+            const drivers = driversMap ? (driversMap[colId] || []) : [];
+
+            keysToIndex.forEach((rk) => {
+                const cellKey = makeLiveCellKey(rk, colId);
+                const prev = this.cellMap.get(cellKey);
+                const nextHistory = appendSparklinePoint(prev ? prev.sparklineHistory : [], val);
+                const nextNum = decodeWireNumeric(val);
+                const prevNum = prev ? decodeWireNumeric(prev.value) : null;
+                const computedTickDelta = prev && nextNum !== null && prevNum !== null && nextNum !== prevNum
+                    ? nextNum - prevNum
+                    : (prev ? prev.tickDelta : null);
+                this.setCell(cellKey, {
+                    rowKey: rk,
+                    colId,
+                    value: val,
+                    prevValue: prev ? prev.value : val,
+                    tickSeq: prev ? prev.tickSeq : 0,
+                    tickDir: prev ? prev.tickDir : null,
+                    tickDelta: computedTickDelta,
+                    tickPct: prev ? prev.tickPct : null,
+                    baselineValue: bVal,
+                    baselineDelta: bDelta,
+                    baselinePct: bPct,
+                    deltaUnit: dUnit,
+                    sparklineHistory: nextHistory,
+                    varianceDrivers: drivers,
+                    rowLifecycle: lifecycle,
+                    softStale: syncing.has(colId),
+                    updatedAt: now,
+                }, changes);
+            });
+        });
+        // A value the server does not know yet is not in the row: keep showing the grid's own.
+        syncing.forEach((colId) => {
+            if (colId in row || !this.isFigure(colId)) return;
+            keysToIndex.forEach((rk) => {
+                const cellKey = makeLiveCellKey(rk, colId);
+                this.setCell(cellKey, {
+                    ...(this.cellMap.get(cellKey) ?? emptyCellMeta(rk, colId)), softStale: true, updatedAt: now,
+                }, changes);
+            });
+        });
+
+        if (rowHasNonZeroDelta || rawLifecycle === 'changed') {
+            keysToIndex.forEach((rk) => changes.changed.add(rk));
+        }
+        keysToIndex.forEach((rk) => {
+            changes.patches.set(rk, rowPatchObj);
+        });
+    }
+
+    private setCell(cellKey: string, meta: CellLiveMeta, changes: FrameChanges): void {
+        this.cellMap.set(cellKey, meta);
+        changes.cells.add(cellKey);
+        if (meta.softStale) this.syncingCells.add(cellKey);
+        else this.syncingCells.delete(cellKey);
+    }
+
+    /** Rows that came into the window of the view, or left it. Their order is the grid's own. */
+    private applyRowOps(ops: readonly StreamRowOp[], changes: FrameChanges, now: number): void {
+        ops.forEach((op) => {
+            if (op.op === 'remove') {
+                const display = op.rowId ?? '';
+                if (op.canonicalPath) this.uncover(op.canonicalPath);
+                if (display && !this.isAmbiguous(display)) this.uncover(display);
+            } else if (op.op === 'insert' && op.rowData) {
+                this.own(op.rowData);
+                this.ingestRow(op.rowData, changes, now);
+            }
+        });
+        changes.covered.forEach((key) => this.currentViewportRowKeys.add(key));
+        changes.changed.forEach((key) => this.changedRowKeys.add(key));
+    }
+
     /** Ingest any Protocol V2 frame (`SNAPSHOT`, `PATCH`, `HEARTBEAT`, `INVALIDATE`, `AUTH_REVOKED`). */
     public ingestFrame(frame: ProtocolV2Frame): void {
         const now = Date.now();
@@ -486,7 +804,7 @@ export class ViewportSubscriptionStore {
         if (frame.type === 'AUTH_REVOKED') {
             this.patchStatus({
                 connectionStatus: 'auth_revoked',
-                lastError: frame.reason || 'Authorization revoked mid-stream',
+                lastError: frame.message || frame.reason || 'Authorization revoked mid-stream',
                 lastFrameAt: now,
             });
             return;
@@ -495,7 +813,7 @@ export class ViewportSubscriptionStore {
         if (frame.type === 'ERROR') {
             this.patchStatus({
                 connectionStatus: 'error',
-                lastError: frame.error || frame.reason || 'Streaming error',
+                lastError: frame.message || frame.error || frame.reason || 'Streaming error',
                 lastFrameAt: now,
             });
             return;
@@ -514,9 +832,7 @@ export class ViewportSubscriptionStore {
         }
 
         const rawFrame = frame as unknown as Record<string, unknown>;
-        const freshnessMode = typeof rawFrame.freshnessMode === 'string'
-            ? (rawFrame.freshnessMode as SubscriptionStatusSnapshot['capabilityTier'])
-            : undefined;
+        const sameStream = !frame.subscriptionId || frame.subscriptionId === this.status.subscriptionId;
         const rawPauseMode = typeof rawFrame.pauseMode === 'string'
             ? rawFrame.pauseMode.trim().toLowerCase()
             : undefined;
@@ -534,27 +850,30 @@ export class ViewportSubscriptionStore {
         const revisionMark = (mark: number | undefined, known: number): number => (
             typeof mark === 'number' ? mark : (resolvedPaused || resolvedFrozenId ? known : frame.sourceRevision ?? known)
         );
-        const resolvedTier = frame.capabilityTier ?? freshnessMode ?? this.status.capabilityTier;
-        const isExactTier = resolvedTier === 'exact_cdc' || resolvedTier === 'tier_1_exact_cdc';
+        const start = startOf(frame) ?? (sameStream ? this.status.start : null);
         const nextStatusBase: Partial<SubscriptionStatusSnapshot> = {
+            start,
             subscriptionId: frame.subscriptionId ?? this.status.subscriptionId,
             serverEpochId: frame.serverEpochId ?? this.status.serverEpochId,
             sourceRevision: typeof frame.sourceRevision === 'number' ? frame.sourceRevision : this.status.sourceRevision,
             changedRevision: revisionMark(frame.changedRevision, this.status.changedRevision),
             structureRevision: revisionMark(frame.structureRevision, this.status.structureRevision),
-            rowsRevision: this.changesRows(frame) ? frame.sourceRevision ?? 0 : this.status.rowsRevision,
             queryEpoch: typeof frame.queryEpoch === 'number' ? frame.queryEpoch : this.status.queryEpoch,
-            lastAckSeq: typeof frame.seq === 'number' ? Math.max(this.status.lastAckSeq, frame.seq) : this.status.lastAckSeq,
+            // Every subscription counts its frames from one.
+            lastAckSeq: Math.max(sameStream ? this.status.lastAckSeq : 0, frame.seq ?? 0),
             paused: resolvedPaused,
             bufferedUpdates: typeof frame.bufferedUpdates === 'number' ? frame.bufferedUpdates : this.status.bufferedUpdates,
             frozenSnapshotId: resolvedFrozenId,
             activeBaselineId: frame.baselineId !== undefined ? frame.baselineId : this.status.activeBaselineId,
-            activeBaselineLabel: frame.baselineLabel !== undefined ? frame.baselineLabel : this.status.activeBaselineLabel,
-            capabilityTier: resolvedTier,
-            supportsExactRowDeltas: frame.supportsExactRowDeltas !== undefined
-                ? Boolean(frame.supportsExactRowDeltas)
-                : (freshnessMode ? isExactTier : this.status.supportsExactRowDeltas),
-            lastError: null,
+            activeBaselineLabel: frame.baselineId === START
+                ? start?.label ?? null
+                : (frame.baselineLabel !== undefined ? frame.baselineLabel : this.labelOf(frame.baselineId)),
+            mode: frame.mode ?? (sameStream ? this.status.mode : null),
+            message: frame.mode ? frame.message ?? null : this.status.message,
+            noCopy: frame.mode || !sameStream ? frame.noCopy ?? null : this.status.noCopy,
+            freshness: this.freshnessOf(frame, sameStream ? this.status.freshness : null),
+            // A lost connection is over with any frame. What a command was refused for stays until the next command.
+            lastError: this.status.connectionStatus === 'error' ? null : this.status.lastError,
             lastFrameAt: now,
         };
 
@@ -563,171 +882,44 @@ export class ViewportSubscriptionStore {
             : (nextStatusBase.paused ? 'paused' : 'live');
 
         if (frame.type === 'HEARTBEAT') {
-            this.patchStatus({
-                ...nextStatusBase,
-                connectionStatus: resolvedConnection,
-                // Keep a control-action error visible across periodic heartbeats until a data
-                // frame or another control succeeds; still clear connection errors on recovery.
-                lastError: this.status.connectionStatus === 'error' ? null : this.status.lastError,
-            });
+            this.patchStatus({ ...nextStatusBase, connectionStatus: resolvedConnection });
             return;
         }
 
+        const changes: FrameChanges = {
+            cells: new Set(), rows: new Set(), patches: new Map(), covered: new Set(), changed: new Set(),
+        };
+
         if (frame.type === 'SNAPSHOT') {
             const rows = Array.isArray(frame.rows) ? frame.rows : [];
-            const touchedCells = new Set<string>();
-            const touchedRows = new Set<string>();
-            const patchesByRowKey = new Map<string, Record<string, unknown>>();
-            const visibleKeys = new Set<string>();
-            const nextChangedKeys = new Set<string>();
-
             // A display path shared by several canonical rows (NULL vs "", a member containing
             // the separator) identifies none of them: index those rows by canonical key only.
-            this.ambiguousDisplay = ambiguousDisplayKeys(rows as Array<Record<string, unknown>>);
-            const ingestRow = (row: Record<string, unknown>) => {
-                const displayKey = String(row._path || row._id || row._canonicalPath || '');
-                const canonicalKey = String(row._canonicalPath || row._rowKey || displayKey);
-                if (!displayKey && !canonicalKey) return;
-                const keysToIndex = Array.from(new Set([displayKey, canonicalKey].filter(
-                    (k) => Boolean(k) && (k === canonicalKey || !this.ambiguousDisplay.has(k)),
-                )));
-                keysToIndex.forEach((k) => visibleKeys.add(k));
-
-                const rawLifecycle = row._lifecycle ?? row._diffStatus;
-                const lifecycle: RowLifecycleKind = rawLifecycle === 'new'
-                    ? 'new'
-                    : (rawLifecycle === 'removed' ? 'removed' : 'normal');
-                keysToIndex.forEach((k) => {
-                    if (this.rowLifecycleMap.get(k) !== lifecycle) {
-                        this.rowLifecycleMap.set(k, lifecycle);
-                        touchedRows.add(k);
-                    }
-                });
-
-                const baselineDiffs = (row._baselineDiff && typeof row._baselineDiff === 'object')
-                    ? (row._baselineDiff as Record<string, BaselineCellDiff>)
-                    : null;
-                const srvBaseline = (row._baseline && typeof row._baseline === 'object')
-                    ? (row._baseline as Record<string, unknown>)
-                    : null;
-                const srvDelta = (row._delta && typeof row._delta === 'object')
-                    ? (row._delta as Record<string, unknown>)
-                    : null;
-                const srvPctDelta = (row._pctDelta && typeof row._pctDelta === 'object')
-                    ? (row._pctDelta as Record<string, unknown>)
-                    : null;
-                const srvDeltaUnit = (row._deltaUnit && typeof row._deltaUnit === 'object')
-                    ? (row._deltaUnit as Record<string, unknown>)
-                    : null;
-                const driversMap = (row._varianceDrivers && typeof row._varianceDrivers === 'object')
-                    ? (row._varianceDrivers as Record<string, readonly VarianceDriver[]>)
-                    : null;
-
-                // Columns that the server is recomputing: their value here is older than this revision.
-                const syncing = new Set<string>(Array.isArray(row._syncing) ? row._syncing.map(String) : []);
-                let rowHasNonZeroDelta = lifecycle === 'new' || lifecycle === 'removed';
-                const rowPatchObj: Record<string, unknown> = {};
-                Object.keys(row).forEach((colId) => {
-                    if (!isFigure(colId)) return;
-                    const val = row[colId];
-                    const numericVal = decodeWireNumeric(val);
-                    rowPatchObj[colId] = numericVal !== null ? numericVal : val;
-                    const bd = baselineDiffs ? baselineDiffs[colId] : undefined;
-                    const bVal = bd ? bd.baselineValue : (srvBaseline ? (srvBaseline[colId] ?? null) : null);
-                    const bDelta = bd ? bd.delta : (srvDelta ? (srvDelta[colId] ?? null) : null);
-                    const bDeltaNum = decodeWireNumeric(bDelta);
-                    if (bDeltaNum !== null && Math.abs(bDeltaNum) > 1e-9) {
-                        rowHasNonZeroDelta = true;
-                    }
-                    const bPctRaw = bd ? bd.pctDelta : (srvPctDelta ? srvPctDelta[colId] : null);
-                    const bPct = typeof bPctRaw === 'number' && Number.isFinite(bPctRaw) ? bPctRaw : null;
-                    const dUnit: 'abs' | 'pp' = (bd?.deltaUnit === 'pp' || (srvDeltaUnit && srvDeltaUnit[colId] === 'pp'))
-                        ? 'pp'
-                        : 'abs';
-                    const drivers = driversMap ? (driversMap[colId] || []) : [];
-
-                    keysToIndex.forEach((rk) => {
-                        const cellKey = makeLiveCellKey(rk, colId);
-                        const prev = this.cellMap.get(cellKey);
-                        const nextHistory = appendSparklinePoint(prev ? prev.sparklineHistory : [], val);
-                        const nextNum = decodeWireNumeric(val);
-                        const prevNum = prev ? decodeWireNumeric(prev.value) : null;
-                        const computedTickDelta = prev && nextNum !== null && prevNum !== null && nextNum !== prevNum
-                            ? nextNum - prevNum
-                            : (prev ? prev.tickDelta : null);
-                        const meta: CellLiveMeta = {
-                            rowKey: rk,
-                            colId,
-                            value: val,
-                            prevValue: prev ? prev.value : val,
-                            tickSeq: prev ? prev.tickSeq : 0,
-                            tickDir: prev ? prev.tickDir : null,
-                            tickDelta: computedTickDelta,
-                            tickPct: prev ? prev.tickPct : null,
-                            baselineValue: bVal,
-                            baselineDelta: bDelta,
-                            baselinePct: bPct,
-                            deltaUnit: dUnit,
-                            sparklineHistory: nextHistory,
-                            varianceDrivers: drivers,
-                            rowLifecycle: lifecycle,
-                            softStale: syncing.has(colId),
-                            updatedAt: now,
-                        };
-                        this.cellMap.set(cellKey, meta);
-                        touchedCells.add(cellKey);
-                    });
-                });
-                // A value the server does not know yet is not in the row: keep showing the grid's own.
-                syncing.forEach((colId) => {
-                    if (colId in row || !isFigure(colId)) return;
-                    keysToIndex.forEach((rk) => {
-                        const cellKey = makeLiveCellKey(rk, colId);
-                        this.cellMap.set(cellKey, {
-                            ...(this.cellMap.get(cellKey) ?? emptyCellMeta(rk, colId)), softStale: true, updatedAt: now,
-                        });
-                        touchedCells.add(cellKey);
-                    });
-                });
-
-                if (rowHasNonZeroDelta || rawLifecycle === 'changed') {
-                    keysToIndex.forEach((rk) => nextChangedKeys.add(rk));
-                }
-                keysToIndex.forEach((rk) => {
-                    patchesByRowKey.set(rk, rowPatchObj);
-                });
-            };
-
-            rows.forEach(ingestRow);
+            this.displayOwners.clear();
+            rows.forEach((row) => this.own(row));
+            const computing = new Set(this.syncingCells);
+            this.syncingCells.clear();
+            rows.forEach((row) => this.ingestRow(row, changes, now));
             if (frame.grandTotal && typeof frame.grandTotal === 'object') {
                 const gt = frame.grandTotal;
-                ingestRow(gt);
+                this.ingestRow(gt, changes, now);
                 // Ensure Grand Total is also indexed under all canonical/display aliases
                 GRAND_TOTAL_KEYS.forEach((alias) => {
-                    ingestRow({ ...gt, _path: alias, _canonicalPath: alias });
-                    nextChangedKeys.add(alias);
+                    this.ingestRow({ ...gt, _path: alias, _canonicalPath: alias }, changes, now);
+                    changes.changed.add(alias);
                 });
             }
+            this.syncingCells.forEach((key) => computing.delete(key));
+            this.settleCells(computing);
 
-            this.currentViewportRowKeys = visibleKeys;
-            this.changedRowKeys = nextChangedKeys;
+            this.currentViewportRowKeys = changes.covered;
+            this.changedRowKeys = changes.changed;
             const nextFrozenId = nextStatusBase.frozenSnapshotId ?? null;
-            const prevFrozenId = this.status.frozenSnapshotId ?? null;
             const nextQueryEpoch = nextStatusBase.queryEpoch ?? this.status.queryEpoch;
-            const nextSourceRevision = nextStatusBase.sourceRevision ?? this.status.sourceRevision;
-            const shouldResetHeldRows = (
-                nextFrozenId !== prevFrozenId
-                || nextQueryEpoch !== this.status.queryEpoch
-                || (!nextFrozenId && nextSourceRevision !== this.status.sourceRevision)
-            );
-            this.recordStreamRows(patchesByRowKey, { clear: shouldResetHeldRows, replace: true });
-            if (!this.transitionInFlight && this.callbacks.onPatchRows && patchesByRowKey.size > 0) {
-                this.callbacks.onPatchRows(
-                    patchesByRowKey,
-                    nextStatusBase.sourceRevision ?? this.status.sourceRevision,
-                    this.currentViewportRowKeys,
-                );
-            }
+            // Only a frozen view keeps the rows of its earlier windows: they do not change there.
+            const shouldResetHeldRows = !nextFrozenId || nextFrozenId !== this.status.frozenSnapshotId
+                || nextQueryEpoch !== this.status.queryEpoch;
+            this.recordStreamRows(changes.patches, { clear: shouldResetHeldRows, replace: true });
+            this.patchGrid(changes.patches, nextStatusBase.sourceRevision);
             if (this.callbacks.onAuthoritativeSnapshot) {
                 this.callbacks.onAuthoritativeSnapshot(frame);
             }
@@ -739,16 +931,15 @@ export class ViewportSubscriptionStore {
                     ? (nextStatusBase.sourceRevision ?? this.status.sourceRevision)
                     : null,
             });
-            touchedCells.forEach((k) => this.emitCell(k));
-            touchedRows.forEach((rk) => this.emitRow(rk));
+            changes.cells.forEach((k) => this.emitCell(k));
+            changes.rows.forEach((rk) => this.emitRow(rk));
             return;
         }
 
         if (frame.type === 'PATCH') {
             const cellPatches = Array.isArray(frame.cellPatches) ? frame.cellPatches : [];
-            const touchedCells = new Set<string>();
-            const patchesByRowKey = new Map<string, Record<string, unknown>>();
-            const visibleKeys = new Set<string>();
+            const { patches: patchesByRowKey } = changes;
+            if (Array.isArray(frame.rowOps)) this.applyRowOps(frame.rowOps, changes, now);
 
             const applyCellPatch = (patch: StreamCellPatch) => {
                 const rawP = patch as unknown as Record<string, unknown>;
@@ -757,11 +948,10 @@ export class ViewportSubscriptionStore {
                 const keysToIndex = patchCanonical === '__GRAND_TOTAL__' ? GRAND_TOTAL_KEYS : Array.from(new Set([
                     patch.displayPath || (typeof rawP.rowId === 'string' ? rawP.rowId : ''),
                     patchCanonical,
-                ].filter((k) => Boolean(k) && (k === patchCanonical || !this.ambiguousDisplay.has(k)))));
+                ].filter((k) => Boolean(k) && (k === patchCanonical || !this.isAmbiguous(k)))));
                 if (keysToIndex.length === 0 || !resolvedColId) return;
 
                 keysToIndex.forEach((rk) => {
-                    visibleKeys.add(rk);
                     const rowObj = patchesByRowKey.get(rk) || {};
                     const numericPatchVal = decodeWireNumeric(patch.value);
                     rowObj[resolvedColId] = numericPatchVal !== null ? numericPatchVal : patch.value;
@@ -806,7 +996,7 @@ export class ViewportSubscriptionStore {
                     const markOnly = prev !== undefined && softStale !== prev.softStale
                         && tickDir === null && sameWireValue(patch.value, prev.value);
 
-                    const meta: CellLiveMeta = {
+                    this.setCell(cellKey, {
                         rowKey: rk,
                         colId: resolvedColId,
                         value: patch.value,
@@ -826,9 +1016,7 @@ export class ViewportSubscriptionStore {
                         rowLifecycle: this.rowLifecycleMap.get(rk) ?? 'normal',
                         softStale,
                         updatedAt: now,
-                    };
-                    this.cellMap.set(cellKey, meta);
-                    touchedCells.add(cellKey);
+                    }, changes);
                     const bDeltaCheck = decodeWireNumeric(bDelta);
                     if ((bDeltaCheck !== null && Math.abs(bDeltaCheck) > 1e-9) || tickDir !== null) {
                         this.changedRowKeys.add(rk);
@@ -879,7 +1067,7 @@ export class ViewportSubscriptionStore {
                 const gt = frame.grandTotal;
                 const gtValues: Record<string, unknown> = {};
                 Object.keys(gt).forEach((colId) => {
-                    if (!isFigure(colId)) return;
+                    if (!this.isFigure(colId)) return;
                     const gNum = decodeWireNumeric(gt[colId]);
                     gtValues[colId] = gNum !== null ? gNum : gt[colId];
                 });
@@ -892,33 +1080,47 @@ export class ViewportSubscriptionStore {
                 gtAliases.forEach((alias) => {
                     const rowObj = { ...(patchesByRowKey.get(alias) || {}), ...gtValues };
                     patchesByRowKey.set(alias, rowObj);
-                    visibleKeys.add(alias);
                 });
             }
 
             this.recordStreamRows(patchesByRowKey);
-            if (!this.transitionInFlight && this.callbacks.onPatchRows && patchesByRowKey.size > 0) {
-                const knownViewportKeys = this.currentViewportRowKeys.size > 0
-                    ? this.currentViewportRowKeys
-                    : visibleKeys;
-                this.callbacks.onPatchRows(
-                    patchesByRowKey,
-                    nextStatusBase.sourceRevision ?? this.status.sourceRevision,
-                    knownViewportKeys,
-                );
-            }
+            this.patchGrid(patchesByRowKey, nextStatusBase.sourceRevision);
 
             this.patchStatus({
                 ...nextStatusBase,
                 connectionStatus: resolvedConnection,
                 tickCount: this.status.tickCount + (cellPatches.length > 0 ? 1 : 0),
             });
-            touchedCells.forEach((k) => this.emitCell(k));
+            changes.cells.forEach((k) => this.emitCell(k));
+            changes.rows.forEach((rk) => this.emitRow(rk));
         }
     }
 }
 
+/** What a view is compared with if nobody chose anything. */
+export const defaultBaseline = (diffConfig: DiffConfig | null | undefined): string | null => (
+    diffConfig?.compareWithStart === false ? null : START
+);
+
+/** A pointer that rests this long on a cell is there for its preview, and one that left is not soon back. */
+const PREVIEW_AFTER_MS = 300;
+const PREVIEW_ENDS_MS = 5000;
+
+/** The time of a baseline, in the name that the viewer sees. */
+export const atTime = (name: string, at: Date): string => (
+    `${name} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+);
+
+function startOf({ start }: ProtocolV2Frame): SubscriptionStatusSnapshot['start'] {
+    return start ? { id: start.id, label: atTime('Start', new Date(start.createdAt * 1000)) } : null;
+}
+
+/** The parts of a table's state that make no other view: which groups are open, and what only the table itself uses. */
+const TOLD_WITH_ROWS = new Set(['expanded', 'detailMode', 'detailConfig', 'immersiveMode']);
+
 export interface UseViewportSubscriptionOptions {
+    /** The component's id: a Dash application answers a live request for the pivot that sends it. */
+    readonly pivotId?: unknown;
     readonly streamingConfig?: StreamingConfig | null;
     readonly diffConfig?: DiffConfig | null;
     readonly streamUpdates?: StreamUpdateBatch | null;
@@ -937,6 +1139,7 @@ export function useViewportSubscriptionStore(
     options: UseViewportSubscriptionOptions,
 ): ViewportSubscriptionStore {
     const {
+        pivotId,
         streamingConfig,
         diffConfig,
         streamUpdates,
@@ -962,6 +1165,7 @@ export function useViewportSubscriptionStore(
             changedOnly: Boolean(diffConfig?.changedOnly),
             activeBaselineId: diffConfig?.baselineId ?? null,
             activeBaselineLabel: diffConfig?.baselineLabel ?? null,
+            chosenBaseline: diffConfig?.baselineId ?? defaultBaseline(diffConfig),
             flashEnabled: streamingConfig?.flashEnabled !== false,
             flashDurationMs: streamingConfig?.flashDurationMs ?? 550,
             showSparklineTooltip: streamingConfig?.showSparklineTooltip !== false,
@@ -971,14 +1175,15 @@ export function useViewportSubscriptionStore(
     }
     const store = storeRef.current;
 
-    const latestQueryContextRef = useRef<SubscriptionQueryContext>(queryContext);
-    latestQueryContextRef.current = queryContext;
-
-    const transitionInFlightRef = useRef<boolean>(Boolean(transitionInFlight));
-    transitionInFlightRef.current = Boolean(transitionInFlight);
     store.setTransitionInFlight(Boolean(transitionInFlight));
 
-    const pendingStartRef = useRef<(() => void) | null>(null);
+    // What the connection to a server asks for: always the newest.
+    const serverInputsRef = useRef<ServerInputs | null>(null);
+    serverInputsRef.current = {
+        pivotId, streamingConfig, queryContext, transitionInFlight: Boolean(transitionInFlight),
+        defaultBaseline: defaultBaseline(diffConfig),
+    };
+    const connectionRef = useRef<ServerConnection | null>(null);
 
     useEffect(() => {
         store.setCallbacks(callbacks || {});
@@ -1036,39 +1241,20 @@ export function useViewportSubscriptionStore(
         }
     }, [store, streamUpdates, serverSide, clientTransport, streamingConfig?.keyFields]);
 
-    // Query shape signature so we re-subscribe cleanly on structural changes
-    const querySignature = JSON.stringify({
-        table: queryContext.table,
-        rowFields: queryContext.rowFields,
-        colFields: queryContext.colFields,
-        valConfigs: queryContext.valConfigs.map((v) => ({
-            id: getMeasureId(v),
-            field: v.field,
-            agg: v.agg,
-            weightField: v.weightField,
-            windowFn: v.windowFn,
-            formula: v.formula,
-            percentile: v.percentile,
-            orderBy: v.orderBy,
-            formulaRef: v.formulaRef,
-            formulaScope: v.formulaScope,
-        })),
-        filters: queryContext.filters || {},
-        sorting: queryContext.sorting || [],
-        customDimensions: queryContext.customDimensions || [],
-        showRowTotals: queryContext.showRowTotals !== false,
-        groupAllowUnbalanced: Boolean(queryContext.groupAllowUnbalanced),
-        unbalancedValues: queryContext.unbalancedValues || null,
-        rowsAreGroups: queryContext.rowsAreGroups !== false,
-    });
-
-    // Viewport & expansion signature so expand/collapse/scroll updates the active subscription via modify_viewport
-    const viewportSignature = JSON.stringify({
-        expanded: queryContext.expanded || {},
-        viewportStart: queryContext.viewportStart ?? 0,
-        viewportEnd: queryContext.viewportEnd ?? 100,
-    });
-    const lastSyncedViewportSigRef = useRef<string>(viewportSignature);
+    // What makes another view: then the server is asked anew. Opened groups and the layout are told with the rows.
+    const { state: tableState } = queryContext;
+    const querySignature = useMemo(() => JSON.stringify([queryContext.table, queryContext.rowsAreGroups !== false, tableState
+        ? Object.keys(tableState).filter((name) => !TOLD_WITH_ROWS.has(name)).sort().map((name) => [name, tableState[name]])
+        : [
+            queryContext.rowFields, queryContext.colFields, queryContext.valConfigs, queryContext.filters || {},
+            queryContext.sorting || [], queryContext.customDimensions || [], queryContext.showRowTotals !== false,
+            Boolean(queryContext.groupAllowUnbalanced), queryContext.unbalancedValues || null,
+        ]]), [
+        queryContext.table, queryContext.rowsAreGroups, tableState, queryContext.rowFields, queryContext.colFields,
+        queryContext.valConfigs, queryContext.filters, queryContext.sorting, queryContext.customDimensions,
+        queryContext.showRowTotals, queryContext.groupAllowUnbalanced, queryContext.unbalancedValues,
+    ]);
+    store.setLabels(queryContext.rowFields);
 
     const lastQuerySignatureRef = useRef<string>(querySignature);
     if (querySignature !== lastQuerySignatureRef.current) {
@@ -1107,11 +1293,15 @@ export function useViewportSubscriptionStore(
             store.setDisplayKeyed(true);
             const cur = store.getStatus();
             let shownRevision: number | undefined = engine.getSourceRevision();
-            const { subscription, initialFrame } = engine.subscribe(shape, {
-                baselineId: cur.activeBaselineId,
-                sortLock: cur.sortLock,
-                changedOnly: cur.changedOnly,
-                listener: (frame) => {
+            // Frames wait until the chosen cadence has passed. None is left out: each says what changed since the last.
+            const waiting: ProtocolV2Frame[] = [];
+            let timer: ReturnType<typeof setTimeout> | null = null;
+            let shownAt = 0;
+            const show = () => {
+                if (timer) clearTimeout(timer);
+                timer = null;
+                if (waiting.length > 0) shownAt = Date.now();
+                waiting.splice(0).forEach((frame) => {
                     store.ingestFrame(frame);
                     if (typeof frame.seq === 'number') {
                         engine.acknowledge(subscription.subscriptionId, frame.seq);
@@ -1122,61 +1312,58 @@ export function useViewportSubscriptionStore(
                         shownRevision = frame.sourceRevision;
                         if (clientTransport.getTelemetry().coreServed) store.requestRefresh();
                     }
+                });
+            };
+            const answer = (frame: ProtocolV2Frame | null | undefined) => {
+                show();
+                if (frame) store.ingestFrame(frame);
+            };
+            let compared = store.wantedBaseline();
+            const { subscription, initialFrame } = engine.subscribe(shape, {
+                baselineId: compared,
+                sortLock: cur.sortLock,
+                changedOnly: cur.changedOnly,
+                listener: (frame) => {
+                    waiting.push(frame);
+                    const wait = shownAt + store.getStatus().cadenceMs - Date.now();
+                    if (wait <= 0) show();
+                    else if (!timer) timer = setTimeout(show, wait);
                 },
                 onRefreshNeeded: () => store.requestRefresh(),
             });
             clientSubscriptionOpenRef.current = true;
             store.ingestFrame(initialFrame);
             store.patchStatus({ baselines: engine.listBaselines() });
+            const compare = () => {
+                const wanted = store.wantedBaseline();
+                if (wanted === compared) return;
+                compared = wanted;
+                answer(engine.setBaseline(subscription.subscriptionId, wanted));
+            };
+            const unsubscribeStatus = store.subscribeStatus(compare);
+            compare();
 
             store.setControlHandlers({
-                pause: () => {
-                    const frame = engine.pause(subscription.subscriptionId);
-                    if (frame) store.ingestFrame(frame);
-                },
-                resume: () => {
-                    const frame = engine.resume(subscription.subscriptionId);
-                    if (frame) store.ingestFrame(frame);
-                },
-                freeze: () => {
-                    const res = engine.freeze(subscription.subscriptionId);
-                    if (res) store.ingestFrame(res.frame);
-                },
-                unfreeze: () => {
-                    const frame = engine.unfreeze(subscription.subscriptionId);
-                    if (frame) store.ingestFrame(frame);
-                },
+                pause: () => answer(engine.pause(subscription.subscriptionId)),
+                resume: () => answer(engine.resume(subscription.subscriptionId)),
+                freeze: () => answer(engine.freeze(subscription.subscriptionId)?.frame),
+                unfreeze: () => answer(engine.unfreeze(subscription.subscriptionId)),
                 captureBaseline: (label) => {
                     const desc = engine.captureSnapshot(label, 'baseline');
-                    store.patchStatus({
-                        baselines: engine.listBaselines(),
-                        activeBaselineId: desc.snapshotId,
-                        activeBaselineLabel: desc.label,
-                    });
-                    const frame = engine.setBaseline(subscription.subscriptionId, desc.snapshotId);
-                    if (frame) store.ingestFrame(frame);
+                    store.patchStatus({ baselines: engine.listBaselines(), chosenBaseline: desc.snapshotId });
                 },
                 selectBaseline: (baselineId) => {
-                    const found = engine.listBaselines().find((b) => b.snapshotId === baselineId) || null;
-                    store.patchStatus({
-                        activeBaselineId: baselineId,
-                        activeBaselineLabel: found ? found.label : null,
-                    });
-                    const frame = engine.setBaseline(subscription.subscriptionId, baselineId);
-                    if (frame) store.ingestFrame(frame);
+                    store.patchStatus({ chosenBaseline: baselineId });
                 },
-                setSortLock: (mode) => {
-                    const frame = engine.updateOptions(subscription.subscriptionId, { sortLock: mode });
-                    if (frame) store.ingestFrame(frame);
-                },
-                setChangedOnly: (enabled) => {
-                    const frame = engine.updateOptions(subscription.subscriptionId, { changedOnly: enabled });
-                    if (frame) store.ingestFrame(frame);
-                },
+                setCadence: show,
+                setSortLock: (mode) => answer(engine.updateOptions(subscription.subscriptionId, { sortLock: mode })),
+                setChangedOnly: (enabled) => answer(engine.updateOptions(subscription.subscriptionId, { changedOnly: enabled })),
             });
 
             return () => {
                 clientSubscriptionOpenRef.current = false;
+                unsubscribeStatus();
+                if (timer) clearTimeout(timer);
                 engine.unsubscribe(subscription.subscriptionId);
             };
         }
@@ -1184,522 +1371,26 @@ export function useViewportSubscriptionStore(
         // --- Mode 2 & 3: Server-Side FastAPI SSE or Dash Fast-Lane ---
         store.setDisplayKeyed(false);
         if (typeof fetch !== 'function') return undefined;
-
-        const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        let sseAbortController: AbortController | null = null;
-        let disposed = false;
-        let activeSubId: string | null = null;
-        let pollTimer: ReturnType<typeof setTimeout> | null = null;
-        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-        let reconnectAttempts = 0;
-        let expiredRecoveryAttempts = 0;
-        const MAX_EXPIRED_RECOVERY_ATTEMPTS = 2;
-
-        const controlEndpoint = resolvedTransport === 'sse'
-            ? (streamingConfig?.subscriptionEndpoint || '/v1/runtime/subscription')
-            : (streamingConfig?.dashEndpoint || '/_serverside_pivot/subscription');
-        const sseEndpoint = streamingConfig?.streamEndpoint || '/v1/runtime/stream';
-        const extraHeaders = streamingConfig?.headers || {};
-
-        const postControl = async (body: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
-            const resp = await fetch(controlEndpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...extraHeaders },
-                body: JSON.stringify(body),
-                credentials: 'same-origin',
-                signal: abortController?.signal,
-            });
-            if (resp.status === 403 || resp.status === 401) {
-                store.ingestFrame({ type: 'AUTH_REVOKED', reason: `HTTP ${resp.status}` });
-                return null;
-            }
-            if (resp.status === 410) {
-                const err = new Error('Snapshot or baseline expired (HTTP 410)');
-                (err as Error & { status?: number }).status = 410;
-                throw err;
-            }
-            if (!resp.ok) {
-                throw new Error(`Subscription control HTTP ${resp.status}`);
-            }
-            return (await resp.json()) as Record<string, unknown>;
-        };
-
-        const buildStatePayload = () => {
-            const ctx = latestQueryContextRef.current;
-            const measureIds = getServerMeasureIds(ctx.valConfigs);
-            return {
-                rowFields: ctx.rowFields,
-                colFields: ctx.colFields,
-                valConfigs: ctx.valConfigs.map((v, index) => ({
-                    id: measureIds[index],
-                    field: v.field,
-                    agg: v.agg || 'sum',
-                    label: v.label || null,
-                    weightField: v.weightField || null,
-                    orderBy: v.orderBy || null,
-                    percentile: v.percentile ?? null,
-                    windowFn: v.windowFn || null,
-                    formula: v.formula || null,
-                    formulaRef: v.formulaRef || null,
-                    formulaScope: v.formulaScope || null,
-                    format: v.format || null,
-                })),
-                showRowTotals: ctx.showRowTotals !== false,
-                filters: ctx.filters || {},
-                sorting: ctx.sorting || [],
-                expanded: ctx.expanded || {},
-            };
-        };
-
-        const buildViewportPayload = (overrides: Record<string, unknown> = {}) => {
-            const ctx = latestQueryContextRef.current;
-            const cur = store.getStatus();
-            return {
-                startRow: ctx.viewportStart ?? 0,
-                endRow: ctx.viewportEnd ?? 100,
-                baselineId: cur.activeBaselineId,
-                sortMode: cur.sortLock === 'in_place' ? 'in_place' : 'live_sort',
-                changedOnly: cur.changedOnly,
-                cadenceMs: cur.cadenceMs,
-                ...overrides,
-            };
-        };
-
-        let streamCadenceMs = store.getStatus().cadenceMs;
-        /** Tell an open event stream the chosen cadence. Polling reads it before every request instead. */
-        const syncCadence = () => {
-            const { cadenceMs } = store.getStatus();
-            if (disposed || resolvedTransport !== 'sse' || !activeSubId || cadenceMs === streamCadenceMs) return;
-            streamCadenceMs = cadenceMs;
-            postControl({
-                table: queryContext.table, action: 'set_cadence', payload: { subscriptionId: activeSubId, cadenceMs },
-            }).catch(reportControlError('Cadence'));
-        };
-
-        const refreshBaselinesList = async () => {
-            try {
-                const res = await postControl({ action: 'list_baselines', table: queryContext.table });
-                const rawList = res && (Array.isArray(res.snapshots) ? res.snapshots : (Array.isArray(res.baselines) ? res.baselines : null));
-                if (rawList) {
-                    store.patchStatus({
-                        baselines: (rawList as Record<string, unknown>[]).map((b) => ({
-                            snapshotId: String(b.snapshotId || b.snapshot_id || b.baselineId || ''),
-                            label: String(b.label || ''),
-                            kind: (b.kind === 'freeze_snapshot' ? 'freeze_snapshot' : 'baseline'),
-                            sourceRevision: Number(b.sourceRevision ?? b.source_revision ?? 0),
-                            strategy: typeof b.strategy === 'string' ? b.strategy : undefined,
-                            createdAt: Number(b.createdAt ?? b.created_at ?? Date.now()),
-                            immutableVerified: Boolean(b.immutableVerified ?? b.immutable_verified ?? true),
-                        })),
-                    });
-                }
-            } catch {
-                // Non-fatal baseline list refresh
-            }
-        };
-
-        const isExpiredSnapshotError = (err: unknown): boolean => (
-            (err as Error & { status?: number } | null)?.status === 410
-        );
-
-        const unsubscribeRemote = (subId: string | null) => {
-            if (!subId) return;
-            fetch(controlEndpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', ...extraHeaders },
-                body: JSON.stringify({
-                    table: latestQueryContextRef.current.table,
-                    action: 'unsubscribe',
-                    payload: { subscriptionId: subId },
-                }),
-                credentials: 'same-origin',
-                keepalive: true,
-            }).catch(() => undefined);
-        };
-
-        /**
-         * A pinned baseline or frozen snapshot expired server-side (HTTP 410): drop the stale
-         * reference, close the old subscription, and resubscribe live — bounded so a persistent
-         * 410 cannot spin forever.
-         */
-        const recoverFromExpiredSnapshot = (err?: unknown) => {
-            if (disposed) return;
-            if (pollTimer) clearTimeout(pollTimer);
-            if (reconnectTimer) clearTimeout(reconnectTimer);
-            if (sseAbortController) {
-                sseAbortController.abort();
-                sseAbortController = null;
-            }
-            const prevSubId = activeSubId;
-            activeSubId = null;
-            unsubscribeRemote(prevSubId);
+        const kind: ServerKind = resolvedTransport === 'sse' ? 'sse' : 'dash';
+        let closed = false;
+        const connect = () => {
             store.patchStatus({
-                activeBaselineId: null,
-                activeBaselineLabel: null,
-                frozenSnapshotId: null,
-                frozenRevision: null,
-                paused: false,
-                lastError: null,
+                connectionStatus: 'connecting', lastError: null, mode: null, message: null, freshness: null,
             });
-            refreshBaselinesList();
-            if (expiredRecoveryAttempts >= MAX_EXPIRED_RECOVERY_ATTEMPTS) {
-                store.patchStatus({
-                    connectionStatus: 'error',
-                    lastError: err instanceof Error ? err.message : 'Snapshot or baseline expired (HTTP 410)',
-                });
-                return;
-            }
-            expiredRecoveryAttempts += 1;
-            startServerSubscription();
-        };
-
-        /** Surface a failed control action (freeze, pause, ...) on the status pill instead of dropping it. */
-        const reportControlError = (action: string) => (err: unknown) => {
-            if (disposed || (err instanceof Error && err.name === 'AbortError')) return;
-            if (isExpiredSnapshotError(err)) {
-                recoverFromExpiredSnapshot(err);
-                return;
-            }
-            store.patchStatus({
-                lastError: `${action} failed: ${err instanceof Error ? err.message : String(err)}`,
+            import(/* webpackChunkName: "pivot-live" */ './live/serverSubscription').then(({ connectToServer }) => {
+                if (!closed) connectionRef.current = connectToServer(store, kind, () => serverInputsRef.current as ServerInputs);
+            }, (error: unknown) => {
+                if (closed) return;
+                store.setControlHandlers({ reconnect: connect });
+                store.patchStatus({ connectionStatus: 'error', lastError: String(error) });
             });
         };
-
-        const startServerSubscription = async () => {
-            store.patchStatus({ connectionStatus: 'connecting', lastError: null });
-            try {
-                const subscribeBody = {
-                    table: queryContext.table,
-                    action: 'subscribe',
-                    state: buildStatePayload(),
-                    payload: buildViewportPayload(),
-                };
-
-                if (resolvedTransport === 'sse') {
-                    if (sseAbortController) sseAbortController.abort();
-                    streamCadenceMs = subscribeBody.payload.cadenceMs;
-                    sseAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                    // Open POST SSE stream directly (atomic bootstrap + live push)
-                    const resp = await fetch(sseEndpoint, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Accept: 'text/event-stream',
-                            ...extraHeaders,
-                        },
-                        body: JSON.stringify(subscribeBody),
-                        credentials: 'same-origin',
-                        signal: sseAbortController?.signal ?? abortController?.signal,
-                    });
-                    if (resp.status === 403 || resp.status === 401) {
-                        store.ingestFrame({ type: 'AUTH_REVOKED', reason: `HTTP ${resp.status}` });
-                        return;
-                    }
-                    if (resp.status === 410) {
-                        const err = new Error('Snapshot or baseline expired (HTTP 410)');
-                        (err as Error & { status?: number }).status = 410;
-                        throw err;
-                    }
-                    if (!resp.ok || !resp.body) {
-                        throw new Error(`SSE stream HTTP ${resp.status}`);
-                    }
-                    reconnectAttempts = 0;
-                    refreshBaselinesList();
-
-                    const reader = resp.body.getReader();
-                    const decoder = new TextDecoder();
-                    let buffer = '';
-                    while (!disposed) {
-                        const { done, value } = await reader.read();
-                        if (done) break;
-                        buffer += decoder.decode(value, { stream: true });
-                        const chunks = buffer.split('\n\n');
-                        buffer = chunks.pop() || '';
-                        for (let i = 0; i < chunks.length; i += 1) {
-                            const lines = chunks[i].split('\n');
-                            const dataLines: string[] = [];
-                            for (let j = 0; j < lines.length; j += 1) {
-                                if (lines[j].startsWith('data:')) {
-                                    dataLines.push(lines[j].slice(5).trim());
-                                }
-                            }
-                            if (dataLines.length === 0) continue;
-                            try {
-                                const parsed = JSON.parse(dataLines.join('\n')) as ProtocolV2Frame;
-                                if (parsed.subscriptionId) activeSubId = parsed.subscriptionId;
-                                syncCadence(); // it may have changed before the stream had an id
-                                if (parsed.type !== 'ERROR' && parsed.type !== 'AUTH_REVOKED') {
-                                    expiredRecoveryAttempts = 0;
-                                }
-                                store.ingestFrame(parsed);
-                                if (activeSubId && typeof parsed.seq === 'number' && parsed.type !== 'HEARTBEAT') {
-                                    // Fire-and-forget application-level ACK for backpressure conflation
-                                    postControl({
-                                        table: queryContext.table,
-                                        action: 'ack',
-                                        payload: {
-                                            subscriptionId: activeSubId,
-                                            seq: parsed.seq,
-                                        },
-                                    }).catch(() => undefined);
-                                }
-                                if (parsed.type === 'AUTH_REVOKED') {
-                                    reader.cancel().catch(() => undefined);
-                                    return;
-                                }
-                            } catch {
-                                // Ignore malformed SSE keep-alive comment
-                            }
-                        }
-                    }
-                } else {
-                    // Dash same-origin fast-lane polling loop (bypasses Dash's callback prop serialization!)
-                    const initRes = await postControl(subscribeBody);
-                    if (disposed || !initRes) return;
-                    const initFrame = (initRes.frame || initRes) as unknown as ProtocolV2Frame;
-                    activeSubId = initFrame.subscriptionId || (typeof initRes.subscriptionId === 'string' ? initRes.subscriptionId : null);
-                    lastSyncedViewportSigRef.current = JSON.stringify({
-                        expanded: latestQueryContextRef.current.expanded || {},
-                        viewportStart: latestQueryContextRef.current.viewportStart ?? 0,
-                        viewportEnd: latestQueryContextRef.current.viewportEnd ?? 100,
-                    });
-                    store.ingestFrame(initFrame);
-                    refreshBaselinesList();
-
-                    const schedulePoll = () => {
-                        if (disposed || !activeSubId) return;
-                        const delay = Math.max(80, store.getStatus().cadenceMs || 250);
-                        pollTimer = setTimeout(async () => {
-                            if (disposed || !activeSubId) return;
-                            // Suspend polling while a structural/expansion action is in flight so
-                            // user actions never contend with live ticks.
-                            if (transitionInFlightRef.current) {
-                                schedulePoll();
-                                return;
-                            }
-                            try {
-                                const curStatus = store.getStatus();
-                                const res = await postControl({
-                                    table: latestQueryContextRef.current.table,
-                                    action: 'poll',
-                                    payload: {
-                                        subscriptionId: activeSubId,
-                                        ackSeq: curStatus.lastAckSeq,
-                                        serverEpochId: curStatus.serverEpochId,
-                                    },
-                                });
-                                if (disposed || !res) return;
-                                const frame = (res.frame || res) as unknown as ProtocolV2Frame;
-                                expiredRecoveryAttempts = 0;
-                                reconnectAttempts = 0;
-                                store.ingestFrame(frame);
-                                if (frame.type === 'AUTH_REVOKED') return;
-                                if (frame.type === 'INVALIDATE') {
-                                    startServerSubscription();
-                                    return;
-                                }
-                            } catch (err) {
-                                if (!disposed && isExpiredSnapshotError(err)) {
-                                    recoverFromExpiredSnapshot(err);
-                                    return;
-                                }
-                                if (!disposed && !(err instanceof Error && err.name === 'AbortError')) {
-                                    store.patchStatus({
-                                        connectionStatus: 'error',
-                                        lastError: err instanceof Error ? err.message : String(err),
-                                    });
-                                }
-                            }
-                            schedulePoll();
-                        }, delay);
-                    };
-                    schedulePoll();
-                }
-            } catch (err) {
-                if (!disposed && !(err instanceof Error && err.name === 'AbortError')) {
-                    const statusCode = (err as Error & { status?: number })?.status;
-                    // Graceful fail-closed recovery on HTTP 410 (expired baseline/frozen snapshot):
-                    // clear the expired snapshot reference and immediately resubscribe live!
-                    if (statusCode === 410 && (store.getStatus().activeBaselineId || store.getStatus().frozenSnapshotId)) {
-                        recoverFromExpiredSnapshot(err);
-                        return;
-                    }
-                    store.patchStatus({
-                        connectionStatus: 'error',
-                        lastError: err instanceof Error ? err.message : String(err),
-                    });
-                    if (reconnectAttempts < 5) {
-                        const backoffMs = Math.min(8000, 1500 * Math.pow(2, reconnectAttempts));
-                        reconnectAttempts += 1;
-                        if (reconnectTimer) clearTimeout(reconnectTimer);
-                        reconnectTimer = setTimeout(() => {
-                            if (!disposed) startServerSubscription();
-                        }, backoffMs);
-                    }
-                }
-            }
-        };
-
-        store.setControlHandlers({
-            setCadence: syncCadence,
-            pause: () => {
-                if (!activeSubId) return;
-                postControl({ table: queryContext.table, action: 'pause', payload: { subscriptionId: activeSubId } })
-                    .then((res) => {
-                        if (res) {
-                            store.patchStatus({ lastError: null });
-                            store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame);
-                        }
-                    })
-                    .catch(reportControlError('Pause'));
-            },
-            resume: () => {
-                if (!activeSubId) return;
-                postControl({ table: queryContext.table, action: 'resume', payload: { subscriptionId: activeSubId } })
-                    .then((res) => { if (res) store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame); })
-                    .catch(reportControlError('Resume'));
-            },
-            freeze: () => {
-                if (!activeSubId) return;
-                postControl({ table: queryContext.table, action: 'freeze', payload: { subscriptionId: activeSubId } })
-                    .then((res) => { if (res) store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame); })
-                    .catch(reportControlError('Freeze'));
-            },
-            unfreeze: () => {
-                if (!activeSubId) return;
-                postControl({ table: queryContext.table, action: 'unfreeze', payload: { subscriptionId: activeSubId } })
-                    .then((res) => { if (res) store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame); })
-                    .catch(reportControlError('Unfreeze'));
-            },
-            captureBaseline: (label) => {
-                postControl({ table: queryContext.table, action: 'capture_baseline', payload: { label } })
-                    .then(async (res) => {
-                        await refreshBaselinesList();
-                        const snap = (res && (res.snapshot || res)) as Record<string, unknown> | null;
-                        const snapId = snap ? String(snap.snapshotId || snap.snapshot_id || snap.baselineId || '') : '';
-                        const snapLabel = snap && typeof snap.label === 'string' ? snap.label : (label || 'Baseline T₀');
-                        if (snapId) {
-                            store.patchStatus({
-                                activeBaselineId: snapId,
-                                activeBaselineLabel: snapLabel,
-                            });
-                            if (activeSubId) {
-                                const updated = await postControl({
-                                    table: queryContext.table,
-                                    action: 'modify_viewport',
-                                    state: buildStatePayload(),
-                                    payload: buildViewportPayload({ subscriptionId: activeSubId, baselineId: snapId }),
-                                });
-                                if (updated) {
-                                    store.ingestFrame((updated.frame || updated) as unknown as ProtocolV2Frame);
-                                }
-                            } else {
-                                startServerSubscription();
-                            }
-                        }
-                    })
-                    .catch(reportControlError('Capture baseline'));
-            },
-            selectBaseline: (baselineId) => {
-                const found = store.getStatus().baselines.find((b) => b.snapshotId === baselineId) || null;
-                store.patchStatus({
-                    activeBaselineId: baselineId,
-                    activeBaselineLabel: found ? found.label : null,
-                });
-                if (!activeSubId) {
-                    startServerSubscription();
-                    return;
-                }
-                postControl({
-                    table: queryContext.table,
-                    action: 'modify_viewport',
-                    state: buildStatePayload(),
-                    payload: buildViewportPayload({ subscriptionId: activeSubId, baselineId }),
-                })
-                    .then((res) => { if (res) store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame); })
-                    .catch(reportControlError('Select baseline'));
-            },
-            setSortLock: (mode) => {
-                if (!activeSubId) return;
-                postControl({
-                    table: queryContext.table,
-                    action: 'modify_viewport',
-                    state: buildStatePayload(),
-                    payload: buildViewportPayload({
-                        subscriptionId: activeSubId,
-                        sortMode: mode === 'in_place' ? 'in_place' : 'live_sort',
-                    }),
-                })
-                    .then((res) => { if (res) store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame); })
-                    .catch(reportControlError('Sort lock'));
-            },
-            setChangedOnly: (enabled) => {
-                if (!activeSubId) return;
-                postControl({
-                    table: latestQueryContextRef.current.table,
-                    action: 'modify_viewport',
-                    state: buildStatePayload(),
-                    payload: buildViewportPayload({
-                        subscriptionId: activeSubId,
-                        changedOnly: enabled,
-                    }),
-                })
-                    .then((res) => { if (res) store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame); })
-                    .catch(reportControlError('Changed only'));
-            },
-            modifyViewport: () => {
-                if (disposed || !activeSubId || transitionInFlightRef.current) return;
-                postControl({
-                    table: latestQueryContextRef.current.table,
-                    action: 'modify_viewport',
-                    state: buildStatePayload(),
-                    payload: buildViewportPayload({
-                        subscriptionId: activeSubId,
-                    }),
-                })
-                    .then((res) => {
-                        if (!disposed && res) {
-                            store.ingestFrame((res.frame || res) as unknown as ProtocolV2Frame);
-                        }
-                    })
-                    .catch(reportControlError('Viewport sync'));
-            },
-            reconnect: () => {
-                if (pollTimer) clearTimeout(pollTimer);
-                if (reconnectTimer) clearTimeout(reconnectTimer);
-                if (sseAbortController) {
-                    sseAbortController.abort();
-                    sseAbortController = null;
-                }
-                const prevSubId = activeSubId;
-                activeSubId = null;
-                unsubscribeRemote(prevSubId);
-                reconnectAttempts = 0;
-                expiredRecoveryAttempts = 0;
-                startServerSubscription();
-            },
-        });
-
-        if (transitionInFlightRef.current) {
-            pendingStartRef.current = () => {
-                if (!disposed) {
-                    startServerSubscription();
-                }
-            };
-        } else {
-            pendingStartRef.current = null;
-            startServerSubscription();
-        }
-
+        connect();
         return () => {
-            disposed = true;
-            pendingStartRef.current = null;
-            if (pollTimer) clearTimeout(pollTimer);
-            if (reconnectTimer) clearTimeout(reconnectTimer);
-            if (sseAbortController) sseAbortController.abort();
-            if (abortController) abortController.abort();
-            unsubscribeRemote(activeSubId);
-            activeSubId = null;
+            closed = true;
+            connectionRef.current?.close();
+            connectionRef.current = null;
+            store.endStream();
         };
     }, [
         isActive,
@@ -1712,20 +1403,8 @@ export function useViewportSubscriptionStore(
         streamingConfig?.dashEndpoint,
     ]);
 
-    // Flush deferred subscription start or viewport/expansion sync once in-flight structural/expansion actions complete
-    useEffect(() => {
-        if (!isActive || transitionInFlight) return;
-        if (pendingStartRef.current) {
-            const startFn = pendingStartRef.current;
-            pendingStartRef.current = null;
-            startFn();
-            return;
-        }
-        if (viewportSignature !== lastSyncedViewportSigRef.current) {
-            lastSyncedViewportSigRef.current = viewportSignature;
-            store.syncViewport();
-        }
-    }, [isActive, transitionInFlight, viewportSignature, store]);
+    // The table may show other rows after any render; the connection finds out by itself whether it does.
+    useEffect(() => { connectionRef.current?.changed(); });
 
     return store;
 }

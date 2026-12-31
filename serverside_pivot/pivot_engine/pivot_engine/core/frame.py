@@ -444,7 +444,7 @@ def _records_from_dict(
 def _token(memo: Dict[Any, str], value: Any) -> str:
     """One member's element of a canonical path: the JSON string of its scalar encoding (memoized per column).
 
-    A column holds one Python type, so the value keys the memo, except floats: ``0.0 == -0.0`` encode differently.
+    A column holds one Python type, so the value keys the memo.
     """
     t = type(value)
     if value is None:
@@ -463,9 +463,8 @@ def _token(memo: Dict[Any, str], value: Any) -> str:
         return token
     if t is bool:
         return _TRUE_JSON if value else _FALSE_JSON
-    key = ("float", repr(value)) if isinstance(value, float) else value
-    token = memo.get(key)
+    token = memo.get(value)
     if token is None:
         token = _ENCODE_STR(CanonicalScalarCodec.encode(value))
-        memo[key] = token
+        memo[value] = token
     return token

@@ -47,6 +47,7 @@ from .logical import plan as logical_plan
 from .physical import TREES, choose
 from .physical.union_all import DEPTH
 from .registry import type_family
+from .shares import in_shares
 
 __all__ = ["MODES", "CursorRejectedError", "MaterializationTooLargeError", "Page", "Pager"]
 
@@ -287,14 +288,17 @@ class Pager:
         t = lookup(handle.backend, handle.table)
         columns = [*query.rows, *query.value_columns(), DEPTH]
         page = t.filter((t[ROW] >= offset) & (t[ROW] < offset + limit)).order_by(ROW).select(*columns)
-        return ResultFrame(
+        total = materialize(t.filter(t[DEPTH] == 0).select(*columns)) if query.needs_total else None
+        frame = ResultFrame(
             table=materialize(page),
             rows=tuple(query.rows),
             measures=tuple(query.value_columns()),
             fingerprint=f"mat:{handle.table}",
             window=(offset, limit),
+            grand_total=total,
             meta={"total_rows": handle.total},
         )
+        return replace(in_shares(query, frame), grand_total=None)
 
     def total_rows(self, query: PivotQuery, resolve: Resolver, *, revision: str = "unversioned") -> int:
         handle, _ = self._materialized(query, resolve, revision, "", None, force=True)

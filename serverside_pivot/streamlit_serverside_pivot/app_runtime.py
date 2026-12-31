@@ -27,6 +27,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount
 from starlette.websockets import WebSocketClose
 
+from pivot_engine.lifecycle import close_dropped
 from pivot_engine.runtime import (
     PivotRuntimeService,
     RuntimeDatasetAuthorizer,
@@ -96,18 +97,9 @@ class _AdapterHost:
             # Relative to the endpoint, so it survives a proxy path prefix.
             payload_url_prefix="runtime/payload",
         )
-        # Starlette does not forward shutdown to mounted applications.
-        weakref.finalize(self, _close, gateway)
-
-
-def _close(gateway: Any) -> None:
-    # Closing waits for running exports to stop. The last reference to a host
-    # may be dropped by a script thread or on the server's event loop, and
-    # neither may wait. New threads are not reliable once the process is exiting.
-    if threading.main_thread().is_alive():
-        threading.Thread(target=gateway.close, name="serverside-pivot-close").start()
-    else:
-        gateway.close()
+        # Starlette does not forward shutdown to mounted applications. Closing waits for running exports to stop, and
+        # the last reference to a host may be dropped by a script thread or on the server's event loop.
+        weakref.finalize(self, close_dropped, gateway)
 
 
 @dataclass(eq=False)

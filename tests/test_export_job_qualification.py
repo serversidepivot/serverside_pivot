@@ -36,15 +36,14 @@ def _receive_observation(process, observations, phase, timeout=15):
         try:
             return observations.recv()
         except EOFError:
-            # EOF may arrive just before the child sentinel. Reap it within
-            # the original budget so startup failures include the exit code.
-            wait([process.sentinel], timeout=max(0, deadline - time.monotonic()))
-            process.join(0)
+            # EOF and the sentinel may both arrive just before the child can be
+            # reaped. Wait within the original budget, so that the exit code is known.
+            process.join(max(0, deadline - time.monotonic()))
             raise AssertionError(
                 f"Export owner pid={process.pid} exitcode={process.exitcode} closed observations before {phase}"
             ) from None
     if process.sentinel in ready:
-        process.join(0)
+        process.join(max(0, deadline - time.monotonic()))
         raise AssertionError(f"Export owner pid={process.pid} exitcode={process.exitcode} before {phase}")
     raise AssertionError(f"Export owner pid={process.pid} exitcode={process.exitcode} timed out waiting for {phase}")
 

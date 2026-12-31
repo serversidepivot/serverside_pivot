@@ -294,10 +294,6 @@ class RuntimeCompatibilityMixin:
         return RuntimeRequestFactory.build_pagination(context)
 
     @staticmethod
-    def _has_branching_report_root(report_def: Optional[Dict[str, Any]]) -> bool:
-        return RuntimeReportService._has_branching_report_root(report_def)
-
-    @staticmethod
     def _normalize_report_condition(condition: Any) -> Dict[str, Any]:
         return RuntimeReportService._normalize_report_condition(condition)
 
@@ -367,104 +363,6 @@ class RuntimeCompatibilityMixin:
         node: Dict[str, Any], raw_value: Any, row: Optional[Dict[str, Any]] = None
     ) -> Optional[Dict[str, Any]]:
         return RuntimeReportService._get_branching_report_child(node, raw_value, row)
-
-    @staticmethod
-    def _merge_exact_report_filter(
-        filters: Dict[str, Any], field: str, value: Any
-    ) -> Dict[str, Any]:
-        return RuntimeReportService._merge_exact_report_filter(filters, field, value)
-
-    @staticmethod
-    def _merge_in_report_filter(
-        filters: Dict[str, Any], field: str, values: List[Any]
-    ) -> Dict[str, Any]:
-        return RuntimeReportService._merge_in_report_filter(filters, field, values)
-
-    @staticmethod
-    def _is_report_numeric_value(value: Any) -> bool:
-        return RuntimeReportService._is_report_numeric_value(value)
-
-    @staticmethod
-    def _build_report_other_row_from_rows(
-        rows: List[Dict[str, Any]],
-        node_field: str,
-    ) -> Dict[str, Any]:
-        return RuntimeReportService._build_report_other_row_from_rows(rows, node_field)
-
-    @staticmethod
-    def _decorate_report_other_row(
-        base_row: Optional[Dict[str, Any]],
-        *,
-        node_field: str,
-        path_values: List[str],
-        path_fields: List[str],
-        depth: int,
-        level_label: str,
-        source_count: int,
-    ) -> Dict[str, Any]:
-        return RuntimeReportService._decorate_report_other_row(
-            base_row,
-            node_field=node_field,
-            path_values=path_values,
-            path_fields=path_fields,
-            depth=depth,
-            level_label=level_label,
-            source_count=source_count,
-        )
-
-    async def _handle_branching_report_request(
-        self,
-        adapter: Any,
-        base_request: TanStackRequest,
-        state: PivotViewState,
-        context: PivotRequestContext,
-        expanded_paths: List[List[str]],
-    ) -> TanStackResponse:
-        return await self._report_service._handle_branching_report_request(
-            adapter, base_request, state, context, expanded_paths
-        )
-
-    @staticmethod
-    def _resolve_report_level(
-        report_def: Dict[str, Any],
-        row_fields: List[str],
-        depth: int,
-        parent_values: Optional[List[str]] = None,
-    ) -> Optional[Dict[str, Any]]:
-        return RuntimeReportService._resolve_report_level(
-            report_def, row_fields, depth, parent_values
-        )
-
-    @staticmethod
-    def _report_row_depth(row: Dict[str, Any]) -> int:
-        return RuntimeReportService._report_row_depth(row)
-
-    @staticmethod
-    def _report_row_path_parts(row: Dict[str, Any]) -> List[str]:
-        return RuntimeReportService._report_row_path_parts(row)
-
-    @staticmethod
-    def _is_report_summary_row(row: Dict[str, Any]) -> bool:
-        return RuntimeReportService._is_report_summary_row(row)
-
-    @staticmethod
-    def _count_report_tree_rows(node: Dict[str, Any]) -> int:
-        return RuntimeReportService._count_report_tree_rows(node)
-
-    @staticmethod
-    def _report_sort_key(value: Any, abs_sort: bool = False) -> Any:
-        return RuntimeReportService._report_sort_key(value, abs_sort)
-
-    @staticmethod
-    def _apply_report_annotations(
-        data: Optional[List[Dict[str, Any]]],
-        total_rows: Optional[int],
-        report_def: Dict[str, Any],
-        row_fields: List[str],
-    ) -> tuple:
-        return RuntimeReportService._apply_report_annotations(
-            data, total_rows, report_def, row_fields
-        )
 
     @staticmethod
     def _parse_expanded_paths(expanded: Any) -> List[List[str]]:

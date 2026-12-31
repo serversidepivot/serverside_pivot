@@ -90,7 +90,7 @@ export function App() {
         ]}
         showRowTotals={true}
         showColTotals={true}
-        defaultTheme="flash" // 'dark' | 'light' | 'bloomberg_black' | 'flash' | 'material' | ...
+        defaultTheme="flash" // 'dark' | 'light' | 'red' | 'bloomberg_black' | 'flash' | 'material' | ...
       />
     </div>
   );
@@ -154,7 +154,7 @@ export function EnterpriseAnalytics() {
 | **Excel AST Formulas & Window Functions** | Excel-like calculated measures using `[Field]` syntax and built-in pivot window functions (`percent_of_row`, `percent_of_col`, `percent_of_grand_total`). |
 | **4 Layout Modes** | Multidimensional Pivot (`pivot`), Parent-Child Tree (`tree`), Flat Record Grid (`table`), and Financial P&L Report Mode (`report`). |
 | **Client SheetJS & Clipboard** | Instant client-side Excel XLSX and CSV streaming export with merged headers and formatting preserved. RFC-compliant HTML/TSV clipboard copy. |
-| **11 Enterprise Themes** | Complete theme system: `light`, `dark`, `flash`, `material`, `balham`, `bloomberg`, `bloomberg_black`, `strata`, `crystal`, `alabaster`, `satin` with full `--sp-*` CSS variables. |
+| **12 Enterprise Themes** | Complete theme system: `light`, `dark`, `red`, `flash`, `material`, `balham`, `bloomberg`, `bloomberg_black`, `strata`, `crystal`, `alabaster`, `satin` with full `--sp-*` CSS variables. |
 
 ---
 

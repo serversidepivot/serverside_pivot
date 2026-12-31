@@ -4,6 +4,7 @@
  */
 import type { JsonObject } from '../runtimeContract';
 import type { ClientCoreResult } from '../core/clientCoreRuntime';
+import { buildReportRows } from './clientReportRows';
 import { ClientResponsePostProcessor, formatColHeader } from './clientResponsePostProcessor';
 import type { ClientExecutedDataset, LogicalPivotPlan } from './types';
 
@@ -79,7 +80,8 @@ export class ClientExportBuilder {
             : null;
 
         const fullDataPlan = ClientExportBuilder.buildDataPlan(plan, prebuilt?.rows.length ?? executed.filteredRows.length);
-        const dataResp = ClientResponsePostProcessor.buildDataResponse(fullDataPlan, executed, prebuilt);
+        const dataResp = ClientResponsePostProcessor.buildDataResponse(fullDataPlan, executed,
+            prebuilt ?? (plan.viewMode === 'report' ? buildReportRows(fullDataPlan, executed) : undefined));
         let rows: Array<{ [key: string]: unknown }> = Array.isArray((dataResp as any).data)
             ? ((dataResp as any).data)
             : [];
@@ -145,9 +147,7 @@ export class ClientExportBuilder {
         const exportRows: unknown[][] = rows.map((row) =>
             exportColumns.map((col) => {
                 if (col.isHierarchy) {
-                    const baseLabel = row._label !== undefined && row._label !== null
-                        ? row._label
-                        : (row._id !== undefined && row._id !== null ? row._id : '');
+                    const baseLabel = row._reportDisplayLabel ?? row._label ?? row._id ?? '';
                     const depth = Number.isFinite(Number(row.depth)) ? Math.max(0, Math.floor(Number(row.depth))) : 0;
                     const indent = format !== 'json' && !isTabular && depth > 0 ? '  '.repeat(depth) : '';
                     return `${indent}${String(baseLabel)}`;

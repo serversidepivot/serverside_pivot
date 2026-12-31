@@ -113,6 +113,29 @@ const CASES = {
         assert.deepStrictEqual(drivers('A'), [['y', 4], ['x', 1]]);
     }
 
+    // The start: the rows as the first viewer saw them, whoever looks at the differences later.
+    {
+        const transport = transportOf();
+        const engine = transport.getSubscriptionEngine();
+        const update = (rows) => transport.applyStreamUpdates({ mode: 'upsert', keyFields: ['id'], rows });
+        update([{ id: 1, v: 12 }]);
+        const shape = { table: 't', rowFields: ['r', 's'], colFields: [], valConfigs: [SUM] };
+        const store = new ViewportSubscriptionStore({ active: true, chosenBaseline: 'start' });
+        const { subscription, initialFrame } = engine.subscribe(shape, { listener: (frame) => store.ingestFrame(frame) });
+        store.ingestFrame(initialFrame);
+        assert.match(store.getStatus().start.label, /^Start \d\d:\d\d$/);
+        assert.deepStrictEqual([engine.listBaselines(), store.wantedBaseline()], [[], null], 'it is no baseline of the list');
+        update([{ id: 1, v: 15 }, { id: 4, v: 1 }]);
+        update([{ id: 1, v: 20 }]);
+        assert.strictEqual(store.getCellMeta('A', 'v_sum').baselineDelta ?? null, null, 'nobody looks');
+        store.setDiffDisplayMode('delta');
+        store.ingestFrame(engine.setBaseline(subscription.subscriptionId, store.wantedBaseline()));
+        assert.strictEqual(store.getStatus().activeBaselineId, 'start');
+        assert.deepStrictEqual(['A', 'B'].map((row) => store.getCellMeta(row, 'v_sum').baselineDelta), [8, -4]);
+        assert.strictEqual(engine.subscribe(shape, {}).initialFrame.start.createdAt, initialFrame.start.createdAt);
+        assert.strictEqual(engine.subscribe({ ...shape, refreshOnly: true }, {}).initialFrame.start, undefined, 'rows that are not groups are not compared');
+    }
+
     // The grid reads its rows again when groups come or go, or when a measure cannot be patched, and only then.
     {
         const refreshes = (shape, update) => {

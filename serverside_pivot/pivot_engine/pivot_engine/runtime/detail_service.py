@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from ..answer_limits import row_count
 from .models import PivotRequestContext, PivotServiceResponse, PivotViewState, first_present, safe_int
 from .tree_service import TreeRuntimeService
 
@@ -77,7 +78,7 @@ class DetailRuntimeService:
             "rowFields": list(first_present(payload, "rowFields", "row_fields", default=[]) or []),
             "rowKey": first_present(payload, "rowKey", "row_key"),
             "page": safe_int(first_present(payload, "page"), 0),
-            "pageSize": max(1, safe_int(first_present(payload, "pageSize", "page_size"), 100)),
+            "pageSize": row_count(max(1, safe_int(first_present(payload, "pageSize", "page_size"), 100))),
             "sortCol": first_present(payload, "sortCol", "sort_col"),
             "sortDir": "desc" if str(first_present(payload, "sortDir", "sort_dir", default="asc")).lower() == "desc" else "asc",
             "filterText": first_present(payload, "filterText", "filter", default="") or "",

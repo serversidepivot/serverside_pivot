@@ -1,4 +1,4 @@
-"""A core statement's result as Arrow: the one place results cross from a database.
+"""The result of a statement of Oracle or of SQLite as Arrow, for ``core.connection.read``.
 
 Oracle requests the expression's Arrow schema when the driver can supply it.
 Oracle projects zoned timestamps as UTC before either driver path reads them.
@@ -10,9 +10,7 @@ SQLite's parser has a fixed stack: a core tree nests enough derived tables
 (``FROM (SELECT ...)``) to overflow it ("parser stack overflow").  On SQLite
 the derived tables are hoisted into top-level CTEs (sqlglot's
 ``eliminate_subqueries``, same meaning) before the statement runs, and the
-result is converted exactly as Ibis converts it.  DuckDB reads on its own cursor
-(``core.connection``), and PostgreSQL's numbers are read as the server computed
-them (``core.postgres``).  Every other backend uses Ibis's ``to_pyarrow`` unchanged.
+result is converted exactly as Ibis converts it.
 """
 
 from __future__ import annotations
@@ -22,32 +20,7 @@ from typing import Any, Optional, Tuple
 
 import pyarrow as pa
 
-from ..connection import read
-
-__all__ = ["to_pyarrow"]
-
-
-def _backend(expr: Any) -> Any:
-    try:
-        return expr._find_backend()
-    except Exception:  # noqa: BLE001 - an unbound expression (memtables only)
-        return None
-
-
-def to_pyarrow(expr: Any, backend: Optional[Any] = None) -> Any:
-    """``expr.to_pyarrow()`` on ``backend`` (default: the expression's own)."""
-    backend = backend if backend is not None else _backend(expr)
-    if backend is None:
-        return expr.to_pyarrow()
-    name = str(getattr(backend, "name", ""))
-    if name == "sqlite":
-        return _sqlite_to_pyarrow(backend, expr)
-    if name == "oracle":
-        backend._run_pre_execute_hooks(expr.as_table())
-        return oracle_to_pyarrow(expr, backend.con)
-    if name in {"duckdb", "postgres"} and backend is _backend(expr):
-        return read(expr)
-    return backend.to_pyarrow(expr)
+__all__ = ["oracle_to_pyarrow", "sqlite_to_pyarrow"]
 
 
 def _supports_arrow(fetch: Any, schema: pa.Schema) -> bool:
@@ -127,7 +100,7 @@ def oracle_to_pyarrow(expr: Any, connection: Any, *, statement: Optional[Tuple[s
     return expr.__pyarrow_result__(table)
 
 
-def _sqlite_to_pyarrow(backend: Any, expr: Any) -> Any:
+def sqlite_to_pyarrow(backend: Any, expr: Any) -> Any:
     """``backend.to_pyarrow(expr)`` with the statement's derived tables flattened into CTEs."""
     import sqlglot as sg
 

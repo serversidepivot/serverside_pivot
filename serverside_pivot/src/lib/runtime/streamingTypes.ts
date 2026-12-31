@@ -9,16 +9,6 @@ export type DiffDisplayMode = 'value' | 'delta' | 'pctDelta' | 'split';
 
 export type SortLockMode = 'in_place' | 'live_rank';
 
-export type SourceCapabilityTier =
-    | 'exact_cdc'
-    | 'tier_1_exact_cdc'
-    | 'change_token'
-    | 'tier_2_change_token'
-    | 'time_travel_only'
-    | 'tier_3_time_travel_only'
-    | 'periodic_refresh'
-    | 'tier_4_periodic_refresh';
-
 export type SubscriptionTransportKind = 'auto' | 'sse' | 'dash' | 'client';
 
 export interface WireDecimal {
@@ -98,9 +88,14 @@ export interface StreamingConfig {
     readonly headers?: Readonly<Record<string, string>>;
 }
 
+/** In place of the id of a baseline: what the view was when it was opened. */
+export const START = 'start';
+
 export interface DiffConfig {
     readonly enabled?: boolean;
     readonly baselineId?: string | null;
+    /** False: a live pivot has no baseline until the viewer or `baselineId` gives it one. */
+    readonly compareWithStart?: boolean;
     readonly baselineLabel?: string | null;
     readonly displayMode?: DiffDisplayMode;
     readonly changedOnly?: boolean;
@@ -170,13 +165,37 @@ export interface StreamRowPatch {
 export interface BaselineDescriptor {
     readonly snapshotId: string;
     readonly label: string;
-    readonly kind: 'baseline' | 'freeze_snapshot';
+    readonly kind: 'baseline' | 'freeze_snapshot' | 'start';
     readonly sourceRevision: number;
     readonly schemaVersion?: string;
     readonly strategy?: string;
     readonly createdAt: number;
     readonly expiresAt?: number;
     readonly immutableVerified?: boolean;
+}
+
+/** How old a live view is, by the clock of the server. */
+export interface LiveFreshness {
+    /** `late`: older than the settings of its table allow. `rebuilding`: read again as a whole. `stopped`: not followed any more. */
+    readonly state: 'live' | 'refreshed' | 'late' | 'rebuilding' | 'stopped';
+    readonly ageMs: number;
+    /** How old it may be, or null if nobody promised to read it again. */
+    readonly maxStalenessMs: number | null;
+}
+
+/** A freshness, and what the two clocks of the browser said when it came: its age goes on counting from there. */
+export interface ReceivedFreshness extends LiveFreshness {
+    readonly at: number;
+    readonly tick: number;
+}
+
+/** A row that entered, left or moved in the window of the view. */
+export interface StreamRowOp {
+    readonly op: 'insert' | 'remove' | 'move';
+    readonly canonicalPath?: string;
+    readonly rowId?: string;
+    /** All figures of an inserted row. */
+    readonly rowData?: Record<string, unknown>;
 }
 
 export interface ProtocolV2Frame {
@@ -193,7 +212,7 @@ export interface ProtocolV2Frame {
     /** The rows of the view, expanded groups included. */
     readonly rowCount?: number;
     /** Rows of the window that were inserted, removed or moved. */
-    readonly rowOps?: readonly unknown[];
+    readonly rowOps?: readonly StreamRowOp[];
     readonly rows?: readonly Record<string, unknown>[];
     readonly grandTotal?: Record<string, unknown> | null;
     readonly cellPatches?: readonly StreamCellPatch[];
@@ -207,9 +226,18 @@ export interface ProtocolV2Frame {
     readonly frozenSnapshotId?: string | null;
     readonly baselineId?: string | null;
     readonly baselineLabel?: string | null;
+    /** The start of the view, which it can be compared with. The time is in seconds, by the clock of the server. */
+    readonly start?: { readonly id: string; readonly createdAt: number; readonly sourceRevision?: number };
     readonly sortLock?: SortLockMode;
-    readonly capabilityTier?: SourceCapabilityTier;
-    readonly supportsExactRowDeltas?: boolean;
+    /** How the server keeps the view up to date (`visible_reload`: the table's own rows are read again). */
+    readonly mode?: string;
+    readonly freshness?: LiveFreshness;
+    /** False: the rows on the screen are not the ones that the table has now, so read them again. */
+    readonly rowsCurrent?: boolean;
+    /** For the viewer: why the view stopped, or why something was refused. */
+    readonly message?: string;
+    /** For the viewer: why the server cannot freeze the table or capture a baseline of it. */
+    readonly noCopy?: string;
     readonly reason?: string;
     readonly error?: string;
     readonly timestamp?: number;
@@ -246,6 +274,8 @@ export type ConnectionStatus =
     | 'frozen'
     | 'resyncing'
     | 'auth_revoked'
+    /** The server does not keep this view up to date: the table shows its normal answers. */
+    | 'refused'
     | 'error';
 
 export interface PinnedExplainCell {
@@ -258,16 +288,16 @@ export interface PinnedExplainCell {
 export interface SubscriptionStatusSnapshot {
     readonly active: boolean;
     readonly connectionStatus: ConnectionStatus;
-    readonly capabilityTier: SourceCapabilityTier;
-    readonly supportsExactRowDeltas: boolean;
+    readonly mode: string | null;
+    readonly message: string | null;
+    readonly noCopy: string | null;
+    readonly freshness: ReceivedFreshness | null;
     readonly subscriptionId: string | null;
     readonly serverEpochId: string | null;
     readonly sourceRevision: number;
     /** The last revision that changed the view, and the last that added or removed one of its rows or columns. */
     readonly changedRevision: number;
     readonly structureRevision: number;
-    /** The last revision that changed which rows the table has to show, or their order. */
-    readonly rowsRevision: number;
     readonly lastAckSeq: number;
     readonly queryEpoch: number;
     readonly paused: boolean;
@@ -278,8 +308,15 @@ export interface SubscriptionStatusSnapshot {
     readonly sortLock: SortLockMode;
     readonly diffDisplayMode: DiffDisplayMode;
     readonly changedOnly: boolean;
+    /** What the figures are compared with now. */
     readonly activeBaselineId: string | null;
     readonly activeBaselineLabel: string | null;
+    /** What the viewer wants to compare them with: `START`, the id of a baseline, or null for nothing. */
+    readonly chosenBaseline: string | null;
+    /** The start of the view, once it is kept. */
+    readonly start: { readonly id: string; readonly label: string } | null;
+    /** The preview of PnL Explain is open. */
+    readonly previewing: boolean;
     readonly baselines: readonly BaselineDescriptor[];
     readonly lastError: string | null;
     readonly lastFrameAt: number | null;

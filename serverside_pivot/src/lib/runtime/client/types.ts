@@ -1,5 +1,6 @@
 import type { PivotTransport } from '../httpTransport';
 import type { RuntimeRequestV1 } from '../runtimeContract';
+import type { TenorOrder } from './tenors';
 
 export type ExecutionMode = 'auto' | 'client' | 'server';
 export type ClientEngineKind = 'auto' | 'duckdb-wasm' | 'memory';
@@ -45,6 +46,8 @@ export interface NormalizedValConfig {
     weightField?: string;
     orderBy?: string; // first / last (REQ-AGG-008)
     windowFn?: string;
+    /** What the value is shown as a share of (REQ-AGG-011). */
+    share?: 'total' | 'column' | 'row';
     formula?: string;
     formulaRef?: string;
     formulaScope?: 'measures' | 'columns';
@@ -85,6 +88,7 @@ export interface NormalizedSortRule {
     sortType?: string;
     sortKeyField?: string;
     absoluteSort?: boolean;
+    tenors?: TenorOrder;
 }
 
 export interface LogicalPivotPlan {
@@ -111,8 +115,8 @@ export interface LogicalPivotPlan {
         columnSortOrder?: string;
         nulls?: string;
         naturalSort?: boolean;
-        fieldOptions?: { [key: string]: { sortType?: string; sortKeyField?: string; absoluteSort?: boolean } };
-        columnOptions?: { [key: string]: { sortType?: string; sortKeyField?: string; absoluteSort?: boolean } };
+        fieldOptions?: { [key: string]: { sortType?: string; sortKeyField?: string; absoluteSort?: boolean; semanticType?: string } };
+        columnOptions?: { [key: string]: { sortType?: string; sortKeyField?: string; absoluteSort?: boolean; semanticType?: string } };
     };
     /**
      * Attach each single-record leaf's source record as ``_sourceRow`` (opt-in, as on the server).

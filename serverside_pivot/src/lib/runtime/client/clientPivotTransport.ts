@@ -457,7 +457,9 @@ export class ClientPivotTransport implements ClientPivotTransportInterface {
             return 'unsupported';
         }
         const executed = await this.executor.execute(plan);
-        const result = ClientResponsePostProcessor.buildVisibleTree(plan, executed);
+        const result = plan.viewMode === 'report'
+            ? (await import(/* webpackChunkName: "pivot-client-core" */ './clientReportRows')).buildReportRows(plan, executed)
+            : ClientResponsePostProcessor.buildVisibleTree(plan, executed);
         return { executed: { ...executed, filteredRows: [], allRows: [] }, result };
     }
 

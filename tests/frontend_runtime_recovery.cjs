@@ -145,6 +145,23 @@ test('detail cache distinguishes row keys and explicit page changes from reopeni
     assert.deepEqual(render().detailSurface.rows, []);
 });
 
+test('the records are those of a group, not of the total nor of what a report leaves out', () => {
+    const {render, requests} = detailPanel();
+    const row = (path, more) => ({id: path, original: {_path: path, _pathFields: ['region'], region: path, ...more}});
+    for (const other of [
+        row('__other__', {_isOther: true}), row('A|||__other__', {_isOther: true, _pathFields: ['region', 'desk']}),
+        {id: '__grand_total__', original: {_path: '__grand_total__', _isTotal: true}}, {id: 'A'}, null,
+    ]) {
+        render().handleCellDrillThrough(other, 'pnl_sum');
+        render().toggleDetailForRow(other);
+    }
+    assert.equal(requests.length, 0);
+    render().handleCellDrillThrough(row('A', {_rowKey: 'key of A'}), 'pnl_sum');
+    render().toggleDetailForRow(row('B'));
+    assert.deepEqual(requests.map(({rowPath, rowKey, source}) => [rowPath, rowKey, source]), [
+        ['A', 'key of A', 'drill'], ['B', 'B', 'detail']]);
+});
+
 test('detail reset prevents an obsolete response from reopening the panel', () => {
     const {render, respond, requests} = detailPanel();
     render().fetchDetailData({rowPath: 'A'});
@@ -185,6 +202,32 @@ test('partial row windows keep absolute positions across a block boundary', () =
         assert.equal(model.renderedData[i]?._path, String(i));
     }
     assert.deepEqual(model.loadedRows.map(row => row.__virtualIndex), [2, 3, 4]);
+});
+
+test('the rows on the screen are known with the requests that brought them', () => {
+    const render = rowWindow();
+    const rows = (...names) => names.map(name => ({_path: name, _rowKey: `key ${name}`, price: 1}));
+    const deliver = (dataOffset, dataVersion, ...names) => render({dataOffset, dataVersion, data: rows(...names)}).screenRows;
+    const first = deliver(0, 1, 'A', 'B', 'C', 'D');
+    assert.deepEqual([first.startRow, first.complete, first.rowKeys.length, first.versions], [0, false, 4, [1]], 'the second block is on its way');
+    const both = deliver(4, 2, 'E', 'F', 'G', 'H');
+    assert.deepEqual([both.complete, both.rowKeys, both.versions], [true, 'ABCDEFGH'.split('').map(name => `key ${name}`), [1, 2]]);
+    assert.equal(render().screenRows, both, 'the same object as long as nothing changed');
+    assert.deepEqual(deliver(0, 3, ...'ABCDEFGH').versions, [3], 'one answer brought them all');
+    assert.equal(render({cacheKey: 'second', data: [], dataVersion: 3}).screenRows.complete, false);
+});
+
+test('live figures replace those of a delivered row at once, and leave the others alone', () => {
+    const render = rowWindow();
+    const live = {A: {price: 7}};
+    const rowOverlayRef = {current: row => (live[row._path] ? {...row, ...live[row._path]} : row)};
+    const model = render({rowOverlayRef, data: [{_path: 'A', price: 1}, {_path: 'B', price: 2}]});
+    assert.deepEqual([model.getRow(0).price, model.getRow(1).price], [7, 2]);
+    const kept = model.getRow(0);
+    model.patchRowsByKey(new Map([['A', {price: 7}]]));
+    assert.equal(render().getRow(0), kept, 'a row that has the figures is not drawn again');
+    model.patchRowsByKey(new Map([['shown under another key', {price: 9}]]), row => (row._path === 'B' ? 'shown under another key' : ''));
+    assert.equal(render().getRow(1).price, 9);
 });
 
 test('disjoint and overlapping row slices preserve absolute positions and gaps', () => {

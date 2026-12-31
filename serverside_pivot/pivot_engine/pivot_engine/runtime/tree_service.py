@@ -8,6 +8,7 @@ import math
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .models import PivotRequestContext, PivotServiceResponse, PivotViewState
+from ..answer_limits import row_count
 from ..core.authority.scope import run_in_executor_scoped
 from ..core.connection import read
 
@@ -272,7 +273,7 @@ class TreeRuntimeService:
             end_row = max(start_row, int(context.end_row))
         else:
             start_row = 0
-            end_row = min(max(total_rows - 1, 0), 99)
+            end_row = min(max(total_rows - 1, 0), row_count(100) - 1)
 
         page_rows = visible_rows[start_row:end_row + 1] if total_rows > 0 else []
         return PivotServiceResponse(

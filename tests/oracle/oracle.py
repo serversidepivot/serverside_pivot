@@ -207,6 +207,7 @@ class Measure:
     q: Optional[float] = None
     order_by: Optional[str] = None  # first / last (REQ-AGG-008)
     expr: Any = None  # a formula (REQ-AGG-010): an object with .op and .args
+    share: Optional[str] = None  # REQ-AGG-011: of the "total", of the total of its "column", or of its "row"
 
 
 @dataclass
@@ -456,14 +457,65 @@ def _nulls_last(a: Any, b: Any, desc: bool, nulls_first: bool = False) -> int:
     return (-1 if a > b else 1) if desc else (-1 if a < b else 1)
 
 
+def _by_share(m: Measure, value: Any, own: Any, total: Any, cell: bool) -> Any:
+    """REQ-SORT-007: what a node is ordered by where the measure is shown as a share. A share of a total has the order
+    of the values, the opposite one under a negative total, and none without a total; every node is the whole of its
+    own row, so that share keeps the order of the values. ``cell``: the entry names a column member."""
+    if m.share is None or value is None or (m.share == "row" and not cell):
+        return value
+    if m.share == "row":
+        return None if own is None or own == 0 else float(value) / float(own)
+    return None if total is None or total == 0 else (value if total > 0 else -value)
+
+
+def _sort_totals(query: Query, source: Sequence[Record]) -> Dict[Any, Any]:
+    """Per sort entry by a measure: the total that its shares are taken of (REQ-SORT-007)."""
+    out: Dict[Any, Any] = {}
+    for entry in query.sort:
+        m = next((m for m in query.measures if m.alias == entry[0]), None)
+        member = entry[4] if len(entry) > 4 else None
+        if m is None:
+            continue
+        in_member = m.share == "column" and member is not None
+        records, keys, node = source, (), ()
+        if in_member:
+            keys, node = tuple(query.columns), tuple(member)
+            records = [r for r in source if tuple(r.get(k) for k in keys) == node]
+        out[m.alias, member] = _measure(query, m, records, keys, node)
+    return out
+
+
+def _share(value: Any, whole: Any) -> Any:
+    if value is None or whole is None or whole == 0 or not math.isfinite(whole):
+        return None
+    share = float(value) / float(whole)
+    return share if math.isfinite(share) else None
+
+
+def _in_shares(query: Query, out: List[Row]) -> None:
+    """REQ-AGG-011: the finished rows, with the shares that are shown in place of the values."""
+    total = dict(next(r for r in out if r.path == ()).values)
+    for row in out:
+        own = dict(row.values)
+        for m in query.measures:
+            for name in (m.alias, *(f"__c{j}__{m.alias}" for j in range(len(query.column_members)))):
+                if m.share is not None:
+                    whole = {"total": total[m.alias], "column": total[name], "row": own[m.alias]}[m.share]
+                    row.values[name] = _share(own[name], whole)
+
+
 def _order_siblings(query: Query, depth: int, candidates: Iterable[Tuple[Any, ...]],
                     values: Mapping[Tuple[Any, ...], Mapping[str, Any]],
+                    totals: Mapping[Any, Any],
                     member_keys: Optional[Mapping[str, Mapping[Tuple[Any, ...], Any]]] = None) -> List[Tuple[Any, ...]]:
     dim = query.rows[depth - 1]
     entries = [(e[0], e[1], len(e) > 2 and bool(e[2]), e[3] if len(e) > 3 else None, e[4] if len(e) > 4 else None,
                 len(e) > 5 and bool(e[5]))
                for e in query.sort] or [(f, d, False, None, None, False) for f, d in query.sort_desc.items()]
-    aliases = {m.alias for m in query.measures}
+    aliases = {m.alias: m for m in query.measures}
+
+    def key(f: str, c: Tuple[Any, ...], value: Any, member: Any) -> Any:
+        return _by_share(aliases[f], value, values[c][f], totals.get((f, member)), member is not None)
 
     def compare(x: Tuple[Any, ...], y: Tuple[Any, ...]) -> int:
         dim_sorted = False
@@ -471,9 +523,9 @@ def _order_siblings(query: Query, depth: int, candidates: Iterable[Tuple[Any, ..
             mag = (lambda v: None if v is None else abs(v)) if absolute else (lambda v: v)
             if f in aliases and member is not None:  # REQ-SORT-004: the node's value in one column member
                 cell = (member_keys or {})[("cell", f, tuple(member))]
-                c = _nulls_last(mag(cell[x]), mag(cell[y]), desc, nf)
+                c = _nulls_last(mag(key(f, x, cell[x], member)), mag(key(f, y, cell[y], member)), desc, nf)
             elif f in aliases:
-                c = _nulls_last(mag(values[x][f]), mag(values[y][f]), desc, nf)
+                c = _nulls_last(mag(key(f, x, values[x][f], None)), mag(key(f, y, values[y][f], None)), desc, nf)
             elif f == dim and by is not None:  # REQ-SORT-003: the member's key, then the member value
                 c = _nulls_last((member_keys or {})[by][x], (member_keys or {})[by][y], desc, nf)
             elif f == dim:
@@ -532,7 +584,8 @@ def _flat(query: Query, e: Sequence[Record], source: Sequence[Record]) -> List[R
     """REQ-LAYOUT-002: the leaves, ordered by the sort entries in precedence, then every row dimension
     ascending (NULLS LAST throughout); the grand total last."""
     depth = len(query.rows)
-    aliases = {m.alias for m in query.measures}
+    aliases = {m.alias: m for m in query.measures}
+    totals = _sort_totals(query, source)
     leaves = sorted({_key(r, query.rows, depth) for r in e}, key=repr)
     values = {c: _measures(query, [r for r in source if _key(r, query.rows, depth) == c], query.rows)
               for c in leaves}
@@ -546,8 +599,9 @@ def _flat(query: Query, e: Sequence[Record], source: Sequence[Record]) -> List[R
             m = next(m for m in query.measures if m.alias == f)
             v = _measure(query, m, [r for r in source if _key(r, query.rows, depth) == c
                                     and tuple(r.get(k) for k in query.columns) == tuple(member)], query.rows, c)
+            v = _by_share(m, v, values[c][f], totals[f, member], True)
         elif f in aliases:
-            v = values[c][f]
+            v = _by_share(aliases[f], values[c][f], values[c][f], totals[f, None], False)
         elif by is not None:
             level = list(query.rows).index(f) + 1
             v = _member_key(by, [r for r in source if _key(r, query.rows, level) == c[:level]], c[:level])
@@ -572,6 +626,7 @@ def _flat(query: Query, e: Sequence[Record], source: Sequence[Record]) -> List[R
     out.append(Row((), _measures(query, source)))
     if query.derived:
         _derive(query, out)
+    _in_shares(query, out)
     return _filtered_results(query, out)
 
 
@@ -586,6 +641,7 @@ def pivot(query: Query, data: Sequence[Record]) -> List[Row]:
     if query.subtotals == "none" and query.rows:
         return _flat(query, e, totals_source)
     post_order = query.subtotals == "after"
+    sort_totals = _sort_totals(query, totals_source)
     out: List[Row] = []
 
     def visit(prefix: Tuple[Any, ...]) -> None:
@@ -612,7 +668,7 @@ def pivot(query: Query, data: Sequence[Record]) -> List[Row]:
                                            and tuple(r.get(k) for k in query.columns) == tuple(member)],
                                 (*query.rows[:depth], *query.columns), c + tuple(member))
                     for c in candidates}
-        children = _order_siblings(query, depth, candidates, values, member_keys)
+        children = _order_siblings(query, depth, candidates, values, sort_totals, member_keys)
         for child in children:
             if not post_order:
                 out.append(Row(child, values[child]))
@@ -629,6 +685,7 @@ def pivot(query: Query, data: Sequence[Record]) -> List[Row]:
         out.append(grand_total)
     if query.derived:
         _derive(query, out)
+    _in_shares(query, out)
     return _filtered_results(query, out)
 
 

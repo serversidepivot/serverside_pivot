@@ -1,0 +1,2 @@
+serverside-pivot[streamlit]>=0.5.0
+websockets>=15.0

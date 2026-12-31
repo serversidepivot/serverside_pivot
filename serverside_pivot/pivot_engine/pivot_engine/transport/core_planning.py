@@ -41,6 +41,7 @@ def plan_row_sort(
                 and (s.get("field") == axis_label or (axis is None and s.get("field") not in families))):
             continue  # the measure-axis level is not shown (axis off or label not a row): nothing to order
         semantic_kind = str(semantic or ("tenor" if sort_type == "curve_pillar_tenor" else "")).strip().lower()
+        implied = bool(s.get("semanticImplied"))  # the name of the column suggested the order; the request did not ask
         nulls = str(s.get("nulls") or "last").strip().lower()
         nulls_first = nulls == "first"  # REQ-SORT-006
         if key_field and key_field in families and s.get("field") in rows:
@@ -59,7 +60,7 @@ def plan_row_sort(
             else:  # REQ-SORT-005
                 sort.append(SortKey(str(s["field"]), str(s.get("order", "asc")).lower() == "desc", semantic="tenor",
                                     nulls_first=nulls_first))
-        elif semantic:
+        elif semantic and not implied:
             reasons.append(f"semantic sort {semantic!r}")
         elif nulls not in {"first", "last"}:
             reasons.append(f"nulls {s.get('nulls')!r}")

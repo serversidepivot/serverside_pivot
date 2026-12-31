@@ -137,7 +137,7 @@ def _imports(source):
 
 
 def test_readme_and_examples_use_only_the_public_api():
-    sources = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "examples").rglob("*.py")
+    sources = {str(path): path.read_text(encoding="utf-8") for path in (ROOT / "examples").rglob("*.py")
                if path.name not in _EXAMPLES_OF_INTERNALS}
     for path in (ROOT / "README.md", ROOT / "docs" / "architecture" / "AG_GRID_SSRM.md"):
         for index, block in enumerate(re.findall(r"```python\n(.*?)```", path.read_text(encoding="utf-8"), re.S)):

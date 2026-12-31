@@ -36,3 +36,16 @@ def test_matrix_floors_are_the_pyproject_lower_bounds():
 def test_suites_exist():
     for suite in _matrix_module().SUITES:
         assert (ROOT / suite).exists(), suite
+
+
+def test_every_test_that_uses_postgres_runs_in_the_job():
+    suites = _matrix_module().SUITES
+    needing = [path.relative_to(ROOT).as_posix() for path in (ROOT / "tests").rglob("test_*.py")
+               if re.search(r"POSTGRES_URI|postgres_uri|Published|Elsewhere", path.read_text(encoding="utf-8"))]
+    assert [name for name in needing if not name.startswith(suites)] == []
+
+
+def test_the_live_suites_run_on_a_server_that_orders_texts_otherwise_too():
+    matrix = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]["version-matrix"]["strategy"]
+    assert [each["suites"] for each in matrix["matrix"]["include"] if each["locale"] != "C"] == ["live"]

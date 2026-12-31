@@ -119,6 +119,7 @@ export interface PivotRuntimeRow {
 export type PivotThemeName =
     | 'flash'
     | 'dark'
+    | 'red'
     | 'bloomberg_black'
     | 'bloomberg'
     | 'light'

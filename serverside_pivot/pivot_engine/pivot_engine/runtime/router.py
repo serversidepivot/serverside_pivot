@@ -18,6 +18,7 @@ from .drill_service import RuntimeDrillService
 from ..export_limits import EXPORT_CALCULATION_CODE, EXPORT_CHANGED_CODE, EXPORT_COLUMNS_CODE, EXPORT_LAYOUT_CODE
 from .export_service import ExportLimitError, RuntimeExportService, current_export_write
 from .lifecycle import RuntimeRequestLifecycle
+from .mutation_authorization import RuntimeMutationAuthorizationError
 from .models import (
     PivotRequestContext,
     PivotServiceResponse,
@@ -26,6 +27,7 @@ from .models import (
     safe_int,
 )
 from .profile import RuntimeProfileBuilder
+from .report_rows import ReportRows
 from .report_service import RuntimeReportService
 from .request_factory import RuntimeRequestFactory
 from .resilience import CircuitBreakerOpen, PivotRequestTimeout
@@ -39,6 +41,9 @@ class DistributedEditingUnavailable(RuntimeError):
 
     def __init__(self) -> None:
         super().__init__(self.code)
+
+
+_MOST_EXPORT_COLUMNS = 256  # of a whole-table export that is written in pages
 
 
 class RuntimeRequestRouter:
@@ -103,16 +108,15 @@ class RuntimeRequestRouter:
         if isinstance(exc, DatabaseExecutionError):
             return exc.code
         from ..core.authority.scope import ScopeError
-        from ..core.physical import BackendCapabilityError
         from ..core.postgres import ConnectionLostError
-        from ..transport.core_bridge import CoreUnsupported
+        from ..core.rejection import RequestRejected
 
         if isinstance(exc, ConnectionLostError):
             return "backend_unavailable"
         if isinstance(exc, ScopeError):  # the grant cannot be applied to this dataset: no row was read
             return "authorization_denied"
-        if isinstance(exc, (CoreUnsupported, BackendCapabilityError)):  # not expressible here: a stable code
-            return "unsupported_query"
+        if isinstance(exc, RequestRejected):  # this request cannot be answered
+            return exc.code
         return "database_execution_failed"
 
     @staticmethod
@@ -186,6 +190,9 @@ class RuntimeRequestRouter:
             trigger_kind=trigger_kind,
             started_at=service_started_at,
         )
+        if state.view_mode == "report" and trigger_kind != "chart":
+            # A report has a layout of its own; one that defines no level is the ordinary table.
+            state = replace(state, layout_mode=None) if self._report_root(state) else replace(state, view_mode="pivot")
         if (
             self.distributed_runtime is not None
             and self.is_editing_command(state, trigger_kind)
@@ -195,6 +202,9 @@ class RuntimeRequestRouter:
                 message=DistributedEditingUnavailable.code,
                 profile=profile_builder.build(),
             )
+        if context.mutation_grant is None and self.is_editing_command(state, trigger_kind):
+            # A request edits under the grant that the host's edit policy issued for it, on every host.
+            raise RuntimeMutationAuthorizationError("Mutations are disabled for this dataset.")
         adapter = self._adapter_getter()
         adapter_lookup_finished_at = time.perf_counter()
         profile_builder.mark_adapter_lookup_finished(adapter_lookup_finished_at)
@@ -297,15 +307,22 @@ class RuntimeRequestRouter:
                 if export_all_rows and state.row_fields
                 else RuntimeRequestFactory.parse_expanded_paths(state.expanded)
             )
+            is_report = self._report_root(state) is not None
             execution_started_at = time.perf_counter()
 
             async def execute_export():
-                if export_lease is not None and (export_all_rows or self._supports_bounded_flat_export(adapter, state)):
+                can_page_groups = getattr(adapter, "bounded_pivot_export_capable", False) is True
+                if is_report and export_all_rows and (export_lease is None or can_page_groups):
+                    payload = await self._execute_report_export(
+                        adapter, export_request, state, export_context, export_lease)
+                    return TanStackResponse(data=[], columns=[]), payload, time.perf_counter()
+                if export_lease is not None and (export_all_rows or (
+                        not is_report and self._supports_bounded_flat_export(adapter, state))):
                     # The flat export has no group rows: a grouped pivot is paged as a pivot, with or without pivot columns.
                     grouped = bool(state.col_fields) or (
                         bool(state.row_fields) and state.view_mode in {"pivot", "table"}
                         and not self._supports_bounded_flat_export(adapter, state))
-                    if export_all_rows and grouped and getattr(adapter, "bounded_pivot_export_capable", False) is True:
+                    if export_all_rows and grouped and can_page_groups:
                         payload = await self._execute_bounded_pivot_export(
                             adapter, export_request, state, export_context, export_lease)
                     else:
@@ -892,24 +909,6 @@ class RuntimeRequestRouter:
                 ),
             )
 
-        # --- Report Mode: annotate rows with level metadata ---
-        response_data = response.data
-        response_total_rows = response.total_rows
-        if (
-            state.view_mode == "report"
-            and state.report_def
-            and isinstance(state.report_def, dict)
-            and not self.report_service._has_branching_report_root(state.report_def)
-        ):
-            response_data, response_total_rows = (
-                self.report_service._apply_report_annotations(
-                    response_data,
-                    response_total_rows,
-                    state.report_def,
-                    state.row_fields or [],
-                )
-            )
-
         cols_payload: List[Dict[str, Any]] = [
             c
             for c in (response.columns or [])
@@ -939,8 +938,8 @@ class RuntimeRequestRouter:
         postprocess_started_at = time.perf_counter()
         _svc_response = PivotServiceResponse(
             status="data",
-            data=response_data,
-            total_rows=response_total_rows,
+            data=response.data,
+            total_rows=response.total_rows,
             columns=cols_payload if should_emit_columns else None,
             available_fields=available_fields_payload,
             col_schema=schema_payload,
@@ -949,13 +948,13 @@ class RuntimeRequestRouter:
             data_version=response_version,
             color_scale_stats=response.color_scale_stats,
             transaction_result=transaction_result,
-            edit_overlay=build_edit_overlay(list(response_data or [])),
+            edit_overlay=build_edit_overlay(list(response.data or [])),
             formula_errors=getattr(response, "formula_errors", None) or None,
             profile=build_profile(
                 execution_started_at=execution_started_at,
                 execution_finished_at=execution_finished_at,
                 postprocess_started_at=postprocess_started_at,
-                response_rows=len(response_data or []),
+                response_rows=len(response.data or []),
                 response_columns=len(cols_payload or []),
                 extra=(
                     {
@@ -980,14 +979,48 @@ class RuntimeRequestRouter:
         )
         return _svc_response
 
+    @staticmethod
+    def _bounded_page_rows(lease: ResourceLease) -> int:
+        # A page is converted to Python objects before it reaches the disk
+        # spool. Keep that single-page allocation well inside the lease.
+        return max(1, min(32, lease.reserved_bytes // (512 * (_MOST_EXPORT_COLUMNS + 16))))
+
+    @staticmethod
+    def _require_bounded_columns(schema: Any) -> None:
+        """Refuse a pivot with more columns than a page of a bounded export has."""
+        center_count = (schema or {}).get("total_center_cols")
+        if not isinstance(center_count, int):
+            raise ResourceExhaustedError(ResourceKind.EXPORT, reason="bounded_export_columns")
+        if center_count > _MOST_EXPORT_COLUMNS:
+            raise ExportLimitError(
+                f"The pivot has {center_count:,} columns; a whole-table export has at most {_MOST_EXPORT_COLUMNS}.",
+                limit_code=EXPORT_COLUMNS_CODE)
+
+    async def _execute_report_export(self, adapter, request, state, context, lease):
+        """Page a whole report, with every group open, into the disk-backed export writer."""
+        if lease is not None:
+            self._require_bounded_export(adapter, request, state)
+        report = ReportRows(
+            adapter, request, state,
+            replace(context, col_start=0, col_end=None if lease is None else _MOST_EXPORT_COLUMNS - 1,
+                    needs_col_schema=lease is not None),
+            self._report_root(state), [["__ALL__"]], part=None if lease is None else self._bounded_page_rows(lease))
+
+        async def pages():
+            async for page in report.pages():
+                if lease is not None:
+                    self._require_bounded_columns(page.col_schema)
+                if report.columns_changed:
+                    raise ExportLimitError("The pivot changed during the export.", limit_code=EXPORT_CHANGED_CODE)
+                yield page
+
+        return await self.export_service.build_paged_export(pages(), state, state.export_request)
+
     async def _execute_bounded_pivot_export(self, adapter, request, state, context, lease):
         """Page a grouped pivot into the disk-backed export writer."""
         self._require_bounded_export(adapter, request, state)
-
-        # A page is converted to Python objects before it reaches the disk
-        # spool. Keep that single-page allocation well inside the lease.
-        max_center_cols = 256
-        page_rows = max(1, min(32, lease.reserved_bytes // (512 * (max_center_cols + 16))))
+        max_center_cols = _MOST_EXPORT_COLUMNS
+        page_rows = self._bounded_page_rows(lease)
         control = current_export_write.get()
 
         async def pages():
@@ -1006,13 +1039,7 @@ class RuntimeRequestRouter:
                     _allow_prefetch=False,
                 )
                 schema = response.col_schema if isinstance(response.col_schema, dict) else {}
-                center_count = schema.get("total_center_cols")
-                if not isinstance(center_count, int):
-                    raise ResourceExhaustedError(ResourceKind.EXPORT, reason="bounded_export_columns")
-                if center_count > max_center_cols:
-                    raise ExportLimitError(
-                        f"The pivot has {center_count:,} columns; a whole-table export has at most {max_center_cols}.",
-                        limit_code=EXPORT_COLUMNS_CODE)
+                self._require_bounded_columns(schema)
                 current_revision = response.layout_revision or schema.get("layoutRevision")
                 if revision is None:
                     revision = current_revision
@@ -1056,12 +1083,9 @@ class RuntimeRequestRouter:
     @staticmethod
     def _require_bounded_export(adapter: Any, request: TanStackRequest, state: PivotViewState) -> None:
         """Refuse what the paged exports cannot compute, with a code that the grid explains."""
-        # The request columns are those the response mapper reads, including the canonical windowFn and aliases.
-        if (any(config.get("agg") == "formula" or config.get("showAs") or config.get("show_as")
-                for config in state.val_configs if isinstance(config, dict))
-                or any(adapter._normalize_window_fn(column.get("windowFn")) or column.get("isFormula")
-                       for column in request.columns if isinstance(column, dict))):
-            raise ExportLimitError("Whole-table exports do not compute formulas or shares.",
+        if (any(config.get("agg") == "formula" for config in state.val_configs if isinstance(config, dict))
+                or any(column.get("isFormula") for column in request.columns if isinstance(column, dict))):
+            raise ExportLimitError("Whole-table exports do not compute formulas.",
                                    limit_code=EXPORT_CALCULATION_CODE)
         if ((state.measure_axis and state.measure_axis.get("placement", "none") != "none")
                 or not (getattr(getattr(adapter.controller, "backend_capabilities", None), "supports_arrow_batches", False)
@@ -1169,6 +1193,33 @@ class RuntimeRequestRouter:
 
         return await self.export_service.build_paged_export(pages(), state, state.export_request)
 
+    def _report_root(self, state: PivotViewState) -> Optional[Dict[str, Any]]:
+        """The first level of the report that a request asks for, None if it asks for another view."""
+        return self.report_service.report_root(state.report_def, state.row_fields) if (
+            state.view_mode == "report") else None
+
+    @staticmethod
+    def _with_export_columns(state: PivotViewState, context: PivotRequestContext) -> tuple:
+        """The ids of the columns that an export of some rows asks for, None if it names none, and its context."""
+        request_payload = (
+            state.export_request if isinstance(state.export_request, dict) else {}
+        )
+        raw_col_ids = request_payload.get("colIds")
+        if isinstance(raw_col_ids, list) and len(raw_col_ids) > MAX_LAYOUT_MANIFEST_IDS:
+            raise ValueError("export column selection exceeds limit")
+        column_ids = [*dict.fromkeys(str(value) for value in raw_col_ids if value is not None and str(value))] if (
+            isinstance(raw_col_ids, list)) else []
+        col_end = first_present(request_payload, "colEnd", "col_end")
+        col_end = context.col_end if col_end is None else safe_int(
+            col_end, context.col_end if context.col_end is not None else 0)
+        return column_ids or None, replace(
+            context,
+            col_start=safe_int(
+                first_present(request_payload, "colStart", "col_start", default=context.col_start), context.col_start),
+            col_end=col_end,
+            needs_col_schema=bool(column_ids or col_end is not None),
+        )
+
     async def _execute_tanstack_data_request(
         self,
         adapter: Any,
@@ -1272,18 +1323,6 @@ class RuntimeRequestRouter:
                 total_rows=response_state.total_rows,
                 version=context.window_seq,
             )
-        if (
-            trigger_kind != "chart"
-            and state.view_mode == "report"
-            and self.report_service._has_branching_report_root(state.report_def)
-        ):
-            return await self.report_service._handle_branching_report_request(
-                adapter,
-                request,
-                state,
-                context,
-                expanded_paths,
-            )
         if trigger_kind == "chart":
             requested_series_ids = (
                 [
@@ -1314,62 +1353,19 @@ class RuntimeRequestRouter:
                 requested_center_ids=requested_series_ids,
                 profiling=profiling_enabled,
             )
+        named_columns = {}
         if (
             trigger_kind == "export"
             and context.viewport_active
             and context.end_row is not None
         ):
-            request_payload = (
-                state.export_request if isinstance(state.export_request, dict) else {}
-            )
-            raw_col_ids = request_payload.get("colIds")
-            requested_center_ids = None
-            if isinstance(raw_col_ids, list):
-                if len(raw_col_ids) > MAX_LAYOUT_MANIFEST_IDS:
-                    raise ValueError("export column selection exceeds limit")
-                normalized_col_ids = []
-                seen_col_ids = set()
-                for value in raw_col_ids:
-                    if value is None:
-                        continue
-                    column_id = str(value)
-                    if column_id and column_id not in seen_col_ids:
-                        normalized_col_ids.append(column_id)
-                        seen_col_ids.add(column_id)
-                requested_center_ids = normalized_col_ids or None
-
-            payload_col_start = safe_int(
-                first_present(
-                    request_payload, "colStart", "col_start", default=context.col_start
-                ),
-                context.col_start,
-            )
-            payload_col_end_raw = first_present(request_payload, "colEnd", "col_end")
-            payload_col_end = (
-                safe_int(
-                    payload_col_end_raw,
-                    context.col_end if context.col_end is not None else 0,
-                )
-                if payload_col_end_raw is not None
-                else context.col_end
-            )
-            export_needs_col_schema = bool(
-                requested_center_ids or payload_col_end is not None
-            )
-            return await adapter.handle_virtual_scroll_request(
-                request,
-                context.start_row,
-                context.end_row,
-                expanded_paths,
-                user=context.principal,
-                row_scope=context.row_scope,
-                col_start=payload_col_start,
-                col_end=payload_col_end,
-                needs_col_schema=export_needs_col_schema,
-                include_grand_total=context.include_grand_total,
-                requested_center_ids=requested_center_ids,
-                profiling=profiling_enabled,
-            )
+            named_columns["requested_center_ids"], context = self._with_export_columns(state, context)
+            effective_needs_col_schema = context.needs_col_schema
+        report_root = self._report_root(state)
+        if report_root:
+            return await ReportRows(
+                adapter, request, state, replace(context, needs_col_schema=effective_needs_col_schema),
+                report_root, expanded_paths, columns=named_columns.get("requested_center_ids")).window()
         if context.viewport_active and context.end_row is not None:
             return await adapter.handle_virtual_scroll_request(
                 request,
@@ -1383,6 +1379,7 @@ class RuntimeRequestRouter:
                 needs_col_schema=effective_needs_col_schema,
                 include_grand_total=context.include_grand_total,
                 profiling=profiling_enabled,
+                **named_columns,
             )
         if state.row_fields:
             initial_end_row = min(request.pagination.get("pageSize", 1000), 100) - 1

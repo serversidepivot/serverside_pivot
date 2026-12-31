@@ -41,7 +41,7 @@ export function mergeRowWindow(
     const { offset, expectedRows, colStart, colEnd, generation } = window;
     const prior = previous?.rows;
     if (!prior && offset === 0 && incoming.length === expectedRows) {
-        return { rows: overlay ? incoming.map(overlay) : incoming, complete: true };
+        return { rows: overlay ? incoming.map(overlay) : incoming, complete: true, extended: false };
     }
     const byKey = new Map<string, PivotRuntimeRow>();
     prior?.forEach((row, index) => {
@@ -64,5 +64,6 @@ export function mergeRowWindow(
         }
         rows[slot] = overlay ? overlay(merged) : merged;
     });
-    return { rows, complete: rows.every(row => row !== null) };
+    /** `extended`: rows of an earlier answer are still among them. */
+    return { rows, complete: rows.every(row => row !== null), extended: Boolean(canExtend) };
 }

@@ -17,7 +17,9 @@ from pivot_engine.editing.scope_index import scopes_overlap
 from pivot_engine.editing.session_manager import EditSessionManager
 from pivot_engine.editing.service import EditDomainService, _build_inverse_normalized_transaction
 from pivot_engine.editing.target_resolver import build_affected_cells_payload
-from pivot_engine.runtime import PivotRequestContext, PivotRuntimeService, PivotViewState, SessionRequestGate
+from pivot_engine.runtime import PivotRuntimeService, PivotViewState, SessionRequestGate
+
+from .edit_support import editing_request
 
 
 VISIBLE_ROW_PATHS = ["North", "North|||Canada", "North|||USA", "South", "South|||Brazil", "__grand_total__"]
@@ -38,7 +40,7 @@ def _make_service():
 
 
 def _make_context(session_id, client_instance, window_seq):
-    return PivotRequestContext.from_frontend(
+    return editing_request(
         table="sales_data",
         trigger_prop="pivot-grid.runtimeRequest",
         viewport={

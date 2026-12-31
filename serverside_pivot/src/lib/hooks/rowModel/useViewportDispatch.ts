@@ -101,7 +101,7 @@ export function useViewportDispatch(
         overrideColStart = colStart,
         overrideColEnd = colEnd,
         queuedAt = Date.now(),
-        options: { allowRetry?: boolean; silent?: boolean } = {}
+        options: { allowRetry?: boolean; silent?: boolean; withSchema?: boolean } = {}
     ) => {
         if (!isMountedRef.current || !setProps || blocksNeeded.length === 0 || (hasPendingStructuralTransition() && !options.allowRetry)) return false;
 
@@ -333,7 +333,7 @@ export function useViewportDispatch(
                     intent: 'viewport',
                     col_start: requestedColStart !== null ? requestedColStart : undefined,
                     col_end: requestedColEnd !== null ? requestedColEnd : undefined,
-                    needs_col_schema: needsColSchema || undefined,
+                    needs_col_schema: needsColSchema || options.withSchema || undefined,
                     include_grand_total: excludeGrandTotal || undefined,
                     immersive_mode: immersiveMode || undefined,
                     layout_mode: layoutMode,

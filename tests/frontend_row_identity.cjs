@@ -11,7 +11,7 @@ const load = (rel) => {
     new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, frontendRequire);
     return mod.exports;
 };
-const { rowIdentity, ambiguousDisplayKeys, encodedGridRowId, gridPathKey, readGridPathKey } = load('rowIdentity.ts');
+const { rowIdentity, encodedGridRowId, gridPathKey, readGridPathKey } = load('rowIdentity.ts');
 const { ViewportSubscriptionStore } = load('useViewportSubscriptionStore.ts');
 const { buildPivotRowIndex, updatePivotExpansion } = load('pivotRowNodes.ts');
 
@@ -22,8 +22,6 @@ const NULL_ROW = key('A', null), EMPTY_ROW = key('A', ''), X_ROW = key('X');
 assert.strictEqual(rowIdentity({ _rowKey: EMPTY_ROW, _path: '' }), EMPTY_ROW);
 assert.strictEqual(rowIdentity({ _canonicalPath: NULL_ROW, _path: '' }), NULL_ROW);
 assert.strictEqual(rowIdentity({ _path: 'legacy' }), 'legacy', 'rows without a canonical key keep their display path');
-assert.deepStrictEqual([...ambiguousDisplayKeys([{ _path: '', _rowKey: NULL_ROW }, { _path: '', _rowKey: EMPTY_ROW },
-    { _path: 'X', _rowKey: X_ROW }])], ['']);
 assert.notEqual(gridPathKey(['A|', 'B']), gridPathKey(['A', '|B']));
 assert.deepEqual(readGridPathKey(gridPathKey(['A', '|B'])), ['A', '|B']);
 assert.notEqual(gridPathKey(['__grand_total__']), '__grand_total__');

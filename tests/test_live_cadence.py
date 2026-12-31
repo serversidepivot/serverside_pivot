@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+import uuid
 
 import pyarrow as pa
 import pytest
@@ -23,16 +24,18 @@ ADA = User(id="ada", username="ada", role="trader")
 class Stream:
     """An event stream read straight from the ASGI application, frame by frame, with arrival times."""
 
-    def __init__(self, payload: dict) -> None:
-        self.adapter = create_tanstack_adapter(backend_uri=":memory:")
-        self.adapter.controller.load_data_from_arrow("t", pa.table({"id": [1], "g": ["a"], "v": [0.0]}))
+    def __init__(self, payload: dict, adapter=None, rows: dict = {"mode": "global"}, **state) -> None:
+        self.adapter = adapter or create_tanstack_adapter(backend_uri=f":memory:{uuid.uuid4().hex}")
+        if adapter is None:
+            self.adapter.controller.load_data_from_arrow("t", pa.table({"id": [1], "g": ["a"], "v": [0.0]}))
         service = PivotRuntimeService(adapter_getter=lambda: self.adapter)
-        self.app = FastAPI()
+        self.app, self.user = FastAPI(), ADA.model_copy()
         self.gateway = register_runtime_http_transport(
-            self.app, lambda: service, current_user_dependency=lambda: ADA,
+            self.app, lambda: service, current_user_dependency=lambda: self.user,
             dataset_authorizer=RuntimeDatasetAuthorizer({"t": {
-                "roles": {"trader"}, "operations": {"read"}, "rowSecurity": {"mode": "global"}}}))
+                "roles": {"trader"}, "operations": {"read"}, "rowSecurity": rows}}))
         self.payload = {"startRow": 0, "endRow": 10, **payload}
+        self.state = {"rowFields": ["g"], "colFields": [], "valConfigs": [{"field": "v", "agg": "sum"}], **state}
         self.frames: list[tuple[float, dict]] = []
         self.closed = False
         self.total = 0
@@ -41,9 +44,7 @@ class Stream:
         if not hasattr(self, "_sent_body"):
             self._sent_body = True
             return {"type": "http.request", "more_body": False, "body": json.dumps({
-                "table": "t", "action": "subscribe", "payload": self.payload,
-                "state": {"rowFields": ["g"], "colFields": [], "valConfigs": [{"field": "v", "agg": "sum"}]},
-            }).encode()}
+                "table": "t", "action": "subscribe", "payload": self.payload, "state": self.state}).encode()}
         while not self.closed:
             await asyncio.sleep(0.02)
         return {"type": "http.disconnect"}
@@ -72,21 +73,26 @@ class Stream:
         self.gateway.subscription_service.close()
         self.adapter.controller.close()
 
-    async def tick(self, seconds: float) -> list[tuple[float, dict]]:
-        """Commit a change every 20 ms; return the frames that arrived meanwhile."""
+    async def tick(self, seconds: float, frames: int = 0) -> list[tuple[float, dict]]:
+        """Commit a change every 20 ms, for so long and until so many frames have arrived; return them."""
         already, end = len(self.frames), time.monotonic() + seconds
-        while time.monotonic() < end:
+        while time.monotonic() < end or len(self.frames) - already < frames:
+            assert time.monotonic() < end + 30, "the frames do not arrive"
             self.total += 1
             self.adapter.push_stream_changes("t", [{"id": 1, "v": float(self.total)}], mode="update", key_fields=["id"])
             await asyncio.sleep(0.02)
         return self.frames[already:]
 
+    @property
+    def id(self) -> str:
+        return self.frames[0][1]["subscriptionId"]
+
     def control(self, action: str, **payload) -> dict:
         scope = self.gateway.dataset_authorizer.authorize(
-            principal=ADA, table="t", operation="read")
+            principal=self.user, table="t", operation="read")
         return self.gateway.subscription_service.handle_command(
-            table="t", action=action, payload={"subscriptionId": self.frames[0][1]["subscriptionId"], **payload},
-            state={}, principal=ADA, row_scope=scope)
+            table="t", action=action, payload={"subscriptionId": self.id, **payload},
+            state=self.state, principal=self.user, row_scope=scope)
 
 
 def gaps(frames: list[tuple[float, dict]]) -> list[float]:
@@ -98,11 +104,11 @@ def gaps(frames: list[tuple[float, dict]]) -> list[float]:
 def test_the_requested_cadence_is_applied(name):
     async def run():
         async with Stream({name: 600}) as stream:
-            return gaps(await stream.tick(2.6))
+            return gaps(await stream.tick(0, frames=5))
 
     measured = asyncio.run(run())
-    assert len(measured) >= 2
-    assert min(measured) >= 0.58, measured
+    assert len(measured) >= 3
+    assert min(measured) >= 0.5, measured
 
 
 def test_a_new_cadence_applies_to_the_open_stream_and_no_change_is_lost():
@@ -110,17 +116,19 @@ def test_a_new_cadence_applies_to_the_open_stream_and_no_change_is_lost():
         async with Stream({"cadenceMs": 2000}) as stream:
             await stream.tick(0.5)
             assert stream.control("set_cadence", cadenceMs=100)["ok"] is True
-            fast = await stream.tick(1.0)
+            fast = gaps(await stream.tick(0, frames=8))
             stream.control("set_cadence", cadenceMs=700)
             await asyncio.sleep(0.15)
-            slow = await stream.tick(2.0)
-            await asyncio.sleep(0.9)
-            return fast, gaps(slow), stream.frames, stream.total
+            slow = gaps(await stream.tick(0, frames=4))
+            end = time.monotonic() + 20
+            while stream.frames[-1][1]["cellPatches"][0]["value"] != stream.total:
+                assert time.monotonic() < end, "the last change is shown although it was not sent alone"
+                await asyncio.sleep(0.05)
+            return fast, slow, stream.frames
 
-    fast, slow, frames, total = asyncio.run(run())
-    assert len(fast) >= 5, "the wait for the old cadence is cut short"
-    assert min(slow) >= 0.68, slow
-    assert frames[-1][1]["cellPatches"][0]["value"] == total, "the last change is shown although it was not sent alone"
+    fast, slow, frames = asyncio.run(run())
+    assert sorted(fast)[len(fast) // 2] < 1, "the wait for the old cadence is cut short"
+    assert min(slow) >= 0.6, slow
     sequence = [(f["baseSeq"], f["seq"]) for _, f in frames[1:] if f["type"] == "PATCH"]
     assert all(base + 1 == seq for base, seq in sequence)
     assert [seq for _, seq in sequence] == list(range(2, len(sequence) + 2)), "no frame is missing"

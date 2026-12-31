@@ -263,18 +263,23 @@ def test_transport_callback_uses_runtime_request_as_primary_trigger():
         assert view_state_prop in state_props
 
 
-def _post_runtime_request(app, component_id, envelope):
+def _runtime_request_body(app, component_id, envelope):
     output = f"{component_id}.runtimeResponse"
     callback = app.callback_map[output]
-    response = app.server.test_client().post("/_dash-update-component", json={
+    return {
         "output": output,
         "outputs": {"id": component_id, "property": "runtimeResponse"},
         "changedPropIds": [f"{component_id}.runtimeRequest"],
         "inputs": [{**item, "value": envelope if item["property"] == "runtimeRequest" else None}
                    for item in callback["inputs"]],
-        "state": [{**item, "value": "sales" if item["property"] == "table" else None}
+        "state": [{**item, "value": envelope["table"] if item["property"] == "table" else None}
                   for item in callback["state"]],
-    })
+    }
+
+
+def _post_runtime_request(app, component_id, envelope, client=None):
+    response = (client or app.server.test_client()).post(
+        "/_dash-update-component", json=_runtime_request_body(app, component_id, envelope))
     assert response.status_code == 200
     return response.json["response"][component_id]["runtimeResponse"]
 
@@ -414,11 +419,13 @@ def test_dash_payload_retention_overload_uses_the_same_safe_error(monkeypatch, k
     app = Dash(__name__)
     app.layout = html.Div([DashTanstackPivot(id="retention", table="sales")])
     register_dash_pivot_transport_callback(app, lambda: Service(), pivot_id="retention")
+    browser = app.server.test_client()
+    assert browser.get("/").status_code == 200
     body = _post_runtime_request(app, "retention", {
         "schemaVersion": 1, "kind": kind, "requestId": "retention-1", "table": "sales",
         "sessionId": "session-a", "clientInstance": "tab-a", "stateEpoch": 3, "windowSeq": 7,
         "payload": {"intent": "viewport", "start": 0, "end": 10},
-    })
+    }, client=browser)
     assert body["status"] == "error"
     assert body["kind"] == kind
     assert body["requestId"] == "retention-1"
@@ -487,6 +494,154 @@ def test_dash_payload_download_requires_the_issuing_browser_session():
 
     assert owner.get(payload_ref["url"]).status_code == 200
     assert stranger.get(payload_ref["url"]).status_code == 404
+
+
+class _Browser:
+    """A browser: it holds one cookie of each name, sends the cookies that it holds when a request leaves, and takes
+    the cookies of an answer when the answer arrives."""
+
+    def __init__(self, app):
+        self._app = app
+        self._client = app.server.test_client(use_cookies=False)
+        self.cookies = {}
+
+    def send(self, method, path, **request):
+        cookies = "; ".join(f"{name}={value}" for name, value in self.cookies.items())
+        return self._client.open(path, method=method, headers={"Cookie": cookies} if cookies else None, **request)
+
+    def receive(self, answer):
+        for cookie in answer.headers.getlist("Set-Cookie"):
+            name, _, value = cookie.split(";", 1)[0].partition("=")
+            self.cookies[name] = value
+        return answer
+
+    def get(self, path):
+        return self.receive(self.send("GET", path))
+
+    def ask_together(self, tables, kind="data"):
+        """The answers to the requests of several pivots that leave together: every request leaves before the first
+        answer arrives."""
+        answers = {
+            table: self.send("POST", "/_dash-update-component", json=_runtime_request_body(self._app, pivot, {
+                "schemaVersion": 1, "kind": kind, "requestId": f"{kind}-{pivot}", "table": table,
+                "sessionId": "session-a", "clientInstance": "tab-a", "stateEpoch": 1, "windowSeq": 1,
+                "payload": {"intent": "viewport", "start": 0, "end": 10},
+            }))
+            for pivot, table in tables.items()
+        }
+        return {
+            table: self.receive(answer).json["response"][pivot]["runtimeResponse"]["payload"]
+            for (pivot, table), answer in zip(tables.items(), answers.values())
+        }
+
+
+_TWO_PIVOTS = {"pivot-a": "sales_a", "pivot-b": "sales_b"}
+
+
+def _page_of_two_pivots(monkeypatch):
+    """A page whose two pivots get answers that are large enough to be kept for the payload route."""
+    from pivot_engine.runtime import PivotServiceResponse
+
+    monkeypatch.setenv("PIVOT_RUNTIME_PAYLOAD_REF_MIN_BYTES", "1")
+
+    class Service:
+        async def process_async(self, state, context):
+            return PivotServiceResponse(status="data", data=[{"id": "row-1", "table": context.table}])
+
+    app = _make_app()
+    for pivot in _TWO_PIVOTS:
+        register_dash_pivot_transport_callback(app, lambda: Service(), pivot_id=pivot)
+    return app
+
+
+def test_every_pivot_of_a_page_fetches_its_kept_answer_with_the_session_of_the_page(monkeypatch):
+    """A browser receives its payload session with the page, so the first requests of its pivots, which leave together,
+    are answered for one session."""
+    app = _page_of_two_pivots(monkeypatch)
+    browser = _Browser(app)
+    assert browser.get("/").status_code == 200
+
+    answers = browser.ask_together(_TWO_PIVOTS)
+
+    for table, answer in answers.items():
+        fetched = browser.get(answer["payloadRef"]["url"])
+        assert fetched.status_code == 200
+        assert json.loads(gzip.decompress(fetched.data))["data"] == [{"id": "row-1", "table": table}]
+
+
+@pytest.mark.parametrize("first_request", ["/_dash-layout", "/_dash-dependencies", "/any/address/of/the/page"])
+def test_a_browser_receives_its_payload_session_with_whatever_it_asks_first_of_a_page(monkeypatch, first_request):
+    app = _page_of_two_pivots(monkeypatch)
+    browser = _Browser(app)
+    assert browser.get(first_request).status_code == 200
+
+    for answer in browser.ask_together(_TWO_PIVOTS).values():
+        assert browser.get(answer["payloadRef"]["url"]).status_code == 200
+
+
+def test_a_mounted_dash_application_gives_the_payload_session_with_its_own_page_only():
+    import flask
+
+    host = flask.Flask(__name__)
+    host.add_url_rule("/", "home", lambda: "home")
+    app = Dash(__name__, server=host, url_base_pathname="/pivots/")
+    app.layout = html.Div([DashTanstackPivot(id="mounted", table="sales")])
+    register_dash_pivot_transport_callback(app, lambda: _StubRuntimeService(), pivot_id="mounted")
+    browser = _Browser(app)
+
+    assert browser.get("/").status_code == 200
+    assert browser.cookies == {}
+    assert browser.get("/pivots/").status_code == 200
+    assert list(browser.cookies) == ["session"]
+
+
+def test_a_kept_answer_is_refused_to_every_other_browser_session(monkeypatch):
+    app = _page_of_two_pivots(monkeypatch)
+    owner, visitor, without_session = _Browser(app), _Browser(app), _Browser(app)
+    assert owner.get("/").status_code == visitor.get("/").status_code == 200
+    missing = owner.get("/_serverside_pivot/payload/missing")
+
+    for answer in owner.ask_together(_TWO_PIVOTS).values():
+        address = answer["payloadRef"]["url"]
+        for other in (visitor, without_session):
+            refused = other.get(address)
+            assert (refused.status_code, refused.data) == (404, missing.data)
+        assert owner.get(address).status_code == 200
+
+
+def test_an_answer_is_kept_only_for_a_browser_that_asked_with_its_payload_session(monkeypatch):
+    """The answer to a request that came without the payload session is sent whole, and gives the browser the session
+    that it asks with from then on."""
+    app = _page_of_two_pivots(monkeypatch)
+    browser = _Browser(app)
+
+    for table, answer in browser.ask_together(_TWO_PIVOTS).items():
+        assert "payloadRef" not in answer
+        assert answer["data"] == [{"id": "row-1", "table": table}]
+
+    for answer in browser.ask_together(_TWO_PIVOTS).values():
+        assert answer["data"] == []
+        assert browser.get(answer["payloadRef"]["url"]).status_code == 200
+
+
+def test_an_export_is_kept_for_the_session_that_its_answer_gives_the_browser():
+    from pivot_engine.runtime import PivotServiceResponse
+
+    class Service:
+        async def process_async(self, state, context):
+            return PivotServiceResponse(status="export", export_payload={
+                "content": b"Region,Sales\r\nNorth,100\r\n", "format": "csv", "contentType": "text/csv",
+            })
+
+    app = Dash(__name__)
+    app.layout = html.Div([DashTanstackPivot(id="exported", table="sales")])
+    register_dash_pivot_transport_callback(app, lambda: Service(), pivot_id="exported")
+    browser = _Browser(app)
+
+    address = browser.ask_together({"exported": "sales"}, kind="export")["sales"]["payloadRef"]["url"]
+
+    assert browser.get(address).data == b"Region,Sales\r\nNorth,100\r\n"
+    assert _Browser(app).get(address).status_code == 404
 
 
 def test_single_worker_dash_payload_store_keeps_configured_limits(monkeypatch):
@@ -580,7 +735,6 @@ def test_dash_runtime_principal_is_server_resolved_and_dataset_scoped():
                 principal_getter=lambda _request: Principal(),
                 table="sales",
                 operation="read",
-                require_authorization=True,
             )
         )
         assert authorization.principal.id == "tenant-a"
@@ -592,7 +746,6 @@ def test_dash_runtime_principal_is_server_resolved_and_dataset_scoped():
                     principal_getter=lambda _request: Principal(),
                     table="other_tenant_sales",
                     operation="read",
-                    require_authorization=True,
                 )
             )
 
@@ -603,7 +756,6 @@ def test_dash_runtime_principal_is_server_resolved_and_dataset_scoped():
                 principal_getter=None,
                 table="sales",
                 operation="read",
-                require_authorization=True,
             )
         )
 
@@ -617,7 +769,6 @@ def test_dash_runtime_denial_emits_safe_security_event(caplog):
                     principal_getter=None,
                     table="sales",
                     operation="read",
-                    require_authorization=True,
                 )
             )
 

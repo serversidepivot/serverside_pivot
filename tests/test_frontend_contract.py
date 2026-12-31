@@ -4609,6 +4609,21 @@ async def test_virtual_scroll_reuses_cached_adjacent_row_blocks(adapter, monkeyp
 
 
 @pytest.mark.asyncio
+async def test_an_export_of_every_row_is_not_looked_up_in_the_row_cache(adapter, monkeypatch):
+    request = TanStackRequest(
+        operation=TanStackOperation.GET_DATA, table="sales_data", filters={}, sorting=[], grouping=["region"],
+        columns=[{"id": "region"}, {"id": "sales_sum", "aggregationField": "sales", "aggregationFn": "sum"}],
+        aggregations=[], totals=False,
+    )
+    lookups = []
+    monkeypatch.setattr(adapter, "_get_cached_row_block_entries", lambda *window: (lookups.append(window), ({}, []))[1])
+    answer = await adapter.handle_virtual_scroll_request(
+        request, 0, 9_999_999, [], needs_col_schema=False, include_grand_total=False
+    )
+    assert answer.data and not lookups
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("warm", "expected"), [
     ([(0, 99), (200, 299)], [(100, 199)]),
     ([(100, 199)], [(0, 299)]),

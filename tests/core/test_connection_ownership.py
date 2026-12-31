@@ -4,8 +4,10 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
+import duckdb
 import ibis
 import pyarrow as pa
 import pytest
@@ -109,6 +111,118 @@ def test_lookups_and_batches_keep_the_row_guard(backend):
         list(backend.execute_record_batches({"ibis_expr": table}))
 
 
+def slow(backend):
+    """A statement that ends only if it is interrupted."""
+    return backend.con.sql("SELECT sum(sqrt(a.range + b.range)) AS v FROM range(4000000) a, range(4000000) b")
+
+
+def beside(work):
+    """``work(started)`` in a thread of its own, once it has begun, and what comes of it."""
+    started, out = threading.Event(), []
+
+    def run():
+        try:
+            out.append(work(started))
+        except Exception as exc:  # noqa: BLE001 - the test looks at it
+            out.append(exc)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    assert started.wait(10)
+
+    def outcome():
+        thread.join(10)
+        assert out, "it still runs"
+        return out[0]
+
+    return outcome
+
+
+@pytest.mark.parametrize("way", ["read", "coherent", "batches", "lease"])
+def test_a_read_is_stopped_before_its_connection_is_closed(backend, way):
+    expr = slow(backend)
+
+    def work(started):
+        threading.Timer(.1, started.set).start()  # the statement runs then
+        if way == "read":
+            return connection.read(expr)
+        if way == "coherent":
+            with connection.coherent_reads(backend.con) as (_, read):
+                return read(expr)
+        if way == "batches":
+            return list(backend.execute_record_batches({"ibis_expr": expr}))
+        return backend.execute({"ibis_expr": expr})
+
+    outcome = beside(work)
+    began = time.monotonic()
+    backend.close()
+    assert time.monotonic() - began < 3
+    assert "Interrupted" in str(outcome())
+
+
+def test_a_write_is_waited_for_before_its_connection_is_closed(tmp_path):
+    backend = IbisBackend(connection=ibis.duckdb.connect(tmp_path / "t.duckdb"))
+    backend.con.create_table("t", pa.table({"v": [1, 2]}))
+
+    def write(started):
+        with connection.session(backend.con, writes=True) as view:
+            view.con.execute("BEGIN TRANSACTION")
+            view.con.execute("INSERT INTO t VALUES (3)")
+            started.set()
+            time.sleep(.3)
+            view.con.execute("COMMIT")
+        return "written"
+
+    outcome = beside(write)
+    backend.close()
+    assert outcome() == "written"
+    again = ibis.duckdb.connect(tmp_path / "t.duckdb")
+    assert again.table("t").count().execute() == 3
+    again.disconnect()
+
+
+def test_a_connection_that_is_still_used_is_left_to_who_uses_it(backend, monkeypatch, caplog):
+    monkeypatch.setattr(connection, "_LAST_STATEMENTS", .1)
+    closed = threading.Event()
+
+    def held(started):
+        with connection.session(backend.con) as view:
+            started.set()
+            closed.wait(10)
+            return view.con.execute("SELECT count(*) FROM t").fetchone()
+
+    outcome = beside(held)
+    native = backend.con
+    backend.close()
+    with pytest.raises(duckdb.ConnectionException):
+        connection.read(native.table("t"))
+    closed.set()
+    assert outcome() == (2,)
+    assert "still runs" in caplog.text
+
+
+def test_who_closes_a_connection_does_not_wait_for_itself(backend):
+    batches = backend.execute_record_batches({"ibis_expr": connection.lookup(backend.con, "t")}, max_batch_rows=1)
+    next(batches)
+    began = time.monotonic()
+    backend.close()
+    assert time.monotonic() - began < 1
+
+
+def test_a_session_is_waited_for_in_the_thread_that_took_it_over(backend, monkeypatch):
+    monkeypatch.setattr(connection, "_LAST_STATEMENTS", 1.0)
+    with connection.session(backend.con) as view:
+        def work(started):
+            connection.take_over(backend.con, view.con)
+            threading.Timer(.1, started.set).start()
+            return view.con.execute("SELECT sum(sqrt(a.range + b.range)) FROM range(4000000) a, range(4000000) b")
+
+        outcome = beside(work)
+        with connection.closing(backend.con) as is_at_rest:
+            assert not is_at_rest  # the session is open as long as this thread keeps it
+        assert isinstance(outcome(), duckdb.InterruptException)
+
+
 # Calls that reach a native connection when made on an Ibis backend or expression.
 NATIVE = {"create_table", "drop_table", "list_tables", "raw_sql", "_run_pre_execute_hooks"}
 ALLOWED = {
@@ -116,9 +230,8 @@ ALLOWED = {
     ("backends/ibis_backend.py", "run"),  # Oracle statements
     ("backends/ibis_backend.py", "execute_record_batches"),  # other backends
     ("core/connection.py", "prepare"),
-    ("core/physical/fetch.py", "to_pyarrow"), ("core/physical/fetch.py", "_sqlite_to_pyarrow"),
     # Run inside exclusive() by their only callers.
-    ("core/postgres.py", "to_arrow"),
+    ("core/connection.py", "_run"), ("core/postgres.py", "to_arrow"), ("core/physical/fetch.py", "sqlite_to_pyarrow"),
     ("editing/mutation_executor.py", "_fetchone"), ("editing/mutation_executor.py", "_fetchall"),
     ("editing/mutation_executor.py", "_mutate"), ("backends/ibis_backend.py", "_execute_transaction_sql"),
 }

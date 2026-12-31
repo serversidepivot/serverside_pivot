@@ -51,7 +51,7 @@ Server-side calculation engine using Excel-like syntax.
 
 *   **Formula Columns:** Create new metrics using the `[Column Name]` syntax.
 *   **Pivot Window Functions:**
-    *   `percent_of_row`, `percent_of_col`, `percent_of_grand_total`.
+    *   `percent_of_row`, `percent_of_col`, `percent_of_grand_total`: shares of the whole view, on every page of it.
 *   **Visual Totals:** Optional recalculation of parent groups based on post-filter child values, ensuring data integrity during analysis.
 
 ## 5. UI/UX Interaction Notes & Design Scope

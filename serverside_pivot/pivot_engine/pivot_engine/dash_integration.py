@@ -11,7 +11,7 @@ Usage::
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
 from .core.authority.scope import ScopeError, connections_of, scoped_execution
@@ -28,74 +28,23 @@ from .runtime import (
 )
 from .runtime.async_bridge import run_awaitable_in_worker_thread, run_awaitable_sync
 from .runtime.dash_callbacks import (
+    _development_access_of,
     _resolve_dash_principal,
     resolve_dash_authorization_requirement as _resolve_dash_auth,
 )
+from .runtime.dash_layout import component_props
 from .runtime.dataset_authorization import RuntimeDatasetAuthorizationError
+from .runtime.development_access import DevelopmentAccess
 from .security_events import log_authorization_denied
 
 
-def _component_props(component: Any) -> dict:
-    if component is None or isinstance(component, (str, int, float, bool)):
-        return {}
-    to_plotly_json = getattr(component, "to_plotly_json", None)
-    if callable(to_plotly_json):
-        try:
-            payload = to_plotly_json()
-            props = payload.get("props") if isinstance(payload, dict) else None
-            if isinstance(props, dict):
-                return props
-        except Exception:
-            return {}
-    props = {}
-    for name in getattr(component, "_prop_names", []) or []:
-        try:
-            props[name] = getattr(component, name)
-        except Exception:  # nosec B112
-            continue
-    return props
-
-
-def _find_sort_options_in_layout(layout: Any, target_id: Any, _seen: Optional[set[int]] = None) -> Optional[dict]:
-    """
-    Recursively walk the Dash component prop tree to find ``target_id`` and
-    return its ``sortOptions`` prop (or None if not found / not set).
-    """
-    if layout is None or callable(layout):
-        return None
-    if _seen is None:
-        _seen = set()
-    layout_id = id(layout)
-    if layout_id in _seen:
-        return None
-    _seen.add(layout_id)
-
-    if isinstance(layout, (list, tuple, set)):
-        for item in layout:
-            result = _find_sort_options_in_layout(item, target_id, _seen)
-            if result is not None:
-                return result
-        return None
-    if isinstance(layout, dict):
-        if layout.get("id") == target_id and isinstance(layout.get("sortOptions"), dict):
-            return layout["sortOptions"]
-        for value in layout.values():
-            result = _find_sort_options_in_layout(value, target_id, _seen)
-            if result is not None:
-                return result
-        return None
-
-    props = _component_props(layout)
-    component_id = props.get("id", getattr(layout, "id", None))
-    if component_id == target_id:
-        sort_options = props.get("sortOptions", getattr(layout, "sortOptions", None))
-        return sort_options or None
-
-    for value in props.values():
-        result = _find_sort_options_in_layout(value, target_id, _seen)
-        if result is not None:
-            return result
-    return None
+def _find_sort_options_in_layout(layout: Any, target_id: Any) -> Optional[dict]:
+    """The ``sortOptions`` prop of the component ``target_id`` of a layout; None if it is not found or not set."""
+    return next(
+        (props["sortOptions"] for props in component_props(layout)
+         if props.get("id") == target_id and isinstance(props.get("sortOptions"), dict) and props["sortOptions"]),
+        None,
+    )
 
 
 @dataclass
@@ -116,6 +65,12 @@ class _DrillBinding:
     principal_getter: Optional[Callable[[Any], Any]]
     require_authorization: bool
     production: bool
+    # The rule of a pivot that is registered for development. Each pivot has its own, for its own tables.
+    development_access: Optional[DevelopmentAccess] = field(default=None, compare=False)
+
+    def answers_for(self, table: str) -> bool:
+        """False for a table that server code did not give to this pivot, when it is registered for development."""
+        return self.development_access is None or self.development_access.answers_for(table)
 
 
 def register_pivot_app(
@@ -130,6 +85,7 @@ def register_pivot_app(
     runtime_dataset_authorizer: Optional[RuntimeDatasetAuthorizer] = None,
     runtime_principal_getter: Optional[Callable[[Any], Any]] = None,
     dev_unauthenticated: Optional[bool] = None,
+    tables: Optional[Iterable[str]] = None,
 ) -> None:
     """
     Wire a pivot component into a Dash app with minimal boilerplate.
@@ -172,6 +128,19 @@ def register_pivot_app(
         ``(flask_request) -> principal`` resolver used for every Dash runtime
         request. The principal is passed to the runtime, so row-level filters
         apply to data and filter-option queries as well as table permissions.
+    dev_unauthenticated:
+        Local development only: answer without a dataset policy. Defaults to
+        the ``PIVOT_DEV_UNAUTHENTICATED`` environment variable, and is never
+        honoured in a production environment. The pivot then answers for the
+        tables that this server code gives it: the ``table`` of its component
+        in the layout of the application, and those of ``tables`` and
+        ``allowed_drill_tables``.
+    tables:
+        Tables that the pivot answers for with ``dev_unauthenticated``, beside
+        the one of its component in the layout. Name here a table that the
+        layout cannot tell: one that a callback sets, or the table of a
+        component that a callback creates. A name is one table: ``"*"`` raises
+        ``ValueError``, and a dataset policy can answer for every table.
     """
     security_settings = ProductionSecuritySettings.from_env()
     production = security_settings.is_production
@@ -210,6 +179,12 @@ def register_pivot_app(
         return _runtime_service.service
 
     # The shared URL identifies only a table. Never select a policy by registration order.
+    development_rule = _development_access_of(
+        app, pivot_id, tables, dataset_authorizer=runtime_dataset_authorizer,
+        principal_getter=runtime_principal_getter, require_authorization=require_authorization,
+    )
+    if development_rule is not None:
+        development_rule.give(allowed_table_names)
     drill_bindings = app.server.extensions.setdefault("serverside_pivot.drill", [])
     drill_binding = _DrillBinding(
         adapter_getter=adapter_getter,
@@ -218,6 +193,7 @@ def register_pivot_app(
         principal_getter=runtime_principal_getter,
         require_authorization=require_authorization,
         production=production,
+        development_access=development_rule,
     )
     drill_bindings.append((allowed_table_names, drill_binding))
     if "_api_drill_through" not in app.server.view_functions:
@@ -244,10 +220,13 @@ def register_pivot_app(
                 error_msg = "Missing required parameter" if not debug else "table param required"
                 return jsonify({"error": error_msg}), 400
 
-            matches = [binding for tables, binding in drill_bindings if not tables or table in tables]
+            matches = [binding for allowed, binding in drill_bindings if not allowed or table in allowed]
             if not matches:
                 # Avoid revealing whether an unapproved table exists.
                 return jsonify({"error": "Not found"}), 404
+            # A pivot that is registered for development answers for its own tables. Where none has this one,
+            # the first refuses it.
+            matches = [binding for binding in matches if binding.answers_for(table)] or matches[:1]
             binding = matches[0]
             if any(other != binding for other in matches[1:]):
                 log_authorization_denied(
@@ -284,7 +263,7 @@ def register_pivot_app(
                     principal_getter=binding.principal_getter,
                     table=table,
                     operation="read",
-                    require_authorization=binding.require_authorization,
+                    development_access=binding.development_access,
                 ))
             except RuntimeDatasetAuthorizationError:
                 return jsonify({"error": "Forbidden"}), 403

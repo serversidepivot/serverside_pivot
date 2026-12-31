@@ -1,24 +1,15 @@
-"""Exact sufficient-statistics measure engine, canonical path codec, and diff math.
+"""The figures of a live view, from the statistics of its groups.
 
-This module owns Component 3A of the streaming and analytical diff architecture:
-- `CanonicalPathCodec`: typed canonical JSON-array row identities (immune to
-  embedded `|||`, NULL vs "null", and int vs str collisions)
-- `CanonicalDecimalWire`: exact authoritative Decimal wire representation
-  (`{"__decimal__": "...", "scale": N}`) with zero float coercion for decimals
-- `SufficientStatsProjector`: single-pass grouped Ibis projections for
-  `__ss_row_count`, `sum`, `count`, `avg`, valid-masked `wavg` (both numerator
-  AND denominator gated on `x IS NOT NULL AND w IS NOT NULL`), and `min`/`max`
-- `ExactMeasureEngine`: sufficient-statistics transitions, `CrossNodeDependencyGraph`
-  for `% of Grand Total` / `% of Row` invalidation, and exact extensive vs.
-  intensive removed-group variance rules
+``SufficientStatCell``   what one measure needs in one (group, pivot column) to count one more row, or one less
+``ExactMeasureEngine``   the figures of a group: its measures, its formulas and, among its siblings, running figures
+``GroupValues``          those of many groups, with their percentages
+``compute_measure_diff`` the difference between two figures, by the rules of their measure
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation, localcontext
-from functools import cached_property
-import json
+from decimal import Context, Decimal, Inexact, InvalidOperation
 import math
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
@@ -32,15 +23,12 @@ except ImportError:  # Python 3.10
         __str__ = str.__str__
         __format__ = str.__format__
 
-import ibis
-from ibis.expr.api import Table as IbisTable
+from ..core.identity import GRAND_TOTAL_CANONICAL_PATH, CanonicalPathCodec  # noqa: E402
+from ..core.rejection import RequestRejected  # noqa: E402
+from ..core.shares import share_of, whole  # noqa: E402
+from ..planner.expression_parser import SafeExpressionParser  # noqa: E402
+from ..types.pivot_spec import Measure, PivotSpec, sort_rules  # noqa: E402
 
-from ..planner.expression_parser import SafeExpressionParser
-from ..types.pivot_spec import Measure
-from .exact_state import CanonicalScalarCodec
-
-from ..core.rejection import RequestRejected
-from ..core.identity import GRAND_TOTAL_CANONICAL_PATH, GRAND_TOTAL_DISPLAY_PATH  # noqa: E402
 ROW_TOTAL_COL_KEY = "__RowTotal__"
 
 _BRACKET_REF_RE = re.compile(r"\[([^\]]+)\]")
@@ -52,9 +40,6 @@ _ALGEBRAIC_AGGS = frozenset({"sum", "count", "avg", "weighted_avg", "wavg", "wei
 _EXTREMA_AGGS = frozenset({"min", "max"})
 _WAVG_AGGS = frozenset({"weighted_avg", "wavg", "weighted_mean"})
 _FORMULA_AGGS = frozenset({"formula"})
-_HOLISTIC_AGGS = frozenset(
-    {"count_distinct", "distinct_count", "median", "percentile", "stddev", "variance", "string_agg", "array_agg", "first", "last"}
-)
 
 # Window measures over the children of one node. ``running_avg`` is the average from the first sibling on.
 _SIBLING_WINDOWS = {
@@ -72,8 +57,6 @@ class MeasureAlgebraClass(StrEnum):
 
 class AmbiguousColumn(RequestRejected):
     """Two pivot columns have one name (values that contain ``|``), so their cells cannot be told apart."""
-
-    code = "unsupported_query"
 
 
 # The key of the pivot column whose value is an empty text. "" is the key of a view without pivot columns.
@@ -93,17 +76,22 @@ class PivotColumns:
     def __init__(self, fields: Sequence[str]) -> None:
         self._fields = list(fields)
         self.members: Dict[str, Tuple[Any, ...]] = {}
+        self._names: Dict[Tuple[Any, ...], str] = {(): ""}
 
     def key(self, row: Mapping[str, Any]) -> str:
-        """The name of the row's column. Two columns with one name are refused, as in the main table."""
-        if not self._fields:
-            return ""
-        from ..transport.core_bridge import legacy_column_key
+        """The name of the row's column."""
+        return self.name(tuple(row.get(name) for name in self._fields))
 
-        member = tuple(row.get(name) for name in self._fields)
-        name = legacy_column_key(member) or EMPTY_TEXT_COLUMN
-        if self.members.setdefault(name, member) != member:
-            raise AmbiguousColumn(f"core does not support: ambiguous pivot column key {name!r}")
+    def name(self, member: Tuple[Any, ...]) -> str:
+        """The name of the column of ``member``. Two columns with one name are refused, as in the main table."""
+        name = self._names.get(member)
+        if name is None:
+            from ..transport.core_bridge import legacy_column_key
+
+            name = legacy_column_key(member) or EMPTY_TEXT_COLUMN
+            if self.members.setdefault(name, member) != member:
+                raise AmbiguousColumn(f"core does not support: ambiguous pivot column key {name!r}")
+            self._names[member] = name
         return name
 
 
@@ -115,7 +103,8 @@ class DependencyScope(StrEnum):
     SCOPE_GLOBAL_RANK = "scope_global_rank"
 
 
-from ..core.identity import CanonicalPathCodec  # noqa: E402  (moved to the core)
+# These are divided by another figure.
+_PERCENTAGES = {DependencyScope.SCOPE_ROW_TOTAL, DependencyScope.SCOPE_GRAND_TOTAL, DependencyScope.SCOPE_PARENT}
 
 
 def normalize_numeric(value: Any) -> Any:
@@ -184,16 +173,19 @@ def values_equal(left: Any, right: Any, *, float_tol: float = 1e-12) -> bool:
     return a == b
 
 
+# It adds decimals up without losing a digit, or raises. Infinity minus infinity is no number.
+_NO_DIGIT_LOST = Context(prec=100, traps=[Inexact])
+
+
 def _decimal_add(a: Any, b: Any, *, subtract: bool = False) -> Decimal:
     da = a if isinstance(a, Decimal) else Decimal(str(a))
     db = b if isinstance(b, Decimal) else Decimal(str(b))
-    with localcontext() as context:
-        if da.is_finite() and db.is_finite():
-            exponent = min(int(da.as_tuple().exponent), int(db.as_tuple().exponent))
-            context.prec = max(da.adjusted(), db.adjusted()) - exponent + 2
-        else:
-            context.traps[InvalidOperation] = False
-        return da - db if subtract else da + db
+    try:
+        return _NO_DIGIT_LOST.subtract(da, db) if subtract else _NO_DIGIT_LOST.add(da, db)
+    except Inexact:  # they are very far apart
+        exponent = min(int(da.as_tuple().exponent), int(db.as_tuple().exponent))
+        context = Context(prec=max(da.adjusted(), db.adjusted()) - exponent + 2)
+        return context.subtract(da, db) if subtract else context.add(da, db)
 
 
 def _add_exact(a: Any, b: Any) -> Any:
@@ -208,19 +200,6 @@ def _sub_exact(a: Any, b: Any) -> Any:
     return a - b
 
 
-def _mul_exact(a: Any, b: Any) -> Any:
-    if isinstance(a, Decimal) or isinstance(b, Decimal):
-        da = a if isinstance(a, Decimal) else Decimal(str(a))
-        db = b if isinstance(b, Decimal) else Decimal(str(b))
-        with localcontext() as context:
-            if da.is_finite() and db.is_finite():
-                context.prec = len(da.as_tuple().digits) + len(db.as_tuple().digits)
-            else:
-                context.traps[InvalidOperation] = False
-            return da * db
-    return a * b
-
-
 def _div_exact(a: Any, b: Any) -> Any:
     if isinstance(a, Decimal) or isinstance(b, Decimal):
         da = a if isinstance(a, Decimal) else Decimal(str(a))
@@ -233,14 +212,21 @@ def _div_exact(a: Any, b: Any) -> Any:
     return a / b
 
 
-def _percent_ratio(numerator: Any, denominator: Any) -> float | None:
-    """Use the core SQL DOUBLE division rule for derived percentages."""
-    if numerator is None or denominator is None:
-        return None
-    divisor = float(denominator)
-    if divisor == 0:
-        return None
-    return normalize_numeric(float(numerator) / divisor)
+def numeric_magnitude(value: Any) -> Any:
+    """The absolute value, keeping all the digits of a decimal."""
+    return value.copy_abs() if isinstance(value, Decimal) else abs(value)
+
+
+def numeric_opposite(value: Any) -> Any:
+    """The value with the other sign, keeping all the digits of a decimal."""
+    return value.copy_negate() if isinstance(value, Decimal) else -value
+
+
+def numeric_change(current: Any, previous: Any) -> Tuple[Any, Optional[float]]:
+    """The difference of two numbers and its fraction of the magnitude of the earlier one."""
+    delta = _sub_exact(current, previous)
+    ratio = _div_exact(delta, numeric_magnitude(previous))
+    return delta, None if ratio is None else float(ratio)
 
 
 def _is_zero(value: Any) -> bool:
@@ -323,7 +309,7 @@ def compute_measure_diff(
                     delta_unit=delta_unit,
                     changed=False,
                 )
-            delta = -base
+            delta = _sub_exact(effective_cur, base)
             pct = -1.0 if not _is_zero(base) else None
             return MeasureDiffResult(
                 current=effective_cur,
@@ -381,21 +367,14 @@ def compute_measure_diff(
             changed=not values_equal(cur, base),
         )
 
-    delta = _sub_exact(cur, base)
-    if _is_zero(base):
-        # 0 -> 0 and 0 -> X both have undefined relative denominator.
-        pct_delta = None
-    else:
-        pct_raw = _div_exact(delta, abs(base))
-        pct_delta = None if pct_raw is None else float(pct_raw)
-
+    delta, pct_delta = numeric_change(cur, base)
     return MeasureDiffResult(
         current=cur,
         baseline=base,
         delta=delta,
         pct_delta=pct_delta,
         delta_unit=delta_unit,
-        changed=not values_equal(cur, base),
+        changed=not _is_zero(delta),
     )
 
 
@@ -409,12 +388,10 @@ def classify_measure(measure: Measure) -> Tuple[MeasureAlgebraClass, DependencyS
     if agg in _FORMULA_AGGS or formula_expr:
         # Formulas read values before windows, and take no window of their own, as in the main table.
         return MeasureAlgebraClass.POST_AGG_FORMULA, scope
-    if window_fn in {"percent_of_total", "percent_of_grand_total", "percent_of_col"}:
-        scope = DependencyScope.SCOPE_GRAND_TOTAL
+    if measure.share is not None:
+        scope = DependencyScope.SCOPE_ROW_TOTAL if measure.share == "row" else DependencyScope.SCOPE_GRAND_TOTAL
     elif window_fn == "percent_of_parent":
         scope = DependencyScope.SCOPE_PARENT
-    elif window_fn == "percent_of_row":
-        scope = DependencyScope.SCOPE_ROW_TOTAL
     elif window_fn in _SIBLING_WINDOWS:
         scope = DependencyScope.SCOPE_GLOBAL_RANK
 
@@ -434,9 +411,15 @@ def value_of_no_rows(measure: Measure) -> Optional[int]:
 
 
 def formula_references(measure: Measure, measures: Sequence[Measure]) -> Set[str]:
-    """Aliases of the measures that a formula reads: ``[alias]``, ``alias`` or the name of a measured field."""
+    """Aliases of the measures that a formula reads: ``[alias]``, ``alias`` or the name of a measured field.
+
+    A formula over displayed columns reads ``[column id]``, which ends with the alias of its measure.
+    """
     expression = str(getattr(measure, "formula", None) or getattr(measure, "expression", None) or "")
     tokens = [token.strip() for token in _BRACKET_REF_RE.findall(expression)]
+    if measure.formula_scope == "columns":
+        return {m.alias for m in measures if any(
+            token == m.alias or token.endswith(f"_{m.alias}") for token in tokens)} - {measure.alias}
     tokens += _IDENTIFIER_RE.findall(_BRACKET_REF_RE.sub(" ", expression))
     by_name: Dict[str, str] = {}
     for m in measures:
@@ -449,11 +432,17 @@ def formula_references(measure: Measure, measures: Sequence[Measure]) -> Set[str
     return {by_name[token.lower()] for token in tokens if token.lower() in by_name} - {measure.alias}
 
 
+def _is_running(measure: Measure) -> bool:
+    """Whether the figure of a row is made from the rows before it, so that it depends on their order."""
+    return _SIBLING_WINDOWS.get(str(measure.window_func or "").strip().lower()) in {"sum", "avg"}
+
+
 def split_live_measures(measures: Sequence[Measure]) -> Tuple[List[Measure], List[Measure], Set[str]]:
     """Separate what row deltas can maintain from what needs SQL.
 
     Returns ``(incremental, deferred, deferred_aliases)``. ``deferred`` also has the measures that the
-    deferred formulas read, so that a formula and its inputs are evaluated over the same rows.
+    deferred formulas read, so that a formula and its inputs are evaluated over the same rows, and every
+    measure beside a running figure: the rows that it runs over can be in the order of any of them.
     """
     by_alias = {m.alias: m for m in measures}
     refs = {
@@ -466,7 +455,8 @@ def split_live_measures(measures: Sequence[Measure]) -> Tuple[List[Measure], Lis
         if not dependents:
             break
         aliases |= dependents
-    needed, pending = set(aliases), list(aliases)
+    needed = set(by_alias) if any(_is_running(by_alias[alias]) for alias in aliases) else set(aliases)
+    pending = list(needed)
     while pending:
         for used in refs.get(pending.pop(), ()):
             if used in by_alias and used not in needed:
@@ -479,276 +469,272 @@ def split_live_measures(measures: Sequence[Measure]) -> Tuple[List[Measure], Lis
     )
 
 
-class SufficientStatsProjector:
-    """Projects single-pass grouped SQL columns required to initialize exact state."""
+def shows_row_totals(spec: PivotSpec) -> bool:
+    """Whether the view has a total column beside its pivot columns."""
+    config = getattr(spec, "pivot_config", None)
+    return bool(spec.columns) and bool(getattr(config, "include_totals_column", False))
 
-    ROW_COUNT_COL = "__ss_row_count"
 
-    @staticmethod
-    def nn_col(alias: str) -> str:
-        return f"__ss_nn__{alias}"
+def reads_row_totals(spec: PivotSpec) -> bool:
+    """Whether the values over all pivot columns are read: to show them, or because only the database can compute one
+    that the rows are ordered by or that a cell is a share of."""
+    if shows_row_totals(spec) or not spec.columns:
+        return shows_row_totals(spec)
+    by_database = split_live_measures(spec.measures or [])[2]
+    totals = {f"{ROW_TOTAL_COL_KEY}{alias}" for alias in by_database}
+    return any(m.alias in by_database and m.share in ("total", "row") for m in spec.measures or []) or any(
+        rule.get("field", rule.get("id")) in totals for rule in sort_rules(spec))
 
-    @staticmethod
-    def sum_col(alias: str) -> str:
-        return f"__ss_sum__{alias}"
 
-    @staticmethod
-    def wsum_col(alias: str) -> str:
-        return f"__ss_wsum__{alias}"
+def aggregation_of(measure: Measure) -> str:
+    """The measure's aggregation under one name."""
+    agg = str(measure.agg or "sum").strip().lower()
+    return "weighted_avg" if agg in _WAVG_AGGS else agg
 
-    @staticmethod
-    def weight_col(alias: str) -> str:
-        return f"__ss_weight__{alias}"
+
+def field_of(measure: Measure) -> Optional[str]:
+    """The column that the measure reads; None if it counts the rows."""
+    return None if measure.field in (None, "*") else measure.field
+
+
+def average_scale(measure: Measure, schema: Any) -> Optional[int]:
+    """How many digits the main table gives an average of decimals; None for other measures."""
+    dtype = schema[measure.field] if aggregation_of(measure) == "avg" else None
+    if dtype is None or not dtype.is_decimal() or dtype.scale is None:
+        return None
+    from ..core.physical.lowering import widened_decimal_scale
+
+    return widened_decimal_scale(dtype.precision, int(dtype.scale))
+
+
+# An addition of doubles loses up to 2**-53 of the result. The first nine digits of a sum are to be right.
+_LOST_BY_ONE = 2.0**-53 / 1e-9
+_LOST_AT_MOST = 2.0**-10  # by many: the losses go both ways
+_ROUNDED_DOWN = 1 - 2.0**-52
+
+
+@dataclass(slots=True)
+class RunningSum:
+    """A sum that values can be taken out of again. It is exact for whole numbers and decimals.
+
+    A sum of doubles loses digits. ``carry`` keeps those that are lost here, so a value that comes and goes leaves no
+    trace. Those that the database lost, when it added up what it read, stay lost. Neither can be seen, unless there
+    were much larger values than those that are left: then only the database can tell the sum.
+    """
+
+    amount: Any = 0
+    carry: float = 0.0
+    size: float = field(default=0.0, compare=False)  # of the doubles without their signs, or a little less
+    least: float = field(default=0.0, compare=False)  # with a smaller size, only the database can tell the sum
+    others: Optional[int] = field(default=0, compare=False)  # how many doubles are not zero; None if it is not known
+
+    def was_read(self, size: Optional[float], count: int) -> None:
+        """The database added the amount up, from ``count`` doubles of this ``size``."""
+        self.size = size or 0.0
+        self.least = self.size * min(_LOST_AT_MOST, count * _LOST_BY_ONE)
+        self.others = None if self.size else 0
+
+    @property
+    def is_known(self) -> bool:
+        return not self.size < self.least
+
+    @property
+    def total(self) -> Any:
+        return self.amount + self.carry if isinstance(self.amount, float) else self.amount
+
+    def plus(self, value: Any) -> None:
+        if not isinstance(value, float) and not isinstance(self.amount, float):
+            self.amount = _add_exact(self.amount, value)
+            return
+        value = float(value)
+        if value and self.others is not None:
+            self.others += 1
+        self._add_double(value, abs(value))
+
+    def minus(self, value: Any) -> None:
+        if not isinstance(value, float) and not isinstance(self.amount, float):
+            self.amount = _sub_exact(self.amount, value)
+            return
+        value = float(value)
+        if value and self.others is not None:
+            self.others -= 1
+        if self.others == 0:  # only zeros are left
+            self.clear(0.0)
+            return
+        self._add_double(-value, -abs(value))
+        if not math.isfinite(self.amount) or not math.isfinite(self.size):
+            # Infinity minus infinity does not tell what the other values add up to.
+            self.size, self.least = 0.0, math.inf
+
+    def join(self, other: "RunningSum") -> None:
+        """Add up what ``other`` adds up too."""
+        if not isinstance(other.amount, float) and not isinstance(self.amount, float):
+            self.amount = _add_exact(self.amount, other.amount)
+            return
+        self._add_double(float(other.amount), other.size)
+        self.carry += other.carry
+        self.least += other.least
+        self.others = None if self.others is None or other.others is None else self.others + other.others
+
+    def clear(self, amount: Any = 0) -> None:
+        self.amount, self.carry, self.size, self.least, self.others = amount, 0.0, 0.0, 0.0, 0
+
+    def _add_double(self, value: float, size: float) -> None:
+        self.size = (self.size + size) * _ROUNDED_DOWN
+        before = float(self.amount)
+        self.amount = added = before + value
+        if math.isfinite(added):
+            back = added - before
+            self.carry += (before - (added - back)) + (value - back)
+        else:
+            self.carry = 0.0
+
+
+@dataclass(slots=True)
+class SufficientStatCell(RunningSum):
+    """The statistics of one measure in one (group, pivot column): what it takes to add and to remove values.
+
+    It is itself the sum of the values, or of the values times their weights: a view has thousands of cells, and one
+    object each is enough.
+    """
+
+    agg: str = "sum"
+    nn_count: int = 0  # how many values
+    weights: Optional[RunningSum] = None
+    extremum: Any = None
+    is_bound: bool = False  # the extremum was taken out: no other value is beyond it, but which one is next is unknown
+    scale: Optional[int] = None  # digits after the point in an average of decimals
+    inputs: Any = None  # the fingerprint of the values, as long as they are those that the database read
 
     @classmethod
-    def build_projections(
-        cls,
-        table: IbisTable,
-        measures: Sequence[Measure],
-    ) -> List[Any]:
-        """Return single-pass Ibis aggregate expressions including sufficient stats.
-
-        Conditions and the aggregations without sufficient statistics lower through the semantic core;
-        what the core cannot express is an error, never a silently unconditional value.
-        """
-        from ..transport.core_bridge import core_measure_expr, core_record_filter
-
-        projections: List[Any] = [table.count().name(cls.ROW_COUNT_COL)]
-        for measure in measures:
-            alias = measure.alias
-            agg = str(measure.agg or "sum").strip().lower()
-            if agg in _FORMULA_AGGS:
-                continue
-            col = table[measure.field] if measure.field and measure.field in table.columns else None
-            condition = core_record_filter(table, measure.filter_condition) if measure.filter_condition else None
-            if condition is not None and col is not None:
-                col = ibis.ifelse(condition, col, ibis.null())
-
-            if agg == "count":
-                expr = col.count() if col is not None else table.count(where=condition)
-                projections.append(expr.name(alias))
-            elif agg == "sum":
-                if col is None:
-                    raise RuntimeError("invariant violated: col is not None")
-                projections.append(col.sum().name(alias))
-                projections.append(col.count().name(cls.nn_col(alias)))
-            elif agg == "avg":
-                if col is None:
-                    raise RuntimeError("invariant violated: col is not None")
-                projections.append(col.mean().name(alias))
-                projections.append(col.sum().name(cls.sum_col(alias)))
-                projections.append(col.count().name(cls.nn_col(alias)))
-            elif agg in _WAVG_AGGS:
-                if not (col is not None and measure.weighted_field):
-                    raise RuntimeError("invariant violated: col is not None and measure.weighted_field")
-                w_col = table[measure.weighted_field]
-                if condition is not None:
-                    w_col = ibis.ifelse(condition, w_col, ibis.null())
-                # Correction 1A: BOTH numerator AND denominator MUST share valid_mask!
-                valid_mask = col.notnull() & w_col.notnull()
-                prod_expr = col * w_col
-                col_dtype = col.type()
-                w_dtype = w_col.type()
-                if (hasattr(col_dtype, "is_decimal") and col_dtype.is_decimal()) or (
-                    hasattr(w_dtype, "is_decimal") and w_dtype.is_decimal()
-                ):
-                    s1 = int(getattr(col_dtype, "scale", 0) or 0)
-                    s2 = int(getattr(w_dtype, "scale", 0) or 0)
-                    target_scale = min(18, s1 + s2)
-                    prod_expr = prod_expr.cast(ibis.dtype(f"decimal(38, {target_scale})"))
-                masked_xw = ibis.ifelse(valid_mask, prod_expr, ibis.null())
-                masked_w = ibis.ifelse(valid_mask, w_col, ibis.null())
-                masked_nn = ibis.ifelse(valid_mask, ibis.literal(1), ibis.literal(0))
-                wsum_expr = masked_xw.sum()
-                weight_expr = masked_w.sum()
-                projections.append((wsum_expr / weight_expr.nullif(0)).name(alias))
-                projections.append(wsum_expr.name(cls.wsum_col(alias)))
-                projections.append(weight_expr.name(cls.weight_col(alias)))
-                projections.append(masked_nn.sum().name(cls.nn_col(alias)))
-            elif agg == "min":
-                # Correction 2.7: Single-pass grouped SQL (no nested aggregate).
-                if col is None:
-                    raise RuntimeError("invariant violated: col is not None")
-                projections.append(col.min().name(alias))
-                projections.append(col.count().name(cls.nn_col(alias)))
-            elif agg == "max":
-                if col is None:
-                    raise RuntimeError("invariant violated: col is not None")
-                projections.append(col.max().name(alias))
-                projections.append(col.count().name(cls.nn_col(alias)))
-            else:
-                projections.append(core_measure_expr(table, measure))
-        return projections
-
-
-@dataclass
-class SufficientStatCell:
-    """Exact mutable sufficient-statistics state for one (group, col_key, measure)."""
-
-    agg: str
-    total: Any = 0
-    nn_count: int = 0
-    weight_sum: Any = 0
-    extremum: Any = None
-    initialized: bool = True
+    def empty(cls, agg: str, scale: Optional[int] = None) -> "SufficientStatCell":
+        return cls(agg=agg, scale=scale, weights=RunningSum() if agg == "weighted_avg" else None)
 
     def clone(self) -> "SufficientStatCell":
+        weights = self.weights
         return SufficientStatCell(
-            agg=self.agg,
-            total=self.total,
-            nn_count=self.nn_count,
-            weight_sum=self.weight_sum,
-            extremum=self.extremum,
-            initialized=self.initialized,
-        )
+            self.amount, self.carry, self.size, self.least, self.others, self.agg, self.nn_count,
+            None if weights is None else RunningSum(
+                weights.amount, weights.carry, weights.size, weights.least, weights.others),
+            self.extremum, self.is_bound, self.scale, self.inputs)
+
+    @property
+    def lost(self) -> bool:
+        """Whether only the database can tell the value now."""
+        return self.is_bound or not self.is_known or (self.weights is not None and not self.weights.is_known)
+
+    def add(self, value: Any, weight: Any = None) -> None:
+        """One more row. NULL is no value, and neither is a value without its weight."""
+        if value is None or (weight is None and self.agg == "weighted_avg"):
+            return
+        self.nn_count += 1
+        self.inputs = None
+        if self.agg in _EXTREMA_AGGS:
+            if self.extremum is None or (value <= self.extremum if self.agg == "min" else value >= self.extremum):
+                self.extremum, self.is_bound = value, False  # beyond the bound of all others
+        elif self.weights is not None:  # in doubles, as the database computes it
+            self.plus(float(value) * float(weight))
+            self.weights.plus(float(weight))
+        elif self.agg != "count":
+            self.plus(value)
+
+    def remove(self, value: Any, weight: Any = None) -> None:
+        """One row less, which was counted before."""
+        if value is None or (weight is None and self.agg == "weighted_avg"):
+            return
+        self.nn_count -= 1
+        self.inputs = None
+        if self.nn_count <= 0:  # nothing is left, so nothing is unknown
+            self.nn_count, self.extremum, self.is_bound = 0, None, False
+            self.clear()
+            if self.weights is not None:
+                self.weights.clear()
+        elif self.agg in _EXTREMA_AGGS:
+            if value <= self.extremum if self.agg == "min" else value >= self.extremum:
+                self.is_bound = True
+        elif self.weights is not None:
+            self.minus(float(value) * float(weight))
+            self.weights.minus(float(weight))
+        elif self.agg != "count":
+            self.minus(value)
+
+    def absorb(self, other: "SufficientStatCell") -> None:
+        """Count the values of ``other`` too."""
+        if other.nn_count <= 0:
+            return
+        if self.agg in _EXTREMA_AGGS:
+            pick = min if self.agg == "min" else max
+            self.extremum = other.extremum if self.extremum is None else pick(self.extremum, other.extremum)
+            self.is_bound = self.is_bound or other.is_bound
+        elif self.agg != "count":
+            self.join(other)
+            if self.weights is not None and other.weights is not None:
+                self.weights.join(other.weights)
+        if self.nn_count == 0:
+            self.inputs = other.inputs
+        elif self.inputs is not None:
+            self.inputs = None if other.inputs is None else self.inputs + other.inputs
+        self.nn_count += other.nn_count
 
     def value(self) -> Any:
-        if not self.initialized:
-            return None
         if self.agg == "count":
             return self.nn_count
-        if self.agg == "sum":
-            return normalize_numeric(self.total) if self.nn_count > 0 else None
-        if self.agg == "avg":
-            if self.nn_count <= 0:
-                return None
-            return normalize_numeric(_div_exact(self.total, self.nn_count))
-        if self.agg in _WAVG_AGGS:
-            if self.nn_count <= 0 or _is_zero(self.weight_sum):
-                return None
-            return normalize_numeric(_div_exact(self.total, self.weight_sum))
+        if self.nn_count <= 0 or self.lost:
+            return None
         if self.agg in _EXTREMA_AGGS:
-            return normalize_numeric(self.extremum) if self.nn_count > 0 else None
-        return normalize_numeric(self.total)  # computed by SQL; row deltas cannot change it
-
-    def apply_row_delta(
-        self,
-        *,
-        old_val: Any = None,
-        new_val: Any = None,
-        old_weight: Any = None,
-        new_weight: Any = None,
-        has_old: bool = False,
-        has_new: bool = False,
-        count_all_rows: bool = False,
-    ) -> bool:
-        """Apply one row transition. Returns True if Tier B SQL requery is needed."""
-        if not self.initialized:
-            return True
-
-        old_v = normalize_numeric(old_val) if has_old else None
-        new_v = normalize_numeric(new_val) if has_new else None
-
-        if self.agg == "count":
-            if has_old and (count_all_rows or old_v is not None):
-                self.nn_count = max(0, self.nn_count - 1)
-            if has_new and (count_all_rows or new_v is not None):
-                self.nn_count += 1
-            return False
-
-        if self.agg in {"sum", "avg"}:
-            if has_old and old_v is not None:
-                self.total = _sub_exact(self.total, old_v) if self.nn_count > 1 else _zero_like(old_v)
-                self.nn_count = max(0, self.nn_count - 1)
-            if has_new and new_v is not None:
-                self.total = new_v if self.nn_count == 0 else _add_exact(self.total, new_v)
-                self.nn_count += 1
-            return False
-
-        if self.agg in _WAVG_AGGS:
-            old_w = normalize_numeric(old_weight) if has_old else None
-            new_w = normalize_numeric(new_weight) if has_new else None
-            # Correction 1A: Exact same validity predicate (x IS NOT NULL AND w IS NOT NULL).
-            old_valid = has_old and old_v is not None and old_w is not None
-            new_valid = has_new and new_v is not None and new_w is not None
-            if old_valid:
-                contrib = _mul_exact(old_v, old_w)
-                if self.nn_count <= 1:
-                    self.total = _zero_like(contrib)
-                    self.weight_sum = _zero_like(old_w)
-                    self.nn_count = 0
-                else:
-                    self.total = _sub_exact(self.total, contrib)
-                    self.weight_sum = _sub_exact(self.weight_sum, old_w)
-                    self.nn_count -= 1
-            if new_valid:
-                contrib = _mul_exact(new_v, new_w)
-                if self.nn_count == 0:
-                    self.total = contrib
-                    self.weight_sum = new_w
-                    self.nn_count = 1
-                else:
-                    self.total = _add_exact(self.total, contrib)
-                    self.weight_sum = _add_exact(self.weight_sum, new_w)
-                    self.nn_count += 1
-            return False
-
-        if self.agg == "min":
-            if has_old and old_v is not None:
-                self.nn_count = max(0, self.nn_count - 1)
-                if self.extremum is not None and values_equal(old_v, self.extremum):
-                    # Extremum removed or modified: must trigger Tier B SQL unless replaced by <= value.
-                    if not (has_new and new_v is not None and new_v <= self.extremum):
-                        self.initialized = False
-                        return True
-            if has_new and new_v is not None:
-                self.nn_count += 1
-                if self.extremum is None or new_v < self.extremum:
-                    self.extremum = new_v
-            if self.nn_count == 0:
-                self.extremum = None
-            return False
-
-        if self.agg == "max":
-            if has_old and old_v is not None:
-                self.nn_count = max(0, self.nn_count - 1)
-                if self.extremum is not None and values_equal(old_v, self.extremum):
-                    if not (has_new and new_v is not None and new_v >= self.extremum):
-                        self.initialized = False
-                        return True
-            if has_new and new_v is not None:
-                self.nn_count += 1
-                if self.extremum is None or new_v > self.extremum:
-                    self.extremum = new_v
-            if self.nn_count == 0:
-                self.extremum = None
-            return False
-
-        return True
+            return normalize_numeric(self.extremum)
+        if self.agg == "sum":
+            return normalize_numeric(self.total)
+        if self.weights is None:
+            return normalize_numeric(_average(self.total, self.nn_count, self.scale))
+        weight = self.weights.total
+        return normalize_numeric(self.total / weight) if weight else None
 
 
-@dataclass
+def _average(total: Any, count: int, scale: Optional[int]) -> Any:
+    """``total / count`` as the main table computes it: decimals keep ``scale`` digits, half away from zero."""
+    if not isinstance(total, Decimal) or not total.is_finite():
+        return float(total) / count
+    if scale is None:
+        return total / count
+    numerator, divisor = total.as_integer_ratio()
+    divisor *= count
+    units = (2 * abs(numerator) * 10**scale + divisor) // (2 * divisor)
+    return Decimal((int(numerator < 0), tuple(map(int, str(units))), -scale))
+
+
+@dataclass(slots=True)
+class DatabaseValue:
+    """The value of a measure that only the database can compute. Row changes cannot maintain it."""
+
+    amount: Any
+    nn_count: int = 1  # of the values that it is made from, if it has a fingerprint of them
+    inputs: Any = None
+
+    def value(self) -> Any:
+        return normalize_numeric(self.amount)
+
+
+@dataclass(slots=True)
 class GroupSufficientStats:
-    """Complete sufficient-statistics record for one logical hierarchy group node."""
+    """One group of a view, over all its levels, with the cells of its measures."""
 
     canonical_path: str
     path_values: Tuple[Any, ...]
-    applied_revision: int
     row_count: int = 0
-    # Keyed by (col_key, measure_alias) where col_key == "" for unpivoted measures.
-    cells: Dict[Tuple[str, str], SufficientStatCell] = field(default_factory=dict)
-    initialized: bool = True
-    # Rows per pivot column when the group was read. Only the grand total has them.
-    col_row_counts: Dict[str, int] = field(default_factory=dict)
+    # Keyed by (pivot column, measure alias). The pivot column is "" in a view without column fields.
+    cells: Dict[Tuple[str, str], Any] = field(default_factory=dict)
+    parent_path: Optional[str] = None  # None for the grand total
+    column_rows: Optional[Dict[str, int]] = None  # rows per pivot column: only the grand total has them
 
-    @cached_property
-    def parent_path(self) -> Optional[str]:
-        """The canonical path of the group above, or None for the grand total."""
-        return CanonicalPathCodec.encode(self.path_values[:-1]) if self.path_values else None
+    def child(self, value: Any) -> "GroupSufficientStats":
+        """The group of ``value`` below this one, still without rows."""
+        return GroupSufficientStats(
+            CanonicalPathCodec.child(self.canonical_path, value), (*self.path_values, value),
+            parent_path=self.canonical_path)
 
     def display_path(self) -> str:
         return CanonicalPathCodec.display_path(self.path_values)
-
-    def clone(self) -> "GroupSufficientStats":
-        return GroupSufficientStats(
-            canonical_path=self.canonical_path,
-            path_values=self.path_values,
-            applied_revision=self.applied_revision,
-            row_count=self.row_count,
-            cells={k: v.clone() for k, v in self.cells.items()},
-            initialized=self.initialized,
-            col_row_counts=dict(self.col_row_counts),
-        )
 
 
 def _formula_identifier(raw_name: str) -> str:
@@ -765,21 +751,14 @@ class CrossNodeDependencyGraph:
         self.scope: Dict[str, DependencyScope] = {}
         self.formula_deps: Dict[str, Set[str]] = {}
         self.formula_order: List[str] = []
-        self.has_grand_total_dependents: bool = False
-        self.has_row_total_dependents: bool = False
-        self.has_global_rank_dependents: bool = False
+        # The formulas that read a measure, by themselves or through another formula.
+        self.readers: Dict[str, Set[str]] = {m.alias: set() for m in self.measures}
         self._parser = SafeExpressionParser()
 
         for m in self.measures:
             alg_cls, dep_scope = classify_measure(m)
             self.algebra_class[m.alias] = alg_cls
             self.scope[m.alias] = dep_scope
-            if dep_scope == DependencyScope.SCOPE_GRAND_TOTAL:
-                self.has_grand_total_dependents = True
-            elif dep_scope == DependencyScope.SCOPE_ROW_TOTAL:
-                self.has_row_total_dependents = True
-            elif dep_scope == DependencyScope.SCOPE_GLOBAL_RANK:
-                self.has_global_rank_dependents = True
             if alg_cls == MeasureAlgebraClass.POST_AGG_FORMULA:
                 self.formula_deps[m.alias] = formula_references(m, self.measures)
 
@@ -802,6 +781,13 @@ class CrossNodeDependencyGraph:
         for m in self.measures:
             if m.alias in self.formula_deps:
                 visit(m.alias)
+
+        inputs: Dict[str, Set[str]] = {}
+        for alias in self.formula_order:  # what a formula reads comes before it
+            inputs[alias] = {*self.formula_deps[alias]}.union(
+                *(inputs.get(used, ()) for used in self.formula_deps[alias]))
+            for used in inputs[alias]:
+                self.readers[used].add(alias)
 
     def evaluate_formula(self, alias: str, scalar_map: Mapping[str, Any]) -> Any:
         measure = self.by_alias.get(alias)
@@ -863,180 +849,6 @@ class ExactMeasureEngine:
             for m in self.measures
             if self.graph.algebra_class[m.alias] != MeasureAlgebraClass.POST_AGG_FORMULA
         ]
-        self.supports_incremental: bool = all(
-            self.graph.algebra_class[m.alias] != MeasureAlgebraClass.HOLISTIC_SQL_ONLY
-            for m in self.measures
-        )
-
-    def init_group_from_projected_row(
-        self,
-        row: Mapping[str, Any],
-        *,
-        path_values: Tuple[Any, ...],
-        source_revision: int,
-        col_key: str = "",
-        existing: Optional[GroupSufficientStats] = None,
-    ) -> GroupSufficientStats:
-        """Initialize a group strictly from SufficientStatsProjector output columns."""
-        canonical_path = CanonicalPathCodec.encode(path_values)
-        group = existing or GroupSufficientStats(
-            canonical_path=canonical_path,
-            path_values=path_values,
-            applied_revision=source_revision,
-            row_count=0,
-            initialized=True,
-        )
-        if SufficientStatsProjector.ROW_COUNT_COL not in row:
-            # Never initialize from display scalars without sufficient stats!
-            group.initialized = False
-            return group
-
-        row_cnt = int(row.get(SufficientStatsProjector.ROW_COUNT_COL) or 0)
-        if col_key == "":
-            group.row_count = row_cnt
-        elif col_key != ROW_TOTAL_COL_KEY:
-            group.row_count += row_cnt
-            if not path_values:
-                group.col_row_counts[col_key] = row_cnt
-
-        for measure in self.base_measures:
-            alias = measure.alias
-            agg = str(measure.agg or "sum").strip().lower()
-            if agg == "count":
-                cell = SufficientStatCell(
-                    agg="count",
-                    nn_count=int(row.get(alias) or 0),
-                    initialized=True,
-                )
-            elif agg == "sum":
-                nn_col = SufficientStatsProjector.nn_col(alias)
-                if nn_col not in row:
-                    cell = SufficientStatCell(agg="sum", initialized=False)
-                else:
-                    nn = int(row.get(nn_col) or 0)
-                    tot = normalize_numeric(row.get(alias))
-                    cell = SufficientStatCell(
-                        agg="sum",
-                        total=0 if tot is None else tot,
-                        nn_count=nn,
-                        initialized=True,
-                    )
-            elif agg == "avg":
-                sum_col = SufficientStatsProjector.sum_col(alias)
-                nn_col = SufficientStatsProjector.nn_col(alias)
-                if sum_col not in row or nn_col not in row:
-                    cell = SufficientStatCell(agg="avg", initialized=False)
-                else:
-                    nn = int(row.get(nn_col) or 0)
-                    tot = normalize_numeric(row.get(sum_col))
-                    cell = SufficientStatCell(
-                        agg="avg",
-                        total=0 if tot is None else tot,
-                        nn_count=nn,
-                        initialized=True,
-                    )
-            elif agg in _WAVG_AGGS:
-                wsum_col = SufficientStatsProjector.wsum_col(alias)
-                w_col = SufficientStatsProjector.weight_col(alias)
-                nn_col = SufficientStatsProjector.nn_col(alias)
-                if wsum_col not in row or w_col not in row or nn_col not in row:
-                    cell = SufficientStatCell(agg=agg, initialized=False)
-                else:
-                    nn = int(row.get(nn_col) or 0)
-                    wsum = normalize_numeric(row.get(wsum_col))
-                    w = normalize_numeric(row.get(w_col))
-                    cell = SufficientStatCell(
-                        agg=agg,
-                        total=0 if wsum is None else wsum,
-                        weight_sum=0 if w is None else w,
-                        nn_count=nn,
-                        initialized=True,
-                    )
-            elif agg in _EXTREMA_AGGS:
-                nn_col = SufficientStatsProjector.nn_col(alias)
-                if nn_col not in row:
-                    cell = SufficientStatCell(agg=agg, initialized=False)
-                else:
-                    cell = SufficientStatCell(
-                        agg=agg,
-                        extremum=normalize_numeric(row.get(alias)),
-                        nn_count=int(row.get(nn_col) or 0),
-                        initialized=True,
-                    )
-            else:
-                cell = SufficientStatCell(agg=agg, total=row.get(alias))
-            group.cells[(col_key, alias)] = cell
-        group.applied_revision = source_revision
-        return group
-
-    def apply_row_transition(
-        self,
-        group: GroupSufficientStats,
-        *,
-        col_key: str,
-        old_row: Optional[Mapping[str, Any]],
-        new_row: Optional[Mapping[str, Any]],
-        source_revision: int,
-    ) -> Tuple[bool, Set[Tuple[str, str]]]:
-        """Apply one row transition to `group`.
-
-        Returns `(needs_tier_b_requery, dirty_cell_keys)`.
-        Enforces Blocker 1A: if `source_revision <= group.applied_revision`,
-        the transition is idempotently skipped!
-        """
-        if source_revision <= group.applied_revision:
-            return False, set()
-        if not group.initialized:
-            return True, set()
-
-        has_old = old_row is not None
-        has_new = new_row is not None
-        if has_old and not has_new:
-            group.row_count = max(0, group.row_count - 1)
-        elif has_new and not has_old:
-            group.row_count += 1
-
-        needs_tier_b = False
-        dirty_cells: Set[Tuple[str, str]] = set()
-
-        for measure in self.base_measures:
-            alias = measure.alias
-            agg = str(measure.agg or "sum").strip().lower()
-            key = (col_key, alias)
-            cell = group.cells.get(key)
-            if cell is None:
-                cell = SufficientStatCell(agg=agg, initialized=True)
-                group.cells[key] = cell
-
-            prev_val = cell.value()
-            old_val = old_row.get(measure.field) if (has_old and measure.field) else None
-            new_val = new_row.get(measure.field) if (has_new and measure.field) else None
-            old_w = (
-                old_row.get(measure.weighted_field)
-                if (has_old and measure.weighted_field)
-                else None
-            )
-            new_w = (
-                new_row.get(measure.weighted_field)
-                if (has_new and measure.weighted_field)
-                else None
-            )
-            invalidated = cell.apply_row_delta(
-                old_val=old_val,
-                new_val=new_val,
-                old_weight=old_w,
-                new_weight=new_w,
-                has_old=has_old,
-                has_new=has_new,
-                count_all_rows=(measure.field is None or measure.field == ""),
-            )
-            if invalidated:
-                needs_tier_b = True
-                dirty_cells.add(key)
-            elif not values_equal(prev_val, cell.value()):
-                dirty_cells.add(key)
-
-        return needs_tier_b, dirty_cells
 
     @property
     def needs_row_total_query(self) -> bool:
@@ -1048,86 +860,37 @@ class ExactMeasureEngine:
     def raw_values(
         self, group: Optional[GroupSufficientStats], col_keys: Sequence[str]
     ) -> Dict[str, Dict[str, Any]]:
-        """Values before any window, per pivot column: base measures, then the formulas over them."""
+        """Values before any window, per pivot column and measure."""
         if group is None:
             return {}
         keys = list(col_keys) or [""]
         if self.row_totals and keys != [""]:
             keys.append(ROW_TOTAL_COL_KEY)
-        out: Dict[str, Dict[str, Any]] = {}
-        for ck in keys:
-            values: Dict[str, Any] = {}
-            for m in self.base_measures:
-                cell = group.cells.get((ck, m.alias))
-                if cell is None and ck == ROW_TOTAL_COL_KEY:
-                    cell = self._merged_cell(group, m)
-                values[m.alias] = cell.value() if cell is not None else value_of_no_rows(m)
-            for alias in self.graph.formula_order:
-                values[alias] = self.graph.evaluate_formula(alias, values)
-            out[ck] = values
-        return out
+        return {key: self.column_values(group, key) for key in keys}
+
+    def column_values(self, group: GroupSufficientStats, col_key: str) -> Dict[str, Any]:
+        """The values of one pivot column, or over all of them (``ROW_TOTAL_COL_KEY``): base measures, then the
+        formulas over them. What only the database computes over all columns has to be read."""
+        values: Dict[str, Any] = {}
+        for m in self.base_measures:
+            cell = group.cells.get((col_key, m.alias))
+            if (cell is None and col_key == ROW_TOTAL_COL_KEY
+                    and self.graph.algebra_class[m.alias] != MeasureAlgebraClass.HOLISTIC_SQL_ONLY):
+                cell = self._merged_cell(group, m)
+            values[m.alias] = cell.value() if cell is not None else value_of_no_rows(m)
+        for alias in self.graph.formula_order:
+            values[alias] = self.graph.evaluate_formula(alias, values)
+        return values
 
     @staticmethod
-    def _merged_cell(group: GroupSufficientStats, measure: Measure) -> SufficientStatCell:
+    def _merged_cell(group: GroupSufficientStats, measure: Measure) -> Optional[SufficientStatCell]:
         """The statistics of all of a group's rows, from those of its pivot columns."""
-        agg = str(measure.agg or "sum").strip().lower()
-        merged = SufficientStatCell(agg=agg)
+        merged: Optional[SufficientStatCell] = None
         for (_, alias), cell in group.cells.items():
-            if alias != measure.alias or cell.nn_count <= 0:
-                continue
-            if agg in _EXTREMA_AGGS:
-                pick = min if agg == "min" else max
-                merged.extremum = (
-                    cell.extremum if merged.extremum is None else pick(merged.extremum, cell.extremum)
-                )
-            else:
-                merged.total = _add_exact(merged.total, cell.total)
-                merged.weight_sum = _add_exact(merged.weight_sum, cell.weight_sum)
-            merged.nn_count += cell.nn_count
+            if alias == measure.alias and cell.nn_count > 0:
+                merged = merged or SufficientStatCell.empty(cell.agg, cell.scale)
+                merged.absorb(cell)
         return merged
-
-    def windowed_values(
-        self,
-        raw: Mapping[str, Mapping[str, Any]],
-        *,
-        grand_total: Mapping[str, Mapping[str, Any]],
-        parent: Mapping[str, Mapping[str, Any]],
-    ) -> Dict[str, Dict[str, Any]]:
-        """``raw_values`` with percentages applied, per pivot column and keyed by output column id."""
-
-        def across_columns(values: Mapping[str, Mapping[str, Any]], alias: str) -> Any:
-            """The value over all pivot columns: the shown row total, or else the sum of the cells."""
-            if ROW_TOTAL_COL_KEY in values:
-                return values[ROW_TOTAL_COL_KEY].get(alias)
-            cells = [v.get(alias) for v in values.values()]
-            present = [v for v in cells if v is not None]
-            total = present[0] if present else None
-            for value in present[1:]:
-                total = _add_exact(total, value)
-            return total
-
-        out: Dict[str, Dict[str, Any]] = {}
-        for ck, values in raw.items():
-            prefix = column_prefix(ck)
-            shown: Dict[str, Any] = {}
-            for alias, value in values.items():
-                if alias.startswith(HIDDEN_MEASURE_PREFIX):
-                    continue
-                scope = self.graph.scope[alias]
-                if scope == DependencyScope.SCOPE_ROW_TOTAL:
-                    value = _percent_ratio(value, across_columns(raw, alias))
-                elif scope == DependencyScope.SCOPE_PARENT:
-                    value = _percent_ratio(value, parent.get(ck, {}).get(alias))
-                elif scope == DependencyScope.SCOPE_GRAND_TOTAL:
-                    window = str(self.graph.by_alias[alias].window_func or "").strip().lower()
-                    value = _percent_ratio(
-                        value,
-                        grand_total.get(ck, {}).get(alias) if window == "percent_of_col"
-                        else across_columns(grand_total, alias),
-                    )
-                shown[f"{prefix}{alias}"] = value
-            out[ck] = shown
-        return out
 
     def apply_sibling_windows(self, siblings: Sequence[Dict[str, Any]]) -> None:
         """Rank, running sum and moving average over one node's children, in display order.
@@ -1167,75 +930,116 @@ class ExactMeasureEngine:
                 row[m.alias] = total if kind == "sum" or total is None else float(total) / count
 
     @property
+    def has_sibling_windows(self) -> bool:
+        """Whether a figure of a row depends on its siblings and on their order."""
+        return any(self.graph.scope[m.alias] == DependencyScope.SCOPE_GLOBAL_RANK for m in self.base_measures)
+
+    @property
     def finishes_rows(self) -> bool:
         """Whether :meth:`finish_rows` changes anything."""
-        return bool(self.column_formulas.formula_order) or any(
-            self.graph.scope[m.alias] == DependencyScope.SCOPE_GLOBAL_RANK for m in self.base_measures
-        )
+        return bool(self.column_formulas.formula_order) or self.has_sibling_windows
 
-    def finish_rows(self, siblings: Sequence[Dict[str, Any]], syncing: Sequence[Set[str]] = ()) -> None:
+    def finish_rows(
+        self, siblings: Sequence[Dict[str, Any]], syncing: Sequence[Set[str]] = (),
+        members: Sequence[Mapping[str, Any]] = (), *, ordered: bool = True,
+    ) -> None:
         """What needs the displayed rows: sibling windows, then the formulas over displayed columns.
 
         ``siblings`` are one node's children in display order. ``syncing`` has, per row, the columns that
-        are still being recomputed; a formula over one of them is syncing too.
+        are still being recomputed; a formula over one of them is syncing too. ``members`` has the row fields
+        of each row, which such a formula can read. ``ordered=False``: the order that the rows had is not known.
+        It does not matter to a rank; running figures are left out, as syncing.
         """
         if not self.finishes_rows:
             return
+        if not ordered:
+            syncing = syncing or [set() for _ in siblings]
+            for alias in [m.alias for m in self.base_measures if _is_running(m)]:
+                for row, pending in zip(siblings, syncing):
+                    row.pop(alias, None)
+                    pending.add(alias)
         self.apply_sibling_windows(siblings)
         for index, row in enumerate(siblings):
             pending = syncing[index] if syncing else set()
+            fields = members[index] if members else {}
             for alias in self.column_formulas.formula_order:
                 m = self.column_formulas.by_alias[alias]
                 refs = [ref.strip() for ref in _BRACKET_REF_RE.findall(str(m.expression or ""))]
                 if pending.intersection(refs):
                     pending.add(alias)
                 if not any(ref in pending and ref not in row for ref in refs):
-                    row[alias] = self.column_formulas.evaluate_formula(alias, {ref: row.get(ref) for ref in refs})
-
-    def materialize_row_scalars(
-        self,
-        group: GroupSufficientStats,
-        *,
-        col_keys: Sequence[str],
-        grand_total_group: Optional[GroupSufficientStats] = None,
-        parent_group: Optional[GroupSufficientStats] = None,
-    ) -> Dict[str, Any]:
-        """One group's output columns: base measures, formulas and percentages (no sibling windows)."""
-        shown = self.windowed_values(
-            self.raw_values(group, col_keys),
-            grand_total=self.raw_values(grand_total_group, col_keys),
-            parent=self.raw_values(parent_group, col_keys),
-        )
-        return {col_id: value for values in shown.values() for col_id, value in values.items()}
+                    row[alias] = self.column_formulas.evaluate_formula(
+                        alias, {ref: row[ref] if ref in row else fields.get(ref) for ref in refs})
 
 
 class GroupValues:
     """Output values of a set of groups at one revision. Each group's raw values are computed once."""
 
     def __init__(
-        self, engine: ExactMeasureEngine, groups: Mapping[str, GroupSufficientStats], col_keys: Sequence[str]
+        self, engine: ExactMeasureEngine, groups: Mapping[str, GroupSufficientStats], col_keys: Sequence[str],
+        subtotals: bool = True,
     ) -> None:
+        """``subtotals``: False if only the deepest groups and the grand total have a row. Nothing is a percentage of a
+        group without one."""
+        self.col_keys = tuple(col_keys)
         self._engine = engine
         self._groups = groups
-        self._col_keys = list(col_keys)
+        self._subtotals = subtotals
         self._raw: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self._over_columns: Dict[str, Dict[str, Any]] = {}
+
+    def forget(self, paths: Iterable[str]) -> None:
+        """These groups were replaced."""
+        for path in paths:
+            self._raw.pop(path, None)
+            self._over_columns.pop(path, None)
 
     def raw(self, path: str) -> Dict[str, Dict[str, Any]]:
         """Values before percentages, per pivot column and measure."""
         values = self._raw.get(path)
         if values is None:
-            values = self._raw[path] = self._engine.raw_values(self._groups.get(path), self._col_keys)
+            values = self._raw[path] = self._engine.raw_values(self._groups.get(path), self.col_keys)
+        return values
+
+    def over_columns(self, path: str) -> Dict[str, Any]:
+        """Values before percentages over all pivot columns, whether the view shows them or not."""
+        values = self._over_columns.get(path)
+        if values is None:
+            raw, group = self.raw(path), self._groups.get(path)
+            values = raw.get(ROW_TOTAL_COL_KEY, raw.get(""))
+            if values is None:
+                values = {} if group is None else self._engine.column_values(group, ROW_TOTAL_COL_KEY)
+            self._over_columns[path] = values
         return values
 
     def shown(self, path: str) -> Dict[str, Dict[str, Any]]:
-        """Values as displayed, per pivot column and output column id."""
-        group = self._groups.get(path)
-        parent = group.parent_path if group is not None else None
-        return self._engine.windowed_values(
-            self.raw(path),
-            grand_total=self.raw(GRAND_TOTAL_CANONICAL_PATH),
-            parent=self.raw(parent) if parent is not None else {},
-        )
+        """Values as displayed, per pivot column and output column id. Ranks and running figures are still missing:
+        they need the siblings."""
+        graph = self._engine.graph
+        shown: Dict[str, Dict[str, Any]] = {}
+        for key, values in self.raw(path).items():
+            prefix = column_prefix(key)
+            shown[key] = {
+                f"{prefix}{alias}": value if graph.scope[alias] not in _PERCENTAGES
+                else share_of(value, whole(self._of(path, key, alias)))
+                for alias, value in values.items() if not alias.startswith(HIDDEN_MEASURE_PREFIX)}
+        return shown
+
+    def _of(self, path: str, key: str, alias: str) -> Any:
+        """What the percentage of a measure in one pivot column is taken of."""
+        scope = self._engine.graph.scope[alias]
+        if scope == DependencyScope.SCOPE_ROW_TOTAL:
+            return self.over_columns(path).get(alias)
+        if scope == DependencyScope.SCOPE_GRAND_TOTAL:
+            if self._engine.graph.by_alias[alias].share == "total":
+                return self.over_columns(GRAND_TOTAL_CANONICAL_PATH).get(alias)
+            above: Optional[str] = GRAND_TOTAL_CANONICAL_PATH
+        else:
+            group = self._groups.get(path)
+            above = group.parent_path if group is not None else None
+            if not self._subtotals and above != GRAND_TOTAL_CANONICAL_PATH:
+                return None
+        return None if above is None else self.raw(above).get(key, {}).get(alias)
 
     def row(self, path: str) -> Dict[str, Any]:
         return {col_id: value for values in self.shown(path).values() for col_id, value in values.items()}

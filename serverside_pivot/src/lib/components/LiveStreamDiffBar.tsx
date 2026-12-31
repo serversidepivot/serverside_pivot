@@ -6,6 +6,7 @@
  * toolbar updates from grid cells.
  *
  * Layout: [status] [stream: pause · freeze · cadence · order] [compare: baseline · selector · mode · changed only]
+ * and below it, only when there is something to say: why a view is stopped, or why a command was refused.
  * Each group is one segmented container of ghost controls styled from the pivot theme tokens, so the
  * strip matches the rest of the workspace in every theme. Controls carry text labels while the strip
  * has room and collapse to icon-only (labels move to tooltips / aria-labels) in narrow panes.
@@ -15,10 +16,12 @@ import React from 'react';
 import ThemedSelect from './ThemedSelect';
 import { withAlpha } from '../utils/styles';
 import {
+    atTime,
     useExternalStoreSnapshot,
     type ViewportSubscriptionStore,
 } from '../runtime/useViewportSubscriptionStore';
-import type { DiffDisplayMode } from '../runtime/streamingTypes';
+import { duration, liveLabel, type LiveLabelKind } from '../runtime/live/freshness';
+import { START, type DiffDisplayMode, type SubscriptionStatusSnapshot } from '../runtime/streamingTypes';
 
 export interface LiveStreamDiffBarProps {
     readonly store?: ViewportSubscriptionStore | null;
@@ -112,6 +115,87 @@ const tokenOf = (theme: Record<string, unknown> | null | undefined, key: string,
     return typeof value === 'string' && value ? value : fallback;
 };
 
+type Tone = { readonly dot: string; readonly fg: string };
+
+/** The tones of the strip: green for live, amber for what is older than it should be, red for what does not work. */
+const tonesOf = (theme: Record<string, unknown> | null | undefined): Record<LiveLabelKind, Tone> => {
+    const isDark = Boolean(theme && theme.isDark);
+    const primary = tokenOf(theme, 'primary', '#4F46E5');
+    const good = { dot: '#10B981', fg: isDark ? '#34D399' : '#047857' };
+    const calm = { dot: '#0EA5E9', fg: isDark ? '#38BDF8' : '#0369A1' };
+    const held = { dot: '#F59E0B', fg: isDark ? '#FCD34D' : '#B45309' };
+    const error = { dot: '#EF4444', fg: isDark ? '#FCA5A5' : '#B91C1C' };
+    const sync = { dot: primary, fg: isDark ? tokenOf(theme, 'sortedHeaderText', primary) : primary };
+    return {
+        live: good, aged: calm, late: held, rebuilding: sync, waiting: sync, paused: held, offline: held,
+        frozen: { dot: '#06B6D4', fg: isDark ? '#67E8F9' : '#0E7490' },
+        stopped: error, revoked: error, off: { dot: '#94A3B8', fg: isDark ? '#CBD5E1' : '#475569' },
+    };
+};
+
+/** How often the age is counted on. */
+const AGE_TICK_MS = 1000;
+
+/**
+ * How old the figures are, in words. It counts on by itself: nothing else in the strip is drawn again for it, and a
+ * screen reader is told of the kind of label, not of each second.
+ */
+const StatusPill: React.FC<{
+    readonly status: SubscriptionStatusSnapshot;
+    readonly theme?: Record<string, unknown> | null;
+    readonly title: string;
+}> = ({ status, theme, title }) => {
+    const [, countOn] = React.useState(0);
+    const current = liveLabel(status);
+    const { kind } = current;
+    const counts = Boolean(status.freshness) && kind !== 'frozen' && kind !== 'paused';
+    React.useEffect(() => {
+        if (!counts) return undefined;
+        const timer = setInterval(() => countOn((n) => n + 1), AGE_TICK_MS);
+        return () => clearInterval(timer);
+    }, [counts]);
+    const isDark = Boolean(theme && theme.isDark);
+    const tone = tonesOf(theme)[kind];
+    const border = tokenOf(theme, 'border', isDark ? 'rgba(255,255,255,0.10)' : '#e0e0e0');
+    const textSec = tokenOf(theme, 'textSec', isDark ? '#CBD5E1' : '#757575');
+    const surface = isDark
+        ? tokenOf(theme, 'surfaceInset', tokenOf(theme, 'background', '#11161E'))
+        : tokenOf(theme, 'background', '#ffffff');
+    return (
+        <span
+            data-live-status-pill="true"
+            data-live-label={kind}
+            role="status"
+            aria-live="off"
+            title={title}
+            style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                height: `${CONTROL_HEIGHT + 6}px`,
+                padding: '0 11px 0 10px',
+                borderRadius: '999px',
+                border: `1px solid ${withAlpha(tone.dot, isDark ? 0.38 : 0.32, border)}`,
+                background: withAlpha(tone.dot, isDark ? 0.12 : 0.08, surface) as string,
+                color: tone.fg,
+                fontSize: '12px',
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                fontVariantNumeric: 'tabular-nums',
+                boxSizing: 'border-box',
+            }}
+        >
+            <span
+                className={kind === 'live' ? 'sp-live-dot-pulse' : undefined}
+                style={{ width: '7px', height: '7px', borderRadius: '50%', background: tone.dot, flexShrink: 0 }}
+            />
+            <span>{current.text}</span>
+            {current.detail && <span style={{ color: textSec, fontWeight: 500 }}>{current.detail}</span>}
+        </span>
+    );
+};
+
 export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({ store, theme }) => {
     const status = useExternalStoreSnapshot(
         store ? store.subscribeStatus : () => () => undefined,
@@ -119,15 +203,11 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
     );
     // Freeze snapshots are private to the subscription; only real baselines are comparison targets.
     const baselines = status ? status.baselines.filter((b) => b.kind !== 'freeze_snapshot') : [];
-    const statusDetailLen = status
-        ? (status.frozenSnapshotId
-            ? String(status.frozenRevision ?? status.sourceRevision).length
-            : (status.paused
-                ? (status.bufferedUpdates > 0 ? String(status.bufferedUpdates).length : 0)
-                : (status.sourceRevision > 0 ? String(status.sourceRevision).length : 0)))
-        : 0;
+    // The kind of label only: an age that counts on does not measure the strip again.
+    const labelKind = status ? liveLabel(status).kind : '';
+    const heldDetail = status ? String(status.paused ? status.bufferedUpdates : '').length : 0;
     const [barRef, compact] = useFitsLabels(status
-        ? [status.paused, Boolean(status.frozenSnapshotId), status.connectionStatus, baselines.length, status.activeBaselineId, status.sortLock, Boolean(status.lastError), statusDetailLen].join('|')
+        ? [status.paused, Boolean(status.frozenSnapshotId), status.connectionStatus, labelKind, baselines.length, status.chosenBaseline, Boolean(status.start), status.sortLock, Boolean(status.lastError), heldDetail].join('|')
         : '');
 
     if (!store || !status || !status.active) return null;
@@ -146,59 +226,35 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
     const selectedFg = isDark ? tokenOf(theme, 'sortedHeaderText', primary) : primary;
 
     /* ---- semantic status ---- */
-    const isExactCdc = (status.capabilityTier === 'exact_cdc' || status.capabilityTier === 'tier_1_exact_cdc')
-        && status.supportsExactRowDeltas;
     const isConnected = Boolean(status.subscriptionId)
-        && status.connectionStatus !== 'error'
-        && status.connectionStatus !== 'auth_revoked';
+        && ['live', 'paused', 'frozen'].includes(status.connectionStatus);
     const isFrozen = Boolean(status.frozenSnapshotId);
-
-    const semantic = {
-        live: { dot: '#10B981', fg: isDark ? '#34D399' : '#047857' },
-        poll: { dot: '#0EA5E9', fg: isDark ? '#38BDF8' : '#0369A1' },
-        frozen: { dot: '#06B6D4', fg: isDark ? '#67E8F9' : '#0E7490' },
-        held: { dot: '#F59E0B', fg: isDark ? '#FCD34D' : '#B45309' },
-        error: { dot: '#EF4444', fg: isDark ? '#FCA5A5' : '#B91C1C' },
-        sync: { dot: primary, fg: selectedFg },
-    };
-    let tone = isExactCdc ? semantic.live : semantic.poll;
-    let statusText = isExactCdc ? 'Live' : 'Polling';
-    let statusDetail: string | null = status.sourceRevision > 0 ? `R${status.sourceRevision}` : null;
-    if (status.connectionStatus === 'auth_revoked') {
-        tone = semantic.error;
-        statusText = 'Access revoked';
-        statusDetail = null;
-    } else if (status.connectionStatus === 'error') {
-        tone = semantic.held;
-        statusText = 'Offline';
-        statusDetail = null;
-    } else if (isFrozen) {
-        tone = semantic.frozen;
-        statusText = 'Frozen';
-        statusDetail = `R${status.frozenRevision ?? status.sourceRevision}`;
+    const isRefused = status.connectionStatus === 'refused';
+    // The server holds no figures of such a view: there is nothing to keep, and nothing to compare with.
+    const notHeld = status.mode === 'visible_reload'
+        ? 'Not for this pivot: its rows are read again after each change (a tree, a report with levels, or a large pivot)'
+        : (isRefused ? 'Live is off for this pivot' : null);
+    // The last figures of a stopped view can still be compared, but none will come: there is nothing to hold or to order.
+    const stopped = status.freshness?.state === 'stopped' ? status.message || 'Live has stopped for this pivot' : null;
+    const notHeldNow = notHeld || stopped;
+    // Freeze and Baseline keep a copy of the table. A baseline that server code captured can be chosen without one.
+    const noCopy = notHeldNow || status.noCopy;
+    const isOffline = status.connectionStatus === 'error' || status.connectionStatus === 'auth_revoked';
+    // Why the figures do not go on, or why a command was refused: the viewer has to be able to read it. A connection
+    // that comes back by itself does not move the table.
+    const message = isOffline ? null : status.lastError || status.message;
+    let statusTitle = [
+        status.lastError || (status.mode === 'exact_incremental' ? 'Each change is applied as it comes' : 'The database is read again when it changes'),
+        status.sourceRevision > 0 ? `revision ${status.sourceRevision}` : null,
+        status.freshness && status.freshness.maxStalenessMs !== null ? `at most ${duration(status.freshness.maxStalenessMs)} old` : null,
+    ].filter(Boolean).join(' · ');
+    if (isFrozen) {
+        statusTitle = `Showing an immutable snapshot at revision ${status.frozenRevision ?? status.sourceRevision}. Live updates are held until you unfreeze.`;
     } else if (status.paused) {
-        tone = semantic.held;
-        statusText = 'Paused';
-        statusDetail = status.bufferedUpdates > 0 ? `+${status.bufferedUpdates}` : null;
-    } else if (status.connectionStatus === 'connecting' || status.connectionStatus === 'resyncing') {
-        tone = semantic.sync;
-        statusText = status.connectionStatus === 'resyncing' ? 'Resyncing' : 'Connecting';
-        statusDetail = null;
+        statusTitle = `Live updates paused${status.bufferedUpdates > 0 ? ` · ${status.bufferedUpdates} updates queued` : ''}. Resume to apply them.`;
     }
-    const hasControlError = Boolean(status.lastError)
-        && status.connectionStatus !== 'error'
-        && status.connectionStatus !== 'auth_revoked';
-    if (hasControlError) {
-        tone = semantic.error;
-    }
-    const isStreamingLive = status.connectionStatus === 'live' && !status.paused && !isFrozen && !hasControlError;
-    const statusTitle = status.lastError
-        || (status.paused && !isFrozen
-            ? `Live updates paused${status.bufferedUpdates > 0 ? ` · ${status.bufferedUpdates} updates queued` : ''}. Resume to apply them.`
-            : null)
-        || (isFrozen
-            ? `Showing an immutable snapshot at revision ${status.frozenRevision ?? status.sourceRevision}. Live updates are held until you unfreeze.`
-            : `${isExactCdc ? 'Exact CDC stream' : 'Polling stream'} · revision ${status.sourceRevision} · tier ${status.capabilityTier}`);
+
+    const messageTone = tonesOf(theme)[isRefused ? 'offline' : 'stopped'];
 
     /* ---- styles ---- */
     const groupStyle: React.CSSProperties = {
@@ -255,13 +311,14 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
     const sortLockLabel = status.sortLock === 'in_place' ? 'In-Place Sort Lock' : 'Live Rank';
 
     return (
+        <>
         <div
             ref={barRef}
             role="toolbar"
             aria-label="Live stream controls"
             data-live-stream-diff-bar="true"
             data-connection-status={status.connectionStatus}
-            data-capability-tier={status.capabilityTier}
+            data-live-mode={status.mode || undefined}
             data-compact={compact ? 'true' : 'false'}
             style={{
                 display: 'flex',
@@ -279,50 +336,9 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                 scrollbarWidth: 'none',
             }}
         >
-            {/* Honest status & revision pill */}
-            <span
-                data-live-status-pill="true"
-                data-live-error={hasControlError ? 'true' : undefined}
-                role="status"
-                title={statusTitle}
-                style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '7px',
-                    height: `${CONTROL_HEIGHT + 6}px`,
-                    padding: '0 11px 0 10px',
-                    borderRadius: '999px',
-                    border: `1px solid ${withAlpha(tone.dot, isDark ? 0.38 : 0.32, border)}`,
-                    background: withAlpha(tone.dot, isDark ? 0.12 : 0.08, groupBg) as string,
-                    color: tone.fg,
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    fontVariantNumeric: 'tabular-nums',
-                    boxSizing: 'border-box',
-                }}
-            >
-                <span
-                    className={isStreamingLive ? 'sp-live-dot-pulse' : undefined}
-                    style={{
-                        width: '7px',
-                        height: '7px',
-                        borderRadius: '50%',
-                        background: tone.dot,
-                        flexShrink: 0,
-                    }}
-                />
-                <span>{statusText}</span>
-                {statusDetail && (
-                    <span style={{ color: textSec, fontWeight: 500 }}>{statusDetail}</span>
-                )}
-                {hasControlError && (
-                    <span aria-label={status.lastError || 'Action failed'} style={{ fontWeight: 700 }}>!</span>
-                )}
-            </span>
+            <StatusPill status={status} theme={theme} title={statusTitle} />
 
-            {status.connectionStatus === 'error' && (
+            {(isRefused || status.connectionStatus === 'error') && (
                 <button
                     type="button"
                     className="sp-btn sp-btn-subtle"
@@ -343,15 +359,15 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                     className="sp-btn sp-btn-ghost"
                     data-live-pause-btn="true"
                     aria-label={pauseLabel}
-                    disabled={!isConnected || isFrozen}
+                    disabled={!isConnected || isFrozen || (Boolean(stopped) && !status.paused)}
                     aria-pressed={status.paused}
                     onClick={status.paused ? store.resumeLive : store.pauseLive}
                     title={isFrozen
                         ? 'Unfreeze the snapshot to pause live updates'
                         : (!isConnected
                             ? 'Stream disconnected'
-                            : (status.paused ? 'Resume live updates and apply queued ticks' : 'Pause live updates (incoming ticks are queued)'))}
-                    style={controlStyle(status.paused, !isConnected || isFrozen)}
+                            : (status.paused ? 'Resume live updates and apply queued ticks' : stopped || 'Pause live updates (incoming ticks are queued)'))}
+                    style={controlStyle(status.paused, !isConnected || isFrozen || (Boolean(stopped) && !status.paused))}
                 >
                     {status.paused ? <IconPlay /> : <IconPause />}
                     {label(status.paused ? 'Resume' : 'Pause')}
@@ -362,15 +378,15 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                     className="sp-btn sp-btn-ghost"
                     data-live-freeze-btn="true"
                     aria-label={freezeLabel}
-                    disabled={!isConnected}
+                    disabled={!isConnected || (Boolean(noCopy) && !isFrozen)}
                     aria-pressed={isFrozen}
                     onClick={isFrozen ? store.unfreezeSnapshot : store.freezeSnapshot}
                     title={!isConnected
                         ? 'Stream disconnected'
                         : (isFrozen
                             ? 'Release the snapshot and return to the live stream'
-                            : 'Freeze the grid on an immutable snapshot for consistent scrolling & export')}
-                    style={controlStyle(isFrozen, !isConnected)}
+                            : noCopy || 'Freeze the grid on an immutable snapshot for consistent scrolling & export')}
+                    style={controlStyle(isFrozen, !isConnected || (Boolean(noCopy) && !isFrozen))}
                 >
                     <IconSnowflake />
                     {label(isFrozen ? 'Unfreeze' : 'Freeze')}
@@ -401,11 +417,12 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                     data-live-sort-lock="true"
                     aria-label={sortLockLabel}
                     aria-pressed={status.sortLock === 'in_place'}
+                    disabled={Boolean(notHeldNow)}
                     onClick={() => store.setSortLock(status.sortLock === 'in_place' ? 'live_rank' : 'in_place')}
-                    title={status.sortLock === 'in_place'
+                    title={notHeldNow || (status.sortLock === 'in_place'
                         ? 'Order locked: rows stay in place while numbers tick (click for live rank)'
-                        : 'Live rank: rows re-sort as values change (click to lock the order)'}
-                    style={controlStyle(status.sortLock === 'in_place')}
+                        : 'Live rank: rows re-sort as values change (click to lock the order)')}
+                    style={controlStyle(status.sortLock === 'in_place', Boolean(notHeldNow))}
                 >
                     {status.sortLock === 'in_place' ? <IconLock /> : <IconRank />}
                     {label(status.sortLock === 'in_place' ? 'Order locked' : 'Live rank')}
@@ -420,27 +437,28 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                     data-pin-baseline-btn="true"
                     aria-label="Capture baseline"
                     onClick={() => {
-                        const now = new Date();
-                        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                        store.captureBaseline(`T₀ ${hhmm}`);
+                        store.captureBaseline(atTime('T₀', new Date()));
                     }}
-                    title="Capture an immutable baseline (T₀) to compare live changes against"
-                    style={controlStyle(false)}
+                    disabled={Boolean(noCopy)}
+                    title={noCopy || 'Capture an immutable baseline (T₀) to compare live changes against'}
+                    style={controlStyle(false, Boolean(noCopy))}
                 >
                     <IconCamera />
                     {label('Baseline')}
                 </button>
 
-                {baselines.length > 0 && (
+                {(baselines.length > 0 || status.start) && (
                     <ThemedSelect
                         aria-label="Select comparison baseline"
                         data-baseline-select="true"
-                        title="Comparison baseline"
+                        title={notHeld || 'What the changes are measured from. Start: when this pivot was opened'}
+                        disabled={Boolean(notHeld) && !status.activeBaselineId}
                         size="sm"
-                        value={status.activeBaselineId || ''}
+                        value={status.chosenBaseline === START && !status.start ? '' : status.chosenBaseline || ''}
                         onChange={(e: { target: { value: string } }) => store.selectBaseline(e.target.value || null)}
                         options={[
                             { value: '', label: 'No baseline' },
+                            ...(status.start ? [{ value: START, label: status.start.label }] : []),
                             ...baselines.map((b) => ({ value: b.snapshotId, label: `${b.label} (R${b.sourceRevision})` })),
                         ]}
                         style={selectTriggerStyle(Boolean(status.activeBaselineId), compact ? '120px' : '180px')}
@@ -462,10 +480,11 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                                 key={m.id}
                                 type="button"
                                 className="sp-btn sp-btn-ghost"
-                                title={m.title}
+                                title={(m.id !== 'value' && notHeld) || m.title}
                                 aria-pressed={active}
+                                disabled={m.id !== 'value' && Boolean(notHeld)}
                                 onClick={() => store.setDiffDisplayMode(m.id)}
-                                style={{ ...controlStyle(active), minWidth: '30px', padding: '0 7px' }}
+                                style={{ ...controlStyle(active, m.id !== 'value' && Boolean(notHeld)), minWidth: '30px', padding: '0 7px' }}
                             >
                                 {m.label}
                             </button>
@@ -482,13 +501,32 @@ export const LiveStreamDiffBar: React.FC<LiveStreamDiffBarProps> = React.memo(({
                     aria-label="Changed Only"
                     aria-pressed={status.changedOnly}
                     onClick={() => store.setChangedOnly(!status.changedOnly)}
-                    title="Show only rows that differ from the active baseline"
-                    style={controlStyle(status.changedOnly)}
+                    disabled={Boolean(notHeld) && !status.changedOnly}
+                    title={notHeld || 'Show only rows that differ from the active baseline'}
+                    style={controlStyle(status.changedOnly, Boolean(notHeld) && !status.changedOnly)}
                 >
                     <IconFilterDelta />
                     {label('Changed only')}
                 </button>
             </div>
         </div>
+        {message && (
+            <div
+                role="alert"
+                data-live-message="true"
+                style={{
+                    padding: '6px 12px',
+                    borderBottom: `1px solid ${border}`,
+                    background: withAlpha(messageTone.dot, isDark ? 0.12 : 0.07, barBg) as string,
+                    color: messageTone.fg,
+                    fontSize: '12px',
+                    lineHeight: 1.4,
+                    overflowWrap: 'anywhere',
+                }}
+            >
+                {message}
+            </div>
+        )}
+        </>
     );
 });

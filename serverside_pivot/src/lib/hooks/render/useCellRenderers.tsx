@@ -297,7 +297,6 @@ export function useCellRenderers(
                                     rowLabel={liveRowLabel}
                                     colLabel={liveColLabel}
                                     isHierarchy={isHierarchy}
-                                    softStale={Boolean(rowData.__softStale)}
                                     isDark={isDarkTheme(theme)}
                                     theme={theme}
                                     fallbackContent={cellContent}

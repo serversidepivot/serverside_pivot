@@ -5,7 +5,7 @@
  * - Triggers compositor-only tick flashes (an overlay's opacity via `Element.animate()`, ZERO React timers)
  *   with a ▲/▼ glyph beside the figure, where there is room, so colour is not the only sign of the direction.
  * - Renders 4-way Diff Display (`Value`, `Δ`, `%Δ` or `pp`, `Split`) with tabular-nums.
- * - Renders `NEW` / `REMOVED` row badges on hierarchy cells & `softStale` syncing indicator.
+ * - Renders `NEW` / `REMOVED` row badges on hierarchy cells & a mark on figures that wait for a newer one.
  * - Renders an institutional **PnL Explain & 30-Point Rolling Sparkline** popover on hover.
  */
 
@@ -30,7 +30,6 @@ export interface LiveCellDisplayProps {
     readonly rowLabel?: string;
     readonly colLabel?: string;
     readonly isHierarchy?: boolean;
-    readonly softStale?: boolean;
     readonly isDark?: boolean;
     readonly theme?: Record<string, unknown> | null;
     readonly fallbackContent: React.ReactNode;
@@ -169,7 +168,6 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
     rowLabel,
     colLabel,
     isHierarchy = false,
-    softStale = false,
     isDark = false,
     theme,
     fallbackContent,
@@ -188,16 +186,19 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
         [store, rowKey, colId, isHierarchy],
     );
 
-    const getRowLifecycleSnapshot = useCallback(
-        () => store.getRowLifecycle(rowKey),
+    const getRowSnapshot = useCallback(
+        () => `${store.getRowLifecycle(rowKey)}${store.isRowLate(rowKey) ? ' late' : ''}`,
         [store, rowKey],
     );
 
     const meta: CellLiveMeta | null = useExternalStoreSnapshot(subscribeCell, getCellSnapshot);
-    const rowLifecycle = useExternalStoreSnapshot(
+    useExternalStoreSnapshot(
         useCallback((listener: () => void) => store.subscribeRow(rowKey, listener), [store, rowKey]),
-        getRowLifecycleSnapshot,
+        getRowSnapshot,
     );
+    const rowLifecycle = store.getRowLifecycle(rowKey);
+    // The live view has not covered the row on the screen for a while: what it shows may be older than the rest.
+    const late = store.isRowLate(rowKey);
 
     const hostRef = useRef<HTMLSpanElement | null>(null);
     const flashRef = useRef<HTMLSpanElement | null>(null);
@@ -228,6 +229,14 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
 
     const status = store.getStatus();
     const displayMode: DiffDisplayMode = status.diffDisplayMode;
+
+    // The preview has the differences since the baseline, which are asked for while somebody looks.
+    const previewing = Boolean(popoverAnchor) && status.showPnlExplain;
+    useEffect(() => {
+        if (!previewing) return undefined;
+        store.preview(true);
+        return () => store.preview(false);
+    }, [store, previewing]);
 
     // Directional tick flash, zero React timers. Only opacity animates (on a
     // tinted overlay and a ▲/▼ glyph), so the flash stays on the compositor
@@ -278,14 +287,14 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
         return (
             <span
                 data-row-lifecycle={rowLifecycle}
-                data-freshness={softStale ? 'syncing' : 'live'}
+                data-freshness={late ? 'syncing' : 'live'}
                 style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
                     width: '100%',
                     textDecoration: isRemoved ? 'line-through' : undefined,
-                    opacity: isRemoved ? 0.62 : (softStale ? 0.85 : 1),
+                    opacity: isRemoved ? 0.62 : (late ? 0.85 : 1),
                 }}
             >
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -325,7 +334,7 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
                         REMOVED
                     </span>
                 )}
-                {softStale && (
+                {late && (
                     <span
                         title="Syncing latest revision…"
                         style={{
@@ -344,7 +353,11 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
     if (!meta) {
         // The same elements as a live cell, without a box: the first tick neither moves nor replaces the content.
         return (
-            <span style={{ display: 'contents' }}>
+            <span
+                data-freshness={late ? 'syncing' : undefined}
+                title={late ? 'Syncing latest revision…' : undefined}
+                style={late ? { display: 'inline-flex', justifyContent: 'flex-end', width: '100%', opacity: 0.6 } : { display: 'contents' }}
+            >
                 <span key="figure" style={{ display: 'contents' }}>
                     <span style={{ display: 'contents' }}>{fallbackContent}</span>
                 </span>
@@ -352,7 +365,7 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
         );
     }
 
-    const syncing = softStale || meta.softStale;
+    const syncing = late || meta.softStale;
     const activeDelta = status.activeBaselineId ? meta.baselineDelta : meta.tickDelta;
     const activePct = status.activeBaselineId ? meta.baselinePct : meta.tickPct;
     const activeDeltaNum = decodeWireNumeric(activeDelta);
@@ -587,8 +600,8 @@ export const LiveCellDisplay: React.FC<LiveCellDisplayProps> = React.memo(({
                 padding: '1px 0',
                 textDecoration: rowLifecycle === 'removed' ? 'line-through' : undefined,
                 opacity: rowLifecycle === 'removed' ? 0.62 : (syncing ? 0.6 : 1),
-                // A value that syncs at once does not flicker.
-                transition: syncing ? 'opacity 160ms ease 300ms' : undefined,
+                // A value that syncs within a second does not flicker. A late row has waited already.
+                transition: syncing && !late ? 'opacity 160ms ease 1000ms' : undefined,
             }}
         >
             <span

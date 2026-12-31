@@ -191,8 +191,8 @@ def test_request_factory_and_all_viewport_cache_keys_bind_revision_and_pinning()
         assert keys.response_window_key(left, 0, 20, [], 0, 10, True, False, None) != (
             keys.response_window_key(right, 0, 20, [], 0, 10, True, False, None)
         )
-        assert keys.row_block_key(left, 0, [], 0, 10, None) != (
-            keys.row_block_key(right, 0, [], 0, 10, None)
+        assert keys.row_block_keys(left, [], 0, 10, None)(0) != (
+            keys.row_block_keys(right, [], 0, 10, None)(0)
         )
 
 

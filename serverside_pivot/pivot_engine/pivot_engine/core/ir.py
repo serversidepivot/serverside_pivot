@@ -8,9 +8,9 @@ fallback (REQ-AGG-001, F-SILENT).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple, Union
 
 from .registry import REGISTRY, UnknownAggregationError
 from .rejection import RequestRejected
@@ -60,6 +60,11 @@ class MeasureRef:
     q: Optional[float] = None  # percentile, in [0, 1]
     order_by: Optional[str] = None  # first / last (REQ-AGG-008)
     expr: Optional[Expr] = None  # a formula (REQ-AGG-010)
+    share: Optional[str] = None  # one of ``SHARES``: how the value is shown and sorted (REQ-AGG-011)
+
+
+# A share of the grand total, of the total of its pivot column, or of its row over all columns (REQ-AGG-011).
+SHARES = frozenset({"total", "column", "row"})
 
 
 @dataclass(frozen=True)
@@ -528,6 +533,21 @@ class PivotQuery:
         """Output value columns: measures, derived measures, then cells."""
         return [*(m.alias for m in self.measures), *(d.alias for d in self.derived), *(c[3] for c in self.cells())]
 
+    def shares(self) -> Dict[str, str]:
+        """The measures that are shown as a share, and of what (REQ-AGG-011)."""
+        return {m.alias: m.share for m in self.measures if m.share is not None}
+
+    @property
+    def needs_total(self) -> bool:
+        """Whether the grand total is an input of other rows: a read has it, shown or not."""
+        return (any(d.func in {"percent_of_total", "percent_of_parent"} for d in self.derived)
+                or any(share != "row" for share in self.shares().values()))
+
+    def in_plain_values(self) -> PivotQuery:
+        """The query without shares: what is aggregated and stored is the same for all of them."""
+        return self if not self.shares() else replace(
+            self, measures=tuple(replace(m, share=None) for m in self.measures))
+
     def validate(self, schema: Mapping[str, str]) -> PivotQuery:
         """``schema`` maps column -> type family ("string", "integer", "floating", "decimal", ...)."""
         schema = relation_schema(schema, self.categories, self.unpivot, self.ragged)
@@ -556,6 +576,11 @@ class PivotQuery:
         if overlap:
             raise IRValidationError(f"measure alias collides with a dimension: {sorted(overlap)}")
         axis = self.unpivot
+        for alias, share in self.shares().items():  # REQ-AGG-011
+            if share not in SHARES:
+                raise IRValidationError(f"measure {alias!r} cannot be a share of {share!r}.")
+            if not yields_number(alias, self.measures, schema):
+                raise IRValidationError(f"a share needs a numeric value, not {alias!r}.")
         formulas = {m.alias: m for m in self.measures if m.agg == FORMULA_AGG}
         for m in self.measures:
             if m.agg == FORMULA_AGG:  # REQ-AGG-010
@@ -754,6 +779,8 @@ class PivotQuery:
                 predicate.field, self.rows, self.measures, schema
             )):
                 raise IRValidationError(f"result filter target {predicate.field!r} is not a numeric measure.")
+            if predicate.field in self.shares():
+                raise IRValidationError(f"a result filter reads no share, such as {predicate.field!r}.")
             value = predicate.value
             if (type(value) not in (int, float) or abs(value) > 2**53 - 1 or not math.isfinite(value)):
                 raise IRValidationError("result filter value must be a finite number in the safe integer range.")
@@ -762,12 +789,19 @@ class PivotQuery:
 
 def _numeric_sort_target(name: str, rows: Tuple[str, ...], measures: Tuple[MeasureRef, ...],
                          schema: Mapping[str, str]) -> bool:
-    numeric = {"integer", "floating", "decimal"}
     if name in rows or name not in {m.alias for m in measures}:
-        return schema.get(name) in numeric
-    m = next(m for m in measures if m.alias == name)
+        return schema.get(name) in _NUMERIC
+    return yields_number(name, measures, schema)
+
+
+_NUMERIC = frozenset({"integer", "floating", "decimal"})
+
+
+def yields_number(alias: str, measures: Sequence[MeasureRef], schema: Mapping[str, str]) -> bool:
+    """Whether the measure ``alias`` is a number for every group, by the type families of ``schema``."""
+    m = next(m for m in measures if m.alias == alias)
     if m.agg in {"min", "max", "first", "last", "member"}:  # the input's type (a member axis: the value column's)
-        return m.field is not None and schema.get(m.field) in numeric
+        return m.field is not None and schema.get(m.field) in _NUMERIC
     return m.agg != "array_agg"  # every other aggregation yields a number; a series is never ordered
 
 
@@ -790,7 +824,7 @@ def from_wire(obj: Mapping[str, Any], *, dataset: Optional[str] = None) -> Pivot
             rows=tuple(obj["rows"]),
             measures=tuple(
                 MeasureRef(m["alias"], m["agg"], m.get("field"), m.get("weight"), m.get("q"), m.get("orderBy"),
-                           None if m.get("expr") is None else expr_from_wire(m["expr"]))
+                           None if m.get("expr") is None else expr_from_wire(m["expr"]), m.get("share"))
                 for m in obj["measures"]
             ),
             filters=tuple(_filter_from_wire(f) for f in obj.get("filters", ())),
@@ -886,6 +920,8 @@ def measure_to_wire(m: MeasureRef) -> Dict[str, Any]:
         out["orderBy"] = m.order_by
     if m.expr is not None:
         out["expr"] = expr_to_wire(m.expr)
+    if m.share is not None:
+        out["share"] = m.share
     return out
 
 

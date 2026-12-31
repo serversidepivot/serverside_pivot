@@ -1,7 +1,7 @@
 // The live view asks the server for what it shows (every measure setting), says when a value is still being
 // recomputed instead of blanking it, and tells an open event stream the cadence chosen in its menu.
 const assert = require('node:assert/strict');
-const {test} = require('node:test');
+const {test, mock} = require('node:test');
 const path = require('node:path');
 const frontend = path.join(__dirname, '..', 'serverside_pivot');
 const {buildSync} = require(path.join(frontend, 'node_modules', 'esbuild'));
@@ -57,6 +57,43 @@ test('a value that is being recomputed stays on screen and is marked, without a 
     assert.equal(store.getCellMeta('__GRAND_TOTAL__', 'pnl_median').softStale, true, 'the grand total has the mark too');
 });
 
+test('the engine in the browser applies its frames at the chosen cadence, and leaves none out', () => {
+    mock.timers.enable({apis: ['setTimeout', 'Date'], now: 1e12});
+    refs.length = effects.length = cursor = 0;
+    let listener;
+    const acknowledged = [];
+    const snapshot = {type: 'SNAPSHOT', seq: 1, subscriptionId: 's', sourceRevision: 1, rows: [row({pnl_sum: 0})]};
+    const engine = {
+        getSourceRevision: () => 1, listBaselines: () => [], unsubscribe: () => undefined, pause: () => null,
+        acknowledge: (id, seq) => acknowledged.push(seq),
+        subscribe: (shape, options) => { listener = options.listener; return {subscription: {subscriptionId: 's'}, initialFrame: snapshot}; },
+    };
+    const store = useViewportSubscriptionStore({
+        serverSide: false, clientTransport: {getSubscriptionEngine: () => engine, getTelemetry: () => ({coreServed: false})},
+        streamingConfig: {enabled: true, cadenceMs: 1000}, queryContext: {table: 'trades', rowFields: ['desk'], colFields: [], valConfigs: []},
+    });
+    const cleanups = effects.map(run => run());
+    const total = () => store.getCellMeta('Bonds', 'pnl_sum').value;
+    const tick = seq => listener(frame('PATCH', seq, {cellPatches: [patch({colId: 'pnl_sum', value: seq, prevValue: seq - 1})]}));
+    tick(2);
+    assert.equal(total(), 2, 'the first one at once');
+    tick(3);
+    tick(4);
+    mock.timers.tick(900);
+    assert.equal(total(), 2);
+    mock.timers.tick(100);
+    assert.deepEqual([total(), acknowledged], [4, [2, 3, 4]]);
+    tick(5);
+    store.setCadenceMs(100);
+    assert.equal(total(), 5, 'a new cadence does not keep back what waits');
+    tick(6);
+    store.pauseLive();
+    assert.equal(total(), 6, 'what was there before the pause is shown');
+    cleanups.forEach(cleanup => typeof cleanup === 'function' && cleanup());
+    mock.timers.reset();
+    refs.length = effects.length = cursor = 0;
+});
+
 test('the stream is opened with every measure setting, and hears about a new cadence', async () => {
     const requests = [];
     let send;
@@ -69,7 +106,9 @@ test('the stream is opened with every measure setting, and hears about a new cad
         })})}};
     };
     const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+    const pivotId = {type: 'pivot', index: 2};
     const store = useViewportSubscriptionStore({
+        pivotId,
         serverSide: true,
         streamingConfig: {enabled: true, transport: 'sse', streamEndpoint: '/live', cadenceMs: 250},
         queryContext: {
@@ -100,4 +139,7 @@ test('the stream is opened with every measure setting, and hears about a new cad
     store.setCadenceMs(100);
     assert.equal(cadences().length, 2);
     cleanups.forEach(cleanup => typeof cleanup === 'function' && cleanup());
+    const commands = requests.filter(([url]) => url !== '/live').map(([, body]) => body);
+    assert.equal(commands.at(-1).action, 'unsubscribe');
+    commands.forEach(command => assert.deepEqual(command.pivotId, pivotId, command.action));
 });

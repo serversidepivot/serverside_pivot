@@ -12,6 +12,20 @@ class NullHandling:  # Replicating from planner for consistency
     AS_EMPTY = "as_empty"
     EXCLUDE_ROWS = "exclude_rows"
 
+_SHARES = {
+    "percent_of_total": "total",
+    "percent_of_grand_total": "total",
+    "percent_of_col": "column",
+    "percent_of_row": "row",
+}
+
+
+def share_named(window_func: Any) -> Optional[str]:
+    """What a measure with this window function is shown as a share of (REQ-AGG-011): "total", "column" or "row".
+    None for another function, or for none."""
+    return _SHARES.get(str(window_func or "").strip().lower())
+
+
 @dataclass
 class Measure:
     field: Optional[str]
@@ -43,6 +57,11 @@ class Measure:
     def __post_init__(self):
         if not self.alias and self.field:
             self.alias = f"{self.agg}_{self.field.replace('.', '_')}" if self.field else self.agg
+
+    @property
+    def share(self) -> Optional[str]:
+        """What the measure is shown as a share of (:func:`share_named`)."""
+        return share_named(self.window_func)
 
 @dataclass
 class GroupingConfig:
@@ -183,6 +202,8 @@ class PivotSpec:
     # Measure formulas (REQ-AGG-010): [{"id", "expr"}], references canonicalized to measure ids.
     # The core evaluates them per node; legacy leaves them to the adapter's post-processing.
     formulas: Optional[List[Dict[str, Any]]] = None
+    # "tree" or "report": the main table shows other rows than the groups of ``rows`` (``PivotViewState.own_rows``).
+    own_rows: Optional[str] = None
 
     def copy(self):
         """Deep copy the PivotSpec"""
@@ -219,6 +240,7 @@ class PivotSpec:
             group_allow_unbalanced=bool(d.get("group_allow_unbalanced", False)),
             unbalanced_values=d.get("unbalanced_values"),
             formulas=d.get("formulas"),
+            own_rows=d.get("own_rows"),
         )
 
     def to_dict(self):
@@ -245,5 +267,11 @@ class PivotSpec:
             "column_sort_options": self.column_sort_options,
             "group_allow_unbalanced": self.group_allow_unbalanced,
             "formulas": self.formulas,
+            "own_rows": self.own_rows,
             "unbalanced_values": self.unbalanced_values,
         }
+
+
+def sort_rules(spec: PivotSpec) -> List[Dict[str, Any]]:
+    """The rules of ``spec.sort``, which is one of them or a list."""
+    return [spec.sort] if isinstance(spec.sort, dict) and spec.sort else list(spec.sort or ())

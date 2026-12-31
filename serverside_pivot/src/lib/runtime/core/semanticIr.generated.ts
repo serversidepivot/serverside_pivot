@@ -33,6 +33,10 @@ export interface PivotQuery {
       expr?: {
         [k: string]: unknown;
       };
+      /**
+       * REQ-AGG-011: the value is shown and sorted as a share of the grand total, of the total of its pivot column, or of its row over all columns.
+       */
+      share?: "total" | "column" | "row";
     },
     ...{
       alias: string;
@@ -50,6 +54,10 @@ export interface PivotQuery {
       expr?: {
         [k: string]: unknown;
       };
+      /**
+       * REQ-AGG-011: the value is shown and sorted as a share of the grand total, of the total of its pivot column, or of its row over all columns.
+       */
+      share?: "total" | "column" | "row";
     }[]
   ];
   filters?: Filter[];

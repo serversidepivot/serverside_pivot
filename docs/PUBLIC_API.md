@@ -38,10 +38,12 @@ Public names are those in `__all__` of these modules, with their parameters, def
 
 Only these methods of public classes are part of the contract:
 
-- `TanStackPivotAdapter.load_data`, `TanStackPivotAdapter.push_stream_changes`
+- `TanStackPivotAdapter.load_data`, `TanStackPivotAdapter.push_stream_changes`, `TanStackPivotAdapter.configure_live`, `TanStackPivotAdapter.notify_changed`, `TanStackPivotAdapter.explain_live`
 - `ScalablePivotController.load_data_from_arrow`, `ScalablePivotController.register_ibis_table`, `ScalablePivotController.register_oracle_table`, `ScalablePivotController.register_sql_dataset`, `ScalablePivotController.close`
 - `PivotRuntimeService.process`, `PivotRuntimeService.process_async`
 - `CompletePivotAPI.get_app`, `RealTimePivotAPI.get_app`
+
+**Live pivots:** [the live guide](LIVE.md) describes `configure_live`, `notify_changed`, `explain_live` and `push_stream_changes`. New modes, reasons and fields can appear in the answer of `explain_live` in a minor release.
 
 **Older import paths** still resolve to the same objects. Use the modules above in new code.
 
@@ -50,6 +52,16 @@ Only these methods of public classes are part of the contract:
 - `pivot_engine.transport.ssrm`: `SsrmOptions` and `SsrmRequestError`
 
 **Deprecated:** `safe_int`, `RuntimeRequestCoordinator` and `RuntimeRequestLifecycle` in `pivot_engine.runtime` are internal helpers that were exported by mistake. They may leave `__all__` in a later minor release.
+
+**The signed-in user** is the object that your authentication returns: `current_user_dependency` on FastAPI, `runtime_principal_getter` on Dash. The engine reads three things from it:
+
+| Attribute | Purpose |
+| :-- | :-- |
+| `id` | Who the user is. `user_id`, `subject`, `username`, `sub` and `email` are read too, in this order. |
+| `role` | Compared with the `roles` of the policy |
+| `attributes` | The values that `rowSecurity` reads, by claim name |
+
+Give each user an id. Without one, the pivot works, and the server log says once what to add. Until then a user cannot delete a baseline, and cannot undo an edit from a client that sends no `clientInstance`.
 
 ## Dash
 
@@ -88,6 +100,24 @@ The exports and types of `serverside_pivot` and `serverside_pivot/react` on npm.
 You can change the `/v1/runtime` and `/v1/ssrm` prefixes when you register the routes.
 
 **Live update interval:** `/v1/runtime/stream` takes `cadenceMs` in its body, the least time between two updates in milliseconds. The default is 100, and the server keeps the value between 25 and 5,000. `intervalMs` is the older name and still works. To change the interval of an open stream, post the action `set_cadence` with `subscriptionId` and `cadenceMs` to `/v1/runtime/subscription`. The answer has the value in use.
+
+**Answers to live commands:** a command that fails gets a JSON body with `code` and `message`. The codes and statuses are stable; the message text is not. The same codes come from a Dash server. An event stream that cannot go on ends with an `ERROR` frame that has them too.
+
+| Status | `code` | When |
+| :-- | :-- | :-- |
+| 403 | `authorization_denied` | The user may not read the table |
+| 409 | `exact_unavailable` | The table has `mode="exact"`, and this pivot cannot be followed exactly |
+| 410 | `snapshot_expired` | The baseline or the frozen copy has expired |
+| 422 | `view_not_held` | Compare or Freeze on a pivot whose rows the server does not hold, such as a tree |
+| 422 | `snapshot_error` | Freeze or Baseline on a table that the server cannot copy, because it is not in DuckDB |
+| 422 | `snapshot_not_owned` | A baseline is deleted by another user than the one who captured it |
+| 422 | `unsupported_query` | A field, a measure or a filter that the table does not have or cannot compute |
+| 422 | `unknown_dataset` | No table has this name |
+| 422 | `invalid_subscription_request` | A value in the command is not valid |
+| 503 | `backend_unavailable` | The database cannot be read now |
+| 503 | `resource_exhausted` | No memory is left for a copy of the table |
+
+The action `explain` answers how the pivot of the viewer is followed, and why. Server code gets the longer answer of `explain_live()`.
 
 **Protocol V1** is defined by [the request schema](../serverside_pivot/pivot_engine/pivot_engine/runtime/runtime-contract.schema.json) and [the response schema](../serverside_pivot/pivot_engine/pivot_engine/runtime/runtime-response.schema.json).
 

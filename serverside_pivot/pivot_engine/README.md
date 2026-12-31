@@ -91,6 +91,9 @@ curl -X POST http://localhost:8000/pivot \
 | `/pivot/tanstack` | `POST` | Direct integration with TanStack Table state. |
 | `/pivot/virtual-scroll`| `POST` | Visible window for infinite scrolling. |
 
+The measures of `/pivot`, `/pivot/hierarchical` and `/pivot/virtual-scroll` have no field for a share of a total. Ask
+`/pivot/tanstack` for it: a column takes `"windowFn": "percent_of_grand_total"`.
+
 ### 📥 Export & Real-time
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
@@ -98,6 +101,8 @@ curl -X POST http://localhost:8000/pivot \
 | `/pivot/cdc/push-setup`| `POST` | Initialize push-mode CDC for a table. |
 | `/pivot/cdc/push/{table}`| `POST` | Ingest external change events. |
 | `/ws/pivot/{id}` | `WS` | WebSocket for real-time updates. |
+
+Open pivots follow their table on every database: see [the live guide](../../docs/LIVE.md).
 
 ### Exact CDC contract
 

@@ -54,6 +54,8 @@ class Block:
     nbytes: int = 4096
     tried_unfiltered: bool = False
     rows_loaded: int = 0
+    # Those of its totals, by measure and column member (``LevelTableStore._signs``).
+    signs: Dict[Tuple[str, Optional[Tuple[Any, ...]]], int] = field(default_factory=dict)
 
     def account_rows(self, inserted: int) -> None:
         """Estimate resident DuckDB column storage across incremental inserts."""
@@ -254,10 +256,14 @@ class LevelTableStore:
                     self.siblings.pop(key, None)
                 self.views.clear()
 
+    def datasets(self) -> Set[str]:
+        """The names of the datasets that have a table here, or one being built."""
+        with self.lock:
+            return {k.dataset for k in (*self.blocks, *self.mk_tables, *self.siblings, *self._building)}
+
     def invalidate(self, dataset: Optional[str] = None) -> None:
         with self.lock:
-            for name in ([dataset] if dataset is not None
-                         else {k.dataset for k in (*self.blocks, *self.mk_tables, *self.siblings, *self._building)}):
+            for name in [dataset] if dataset is not None else self.datasets():
                 self.revisions[name] = self.revisions.get(name, 0) + 1
             self.cache.invalidate(dataset=dataset, tiers=("level",))
             if self._created:
@@ -674,6 +680,34 @@ class LevelTableStore:
         inserted = int(result.column(0)[0].as_py()) if result.num_rows else 0
         block.account_rows(inserted)
 
+    def _signs(self, query: PivotQuery, blocks: Dict[int, Block]) -> Dict[int, int]:
+        """The sign of the total that each share in the sort is taken of, by its place there (0: there is no total).
+
+        The order by a share is that of the values or its opposite (REQ-SORT-007), so once the sign is known a page
+        costs what it costs without shares."""
+        from ..exec import materialize
+        from ..shares import whole
+        from . import native_view
+
+        shares, signs = query.shares(), {}
+        for idx, s in enumerate(query.sort):
+            if shares.get(s.field) in {None, "row"}:
+                continue
+            block = blocks[1] if 1 in blocks else blocks[0]  # the one with the grand total
+            member = s.member if shares[s.field] == "column" else None
+            if (s.field, member) not in block.signs:
+                cell = (f"NOT {lf.quote(lf.CELL)}" if member is None else f"{lf.quote(lf.CELL)} AND "
+                        + native_view.in_member(query.columns, idx, "b", block.relation.schema()))
+                sql = (f"SELECT {lf.quote(s.field)} FROM {self._table_ref(block.name)} b "  # noqa: S608  # nosec B608
+                       f"WHERE {lf.quote(DEPTH)} = 0 AND {cell}")
+                found = materialize(BoundStatement(
+                    block.relation, sql, used_parameters(sql, native_view.sort_params(query)), kind="meta",
+                    verified_capabilities=True))
+                total = whole(found.column(0)[0].as_py()) if found.num_rows else None
+                block.signs[s.field, member] = 0 if total is None else 1 if total > 0 else -1
+            signs[idx] = block.signs[s.field, member]
+        return signs
+
     def _member_key_tables(self, query: PivotQuery, relation: Any) -> Tuple[Dict[Tuple[int, str], str], List[Any]]:
         """Lazily build and cache small `(keys..., __mk)` tables ONLY when `SortKey.by` is requested."""
         needed = sorted({(query.rows.index(s.field) + 1, s.by)
@@ -872,7 +906,8 @@ class LevelTableStore:
 
             source_schema = prepared(relation, query).schema()
         select = si.sql(query, depth, refs, block_schema, defaults=lf.empty_cells(query, relation),
-                        member_key_tables=mk_refs, restricted=missing is not None, source_schema=source_schema)
+                        signs=self._signs(query, blocks), member_key_tables=mk_refs,
+                        restricted=missing is not None, source_schema=source_schema)
         target = self._table_ref(table.name)
         proof = _proof_expr({d: b.relation for d, b in blocks.items()}, mk_rels)
         try:
@@ -1010,8 +1045,7 @@ class LevelTableStore:
         with self.lock:
             if self._created:
                 self._drain_orphans()
-            prune_total = prune_total and bool(query.rows) and not any(
-                d.func in {"percent_of_total", "percent_of_parent"} for d in query.derived)
+            prune_total = prune_total and bool(query.rows) and not query.needs_total
             full = logical_plan(replace(query, expanded=None, window=Window()))
             depths = [level.depth for level in full.levels if level.depth != 0 or
                       not (prune_total or any(x.depth == 1 for x in full.levels))]
@@ -1026,10 +1060,12 @@ class LevelTableStore:
                 view_query = replace(query, expanded=None, collapsed=frozenset(), window=Window(),
                                      column_members=(), sort=())
                 sort_sig = native_view.sort_signature(query)
+                signs = self._signs(query, blocks)
                 view_key = (
                     canonical(view_query),
                     tuple(sorted(query.collapsed_by_depth())),
                     sort_sig,
+                    tuple(signs.items()),
                     tuple(b.name for b in blocks.values()),
                     tuple(sorted(mk_refs.items())),
                 )
@@ -1054,6 +1090,7 @@ class LevelTableStore:
                         tables,
                         synthetic_total=prune_total,
                         defaults=defaults,
+                        signs=signs,
                         member_key_tables=mk_refs,
                         source_schema=source_schema,
                     )

@@ -16,6 +16,7 @@
 [**AG Grid adapter**](#drop-in-ag-grid-enterprise-ssrm-adapter) •
 [**Databases**](#connect-to-any-database) •
 [**Benchmark**](#faster-than-ag-grid-ssrm) •
+[**Live guide**](docs/LIVE.md) •
 [**Operations guide**](docs/OPERATIONS.md) •
 [**Public API**](docs/PUBLIC_API.md)
 
@@ -40,8 +41,8 @@
 <td width="50%" valign="top"><img src="docs/assets/readme/icon-users.svg" width="32" height="32" alt=""><br><b>Built for many users</b><br>Pooled DuckDB and Oracle connections, memory and query limits per tenant (<code>ResourceGovernor</code>), multiple workers through Redis, and Row-Level Security (RLS).</td></tr>
 <tr><td width="50%" valign="top"><img src="docs/assets/readme/icon-speed.svg" width="32" height="32" alt=""><br><b>Faster than AG Grid SSRM</b><br>Wins 63 of 63 server benchmark scenarios at 200k, 1M and 10M rows. All 192,978 compared cells are identical.</td>
 <td width="50%" valign="top"><img src="docs/assets/readme/icon-adapter.svg" width="32" height="32" alt=""><br><b>Drop-in AG Grid SSRM adapter</b><br>Keep your AG Grid Enterprise 36.2 frontend. <code>register_ssrm_api</code> gives it a complete backend for grouping, pivoting, sorting, filtering and paging.</td></tr>
-<tr><td width="50%" valign="top"><img src="docs/assets/readme/icon-live.svg" width="32" height="32" alt=""><br><b>Real-time live updates</b><br>Snapshot-to-live handoff with no missed changes (<code>SubscriptionBroker</code>), SSE, WebSockets, push or poll CDC, plus Pause Live and Freeze Snapshot.</td>
-<td width="50%" valign="top"><img src="docs/assets/readme/icon-charts.svg" width="32" height="32" alt=""><br><b>Complete BI suite</b><br>Pivot, tree, table and report views, 2D virtualization, 23 chart types, sparklines, Excel-like formulas, a DuckDB-WASM browser mode, 11 themes, and cancellable CSV/XLSX exports.</td></tr>
+<tr><td width="50%" valign="top"><img src="docs/assets/readme/icon-live.svg" width="32" height="32" alt=""><br><b>Real-time live updates</b><br>An open pivot follows its table on any database: change by change on DuckDB and PostgreSQL, read again on the others. The label says how old the figures are. Plus Pause Live, Freeze Snapshot and CDC.</td>
+<td width="50%" valign="top"><img src="docs/assets/readme/icon-charts.svg" width="32" height="32" alt=""><br><b>Complete BI suite</b><br>Pivot, tree, table and report views, 2D virtualization, 23 chart types, sparklines, Excel-like formulas, a DuckDB-WASM browser mode, 12 themes, and cancellable CSV/XLSX exports.</td></tr>
 </table>
 
 ## See it in action
@@ -84,7 +85,7 @@
 | A ready-made pivot in Dash, Streamlit or React | `DashTanstackPivot`, `st_serverside_pivot` or `PivotWorkspace` | [Quickstart](#quickstart) |
 | A backend for the AG Grid Enterprise grid you already have | `register_ssrm_api` | [SSRM adapter](#drop-in-ag-grid-enterprise-ssrm-adapter) |
 | Pivots on small datasets without server queries | `configure_pivot_execution` | [Browser mode](#hybrid-client-mode-duckdb-wasm) |
-| A pivot that updates as data changes | `push_stream_changes`, `PivotCDCManager` | [Live updates](#real-time-live-updates-and-cdc) |
+| A pivot that updates as data changes | `streamingConfig`, `configure_live`, `push_stream_changes` | [Live updates](#real-time-live-updates-and-cdc) |
 
 With a Dash layout in place, three lines of Python connect it to a database:
 
@@ -94,7 +95,7 @@ adapter = create_tanstack_adapter("duckdb://analytics.db")  # or snowflake://, o
 register_pivot_app(app, adapter_getter=lambda: adapter, pivot_id="pivot", dev_unauthenticated=True)
 ```
 
-`dev_unauthenticated=True` is for local development. Without it, reads are denied until you supply a [dataset policy](#built-for-many-users).
+`dev_unauthenticated=True` is for local development: the pivot answers for the `table` of its component in the layout, and for the tables that `tables=[...]` names. Without it, reads are denied until you supply a [dataset policy](#built-for-many-users).
 
 ## Quickstart
 
@@ -338,7 +339,7 @@ warehouse = create_tanstack_adapter()
 warehouse.load_data(con.table("CLOUD_COSTS"), "cloud_costs")
 ```
 
-Copy SQLite tables into DuckDB with `load_data({"connection_string": "sqlite://app.sqlite", "table": "sales", "materialize": True}, "sales")`. On Oracle you can also register a parameterized query, and each request binds its own values:
+A SQLite file is read in place. To copy a table of it into DuckDB, use `load_data({"connection_string": "sqlite://app.sqlite", "table": "sales", "materialize": True}, "sales")`. On Oracle you can also register a parameterized query, and each request binds its own values:
 
 ```python
 oracle = create_tanstack_adapter("oracle://user:pass@host:1521/service")
@@ -379,33 +380,42 @@ To measure throughput on your own hardware, run [`concurrent_reads.py`](scripts/
 
 ## Real-time live updates and CDC
 
-Turn on streaming in the component, then push row changes from your feed. Open pivots receive only the cells that changed:
+Add `streamingConfig` to the component, and the open pivot follows its table, on every database that it can read:
 
 ```python
 DashTanstackPivot(
     id="pivot", table="orders", serverSide=True,
     rowFields=["region"], valConfigs=[{"field": "amount", "agg": "sum"}],
-    streamingConfig={"enabled": True, "transport": "dash", "cadenceMs": 250},
+    streamingConfig={"enabled": True, "cadenceMs": 250},
 )
-
-# Call this from your Kafka consumer, database trigger or CDC job
-adapter.push_stream_changes("orders", [{"order_id": 1, "amount": 99.0}], mode="update", key_fields=["order_id"])
 ```
 
-`cadenceMs` is the time between two updates on screen, from 25 to 5,000 milliseconds. Changes in between are combined. Users can change it in the live bar.
-
-Sums, counts and averages are kept up to date in memory. Medians, distinct counts and other measures that need all the rows are read from the database in the background, and are dimmed until they are up to date.
-
-| Piece | What it does |
+| Database | How an open pivot follows its table |
 | :--- | :--- |
-| **SSE** `/v1/runtime/stream` | Streams a snapshot, then patches, to React and other HTTP clients. Dash uses its own endpoint. |
-| **WebSocket** `/ws/pivot/{connection_id}` | Sends row change events from the packaged API (`create_realtime_api`). |
-| **`SubscriptionBroker`** | Moves each client from snapshot to live through six states, so no change is lost or applied twice. |
-| **`PivotCDCManager`** | Takes pushed change events, or polls tables for changes. See [exact CDC](docs/operations/exact-cdc.md). |
-| **Pause Live, Freeze Snapshot** | Pause holds the screen still while changes queue. Freeze pins a copy of the data so you can keep exploring it. |
-| **`BaselineComparisonService`** | Compares live values with a saved baseline (`adapter.capture_baseline`) and shows the change and its main drivers. |
+| **DuckDB** | Every row that you send with `push_stream_changes()` is applied to the totals. |
+| **PostgreSQL** | Every committed change is applied to the totals, after [a short setup](docs/LIVE.md#exact-mode-on-postgresql). Without it, the pivot is read again when the table has changed. |
+| **SQLite** | The pivot is read again when the file has changed. |
+| **Others** | The pivot is read again at an interval that you choose. Snowflake, BigQuery and Databricks are read again only when you say so. |
 
-Cell-level patches need a DuckDB table that the adapter owns. Run `python examples/demo_trader.py` to see live ticks against an end-of-day baseline.
+```python
+# DuckDB: send the changed rows from your Kafka consumer, database trigger or CDC job
+adapter.push_stream_changes("orders", [{"order_id": 1, "amount": 99.0}], mode="update", key_fields=["order_id"])
+
+# Any database: choose how its table is followed, and ask how a pivot is followed and why
+adapter.configure_live("orders", mode="auto", refresh_interval=5, max_staleness=60)
+adapter.explain_live("orders", {"rowFields": ["region"], "valConfigs": [{"field": "amount", "agg": "sum"}]})
+```
+
+The label in the live bar gives the age of the figures, such as "Live" or "Updated 4 s ago". Nothing is read while nobody looks. **[The live guide](docs/LIVE.md)** has the modes, the settings and the limits.
+
+- **Interval on screen.** `cadenceMs` is the time between two updates on screen, from 25 to 5,000 milliseconds. Changes in between are combined. Users can change it in the live bar.
+- **Measures.** Sums, counts and averages are kept up to date in memory. Medians, distinct counts and other measures that need all the rows are read from the database in the background, and are dimmed until they are up to date.
+- **Pause Live, Freeze Snapshot.** Pause holds the screen still while changes queue. Freeze pins a copy of the data so you can keep exploring it.
+- **Compare.** See what changed since the pivot was opened, or since a saved baseline (`adapter.capture_baseline`), and the main drivers of the change.
+- **Transports.** React and other HTTP clients receive the updates over SSE from `/v1/runtime/stream`. Dash uses its own endpoint. The packaged API (`create_realtime_api`) sends row change events over the WebSocket `/ws/pivot/{connection_id}`.
+- **Change events.** `PivotCDCManager` takes pushed change events, or polls tables, for the aggregations that your server code runs. See [exact CDC](docs/operations/exact-cdc.md).
+
+Run `python examples/demo_trader.py` to see live ticks against an end-of-day baseline, or [examples/live_binance](examples/live_binance) to follow public crypto trades in Streamlit.
 
 ## Hybrid client mode (DuckDB-WASM)
 
@@ -439,7 +449,7 @@ Run `python examples/demo_clientside_version.py` to compare both modes, or see t
 | **Formulas** | Calculated measures such as `[revenue] - [cost]`, plus percent of row, column, parent and grand total |
 | **Sort and layout** | Multi-column, absolute and tenor sorting (`1M`, `3M`, `1Y`), row and column pinning, drag and drop fields |
 | **Filter and drill** | Date, numeric and multi-select filters, and drill-through to source rows in a modal, drawer, side panel or inline |
-| **Themes** | 11 built in, with `--sp-*` CSS variables for your own |
+| **Themes** | 12 built in, with `--sp-*` CSS variables for your own |
 | **Saved views** | Layouts and reports persist across reloads |
 | **Exports** | **CSV and XLSX** downloads with progress and cancel. The clipboard carries **TSV and HTML**. [Export limits](docs/OPERATIONS.md#export-contract-and-release-qualification) |
 | **Code quality** | Strict TypeScript across the frontend, with `checkJs` on every JavaScript file, and [207 browser cases](docs/flagship-functionality-certification.md) |

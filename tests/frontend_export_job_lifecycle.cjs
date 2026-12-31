@@ -462,7 +462,7 @@ test('a synchronous cancel dispatch failure keeps the job cancellable and retrie
 });
 
 for (const [code, words, retryable] of [
-    ['export_unsupported_calculation', /Formulas and calculated values/, false],
+    ['export_unsupported_calculation', /Formulas cannot be exported/, false],
     ['export_unsupported_layout', /layout cannot be exported/, false],
     ['export_too_many_columns', /too many columns/, false],
     ['export_layout_changed', /changed during the export/, true],

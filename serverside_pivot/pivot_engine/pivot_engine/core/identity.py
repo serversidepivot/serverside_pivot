@@ -40,7 +40,7 @@ class CanonicalScalarCodec:
         elif isinstance(value, float):
             if math.isnan(value):  # NaN is no value (REQ-NULL-005); the infinities are exact values
                 raise ExactCDCStateError("CDC scalar floats must not be NaN.")
-            type_name, encoded_value = "float", repr(value)
+            type_name, encoded_value = "float", repr(value + 0.0)  # -0.0 is the member 0.0, as in the database
         elif isinstance(value, Decimal):
             type_name, encoded_value = "decimal", str(value)
         elif isinstance(value, str):
@@ -139,6 +139,12 @@ class CanonicalPathCodec:
             return GRAND_TOTAL_CANONICAL_PATH
         encoded_items = [CanonicalScalarCodec.encode(v) for v in values]
         return json.dumps(encoded_items, ensure_ascii=False, separators=(",", ":"))
+
+    @staticmethod
+    def child(parent: str, value: Any) -> str:
+        """``encode((*members of parent, value))``: the path of a member below the path ``parent``."""
+        item = json.dumps(CanonicalScalarCodec.encode(value), ensure_ascii=False)
+        return f"[{item}]" if parent == GRAND_TOTAL_CANONICAL_PATH else f"{parent[:-1]},{item}]"
 
     @staticmethod
     def decode(canonical_path: str) -> Tuple[Any, ...]:

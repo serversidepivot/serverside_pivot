@@ -119,19 +119,19 @@ SHARED_ASSERTIONS: Mapping[str, tuple[SharedAssertion, ...]] = {
     "shared.copy-current-table.visible-scope": (
         SharedAssertion(
             "tests/test_runtime_service.py::test_runtime_service_current_table_export_preserves_collapsed_hierarchy_state",
-            ("tests/__init__.py", "tests/test_runtime_service.py"),
+            ("tests/__init__.py", "tests/edit_support.py", "tests/test_runtime_service.py"),
         ),
     ),
     "shared.runtime-error.superseded-response": tuple(
         SharedAssertion(
             f"tests/test_runtime_service.py::test_runtime_service_cancels_superseded_viewport_work[{native_cancel}]",
-            ("tests/__init__.py", "tests/test_runtime_service.py"),
+            ("tests/__init__.py", "tests/edit_support.py", "tests/test_runtime_service.py"),
         ) for native_cancel in ("True", "False")
     ),
     "shared.copy-all-records.complete-scope": tuple(
         SharedAssertion(
             f"tests/test_runtime_service.py::test_runtime_service_all_rows_export_is_independent_of_viewport_and_collapsed_state[{layout}]",
-            ("tests/__init__.py", "tests/test_runtime_service.py"),
+            ("tests/__init__.py", "tests/edit_support.py", "tests/test_runtime_service.py"),
         ) for layout in ("hierarchy", "outline", "tabular")
     ),
     "shared.export-csv.exact-document": (

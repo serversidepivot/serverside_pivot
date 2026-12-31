@@ -5,6 +5,11 @@ import type { PivotRuntimeRow } from '../../runtime/runtimeDomains';
 import type { ResolvedRowOptions, InflightViewport, QueuedViewport, RowWindow } from './options';
 import { getServerSideRowOverscan, VIEWPORT_BLOCK_STALE_MS } from './shared';
 
+/** Named, so that the published types do not ask an application for those of Node. */
+export interface TimerRef {
+    current: ReturnType<typeof setTimeout> | null;
+}
+
 export function useRowVirtualization(
     options: ResolvedRowOptions,
 ) {
@@ -64,8 +69,8 @@ export function useRowVirtualization(
     const lastRequestedColStartRef = useRef<number | null>(null);
     const lastRequestedColEndRef = useRef<number | null>(null);
     const queuedViewportRef = useRef<QueuedViewport | null>(null);
-    const viewportFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const viewportRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const viewportFlushTimerRef: TimerRef = useRef(null);
+    const viewportRetryTimerRef: TimerRef = useRef(null);
     const lastViewportDispatchAtRef = useRef(0);
     const lastViewportAnchorRowRef = useRef<number | null>(null);
     const lastObservedScrollTopRef = useRef(0);

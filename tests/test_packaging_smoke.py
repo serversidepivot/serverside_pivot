@@ -512,7 +512,7 @@ def test_pyproject_toml_dash_extra_is_optional(monkeypatch):
 
     monkeypatch.syspath_prepend(str(PKG_DIR))
     monkeypatch.setitem(sys.modules, "dash", None)
-    sys.modules.pop("serverside_pivot", None)
+    monkeypatch.delitem(sys.modules, "serverside_pivot", raising=False)  # and there again for the next test
     import importlib
     mod = importlib.import_module("serverside_pivot")
     assert mod.__version__ == data["project"]["version"]

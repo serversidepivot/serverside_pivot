@@ -5,14 +5,16 @@ on:
     tags:
       - "v*.*.*"
 
+# Each job names the rights that it needs. The steps that build, install and test hold no right to publish and
+# no secret. The job that publishes downloads the files that they built, and publishes them.
+permissions: {}
+
 jobs:
-  validate-and-publish:
-    name: Validate and Publish to PyPI and npm
+  validate:
+    name: Validate the release
     runs-on: ubuntu-latest
-    environment: pypi-release
     permissions:
-      id-token: write
-      contents: write
+      contents: read
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -27,7 +29,7 @@ jobs:
             serverside_pivot/pivot_engine/pyproject.toml
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "20"
           cache: "npm"
@@ -80,8 +82,11 @@ jobs:
       - name: Extract and verify release notes
         run: python scripts/ci/extract_release_notes.py --version "${GITHUB_REF_NAME}" --output "$RUNNER_TEMP/release-notes.md"
 
+      # In several processes: one alone would reach the memory limit of the engine. The tests of a browser come after, one by one.
       - name: Run complete Python and browser-capability suite
-        run: python -m pytest -q
+        run: |
+          python -m pytest -q -n 4 --ignore-glob="*/test_*browser*.py" --ignore-glob="*/test_visual_review_*.py"
+          python -m pytest -q tests/test_*browser*.py tests/test_visual_review_*.py
 
       - name: Create security reports directory
         id: security_reports
@@ -129,14 +134,6 @@ jobs:
       - name: Generate CycloneDX SBOM
         run: cyclonedx-py environment --output-file security/reports/sbom.cdx.json --output-format JSON
 
-      - name: Verify protected production deployment edge
-        if: vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN != ''
-        env:
-          PIVOT_RELEASE_DEPLOYMENT_ORIGIN: ${{ vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN }}
-        run: |
-          test -n "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN"
-          python scripts/verify_production_deployment.py --base-url "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN" --output security/reports/deployment-security.json
-
       - name: Upload release security evidence
         if: always() && steps.security_reports.outcome == 'success'
         uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
@@ -155,20 +152,6 @@ jobs:
 
       - name: Gate release on static security findings
         run: bandit -r serverside_pivot/pivot_engine/pivot_engine
-
-      - name: Require protected operator evidence
-        if: vars.PIVOT_RELEASE_EVIDENCE_PATH != ''
-        env:
-          PIVOT_RELEASE_EVIDENCE_PATH: ${{ vars.PIVOT_RELEASE_EVIDENCE_PATH }}
-          PIVOT_RELEASE_ENVIRONMENT: ${{ vars.PIVOT_RELEASE_ENVIRONMENT }}
-          PIVOT_RELEASE_DEPLOYMENT_ORIGIN: ${{ vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN }}
-        run: |
-          test -n "$PIVOT_RELEASE_EVIDENCE_PATH"
-          test -n "$PIVOT_RELEASE_ENVIRONMENT"
-          test -n "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN"
-          test "$PIVOT_RELEASE_EVIDENCE_PATH" != "security/release-evidence.example.json"
-          test -f "$PIVOT_RELEASE_EVIDENCE_PATH"
-          python scripts/verify_security_release_evidence.py --matrix security/certification-matrix.json --evidence "$PIVOT_RELEASE_EVIDENCE_PATH" --repository-root . --expected-tag "${GITHUB_REF_NAME}" --expected-commit "${GITHUB_SHA}" --expected-environment "$PIVOT_RELEASE_ENVIRONMENT" --expected-deployment-origin "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN"
 
       - name: Stage qualified distribution
         run: |
@@ -210,6 +193,88 @@ jobs:
           "$RUNNER_TEMP/serverside-pivot-wheel-smoke/bin/python" -m pip install "${WHEEL}[dash]"
           "$RUNNER_TEMP/serverside-pivot-wheel-smoke/bin/python" "$GITHUB_WORKSPACE/scripts/ci/check_api_compatibility.py" --wheel "$WHEEL" --npm-package "$NPM_PACKAGE"
 
+      - name: Stage the files to publish
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-distribution/pypi" "$RUNNER_TEMP/release-distribution/npm"
+          cp "$PIVOT_PYPI_DIST"/*.whl "$RUNNER_TEMP/release-distribution/pypi/"
+          cp "$RUNNER_TEMP/serverside-pivot-npm"/*.tgz "$RUNNER_TEMP/release-distribution/npm/"
+
+      - name: Upload the files to publish
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: release-distribution
+          path: ${{ runner.temp }}/release-distribution/
+          if-no-files-found: error
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+
+  operator-evidence:
+    name: Verify the protected release evidence
+    runs-on: ubuntu-latest
+    # The variables of these checks belong to the environment.
+    environment: pypi-release
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Verify protected production deployment edge
+        if: vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN != ''
+        env:
+          PIVOT_RELEASE_DEPLOYMENT_ORIGIN: ${{ vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN }}
+        run: |
+          test -n "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN"
+          mkdir -p security/reports
+          python scripts/verify_production_deployment.py --base-url "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN" --output security/reports/deployment-security.json
+
+      - name: Upload deployment edge evidence
+        if: always() && vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN != ''
+        uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: release-deployment-evidence
+          path: security/reports/deployment-security.json
+          if-no-files-found: ignore
+
+      - name: Require protected operator evidence
+        if: vars.PIVOT_RELEASE_EVIDENCE_PATH != ''
+        env:
+          PIVOT_RELEASE_EVIDENCE_PATH: ${{ vars.PIVOT_RELEASE_EVIDENCE_PATH }}
+          PIVOT_RELEASE_ENVIRONMENT: ${{ vars.PIVOT_RELEASE_ENVIRONMENT }}
+          PIVOT_RELEASE_DEPLOYMENT_ORIGIN: ${{ vars.PIVOT_RELEASE_DEPLOYMENT_ORIGIN }}
+        run: |
+          test -n "$PIVOT_RELEASE_EVIDENCE_PATH"
+          test -n "$PIVOT_RELEASE_ENVIRONMENT"
+          test -n "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN"
+          test "$PIVOT_RELEASE_EVIDENCE_PATH" != "security/release-evidence.example.json"
+          test -f "$PIVOT_RELEASE_EVIDENCE_PATH"
+          python scripts/verify_security_release_evidence.py --matrix security/certification-matrix.json --evidence "$PIVOT_RELEASE_EVIDENCE_PATH" --repository-root . --expected-tag "${GITHUB_REF_NAME}" --expected-commit "${GITHUB_SHA}" --expected-environment "$PIVOT_RELEASE_ENVIRONMENT" --expected-deployment-origin "$PIVOT_RELEASE_DEPLOYMENT_ORIGIN"
+
+  publish:
+    name: Publish to PyPI and npm
+    needs: [validate, operator-evidence]
+    runs-on: ubuntu-latest
+    environment: pypi-release
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download the files to publish
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-distribution
+          path: release-distribution
+
       - name: Require npm publish credentials before publishing
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -222,16 +287,36 @@ jobs:
           npm whoami --registry https://registry.npmjs.org/
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: ${{ env.PIVOT_PYPI_DIST }}/
+          packages-dir: release-distribution/pypi/
 
       - name: Publish to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           npm set //registry.npmjs.org/:_authToken="$NODE_AUTH_TOKEN"
-          npm publish "$RUNNER_TEMP/serverside-pivot-npm"/*.tgz --access public
+          npm publish release-distribution/npm/*.tgz --access public
+
+  verify-published:
+    name: Verify the published packages
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
 
       - name: Verify published PyPI and npm artifacts in clean environments
         run: |
@@ -248,12 +333,27 @@ jobs:
           path: ${{ runner.temp }}/published-release-verification.json
           if-no-files-found: ignore
 
+  release-notes:
+    name: Publish the GitHub release
+    needs: verify-published
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the release notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-notes
+          path: release-notes
+
       - name: Publish GitHub Release notes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release edit "${GITHUB_REF_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release edit "${GITHUB_REF_NAME}" --notes-file release-notes/release-notes.md
           else
-            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes-file "$RUNNER_TEMP/release-notes.md" --target "${GITHUB_SHA}"
+            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes-file release-notes/release-notes.md --target "${GITHUB_SHA}"
           fi

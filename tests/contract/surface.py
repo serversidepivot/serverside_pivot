@@ -40,7 +40,7 @@ COMPATIBILITY_PATHS: Dict[str, List[str]] = {
 }
 # The documented methods of public classes. Their other methods are private.
 DOCUMENTED_METHODS: Dict[str, List[str]] = {
-    "TanStackPivotAdapter": ["load_data", "push_stream_changes"],
+    "TanStackPivotAdapter": ["configure_live", "explain_live", "load_data", "notify_changed", "push_stream_changes"],
     "ScalablePivotController": [
         "close", "load_data_from_arrow", "register_ibis_table", "register_oracle_table", "register_sql_dataset",
     ],

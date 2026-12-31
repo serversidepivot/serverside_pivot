@@ -41,6 +41,19 @@ def test_ibis_backend_transaction_rolls_back_failed_work():
         backend.close()
 
 
+def test_ibis_backend_transaction_on_a_native_connection():
+    duckdb = pytest.importorskip("duckdb")
+    connection = duckdb.connect()
+    connection.execute("CREATE TABLE t (id INTEGER)")
+    backend = IbisBackend(connection=connection)
+    with backend.transaction():
+        connection.execute("INSERT INTO t VALUES (1)")
+    with pytest.raises(RuntimeError), backend.transaction():
+        connection.execute("INSERT INTO t VALUES (2)")
+        raise RuntimeError("rollback")
+    assert connection.execute("SELECT * FROM t").fetchall() == [(1,)]
+
+
 def test_ibis_backend_transaction_fails_explicitly_without_raw_sql_support():
     backend = IbisBackend.__new__(IbisBackend)
     backend.con = object()

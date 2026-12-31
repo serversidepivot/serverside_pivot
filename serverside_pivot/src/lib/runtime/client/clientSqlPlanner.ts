@@ -1,5 +1,7 @@
+import { normalizeReportDefValue } from '../../hooks/normalization/reports';
 import { withUniqueMeasureIds } from '../../utils/measureIdentity';
 import type { RuntimeRequestV1 } from '../runtimeContract';
+import { tenorOrder } from './tenors';
 import type {
     LogicalPivotPlan,
     NormalizedCustomDimension,
@@ -10,6 +12,11 @@ import type {
     PivotLayoutMode,
     PivotViewMode,
 } from './types';
+
+/** The window functions that show a value as a share of a total (REQ-AGG-011). */
+const SHARES: { [windowFn: string]: NormalizedValConfig['share'] } = {
+    percent_of_total: 'total', percent_of_grand_total: 'total', percent_of_col: 'column', percent_of_row: 'row',
+};
 
 function quoteIdent(name: string): string {
     return `"${String(name || '').replace(/"/g, '""')}"`;
@@ -84,6 +91,7 @@ function normalizeValConfigs(value: unknown): NormalizedValConfig[] {
             weightField: typeof item.weightField === 'string' ? item.weightField : undefined,
             orderBy: typeof item.orderBy === 'string' ? item.orderBy : undefined,
             windowFn: windowFnRaw,
+            share: SHARES[(windowFnRaw || '').toLowerCase()],
             formula: typeof item.formula === 'string' ? item.formula : undefined,
             formulaScope: item.formulaScope === 'columns' ? 'columns' : 'measures',
             percentile: percentileOf(item.percentile, agg),
@@ -226,7 +234,8 @@ function normalizeFilters(rawFilters: unknown): NormalizedFieldFilter[] {
     return result;
 }
 
-function normalizeSorting(rawSorting: unknown, rawSortOptions: unknown): NormalizedSortRule[] {
+/** `hierarchyField`: the row field that the hierarchy column stands for in a sort, as on the server. */
+export function normalizeSorting(rawSorting: unknown, rawSortOptions: unknown, hierarchyField?: string): NormalizedSortRule[] {
     if (!Array.isArray(rawSorting)) return [];
     const sortOpts = (rawSortOptions && typeof rawSortOptions === 'object')
         ? (rawSortOptions as { [key: string]: unknown })
@@ -241,11 +250,12 @@ function normalizeSorting(rawSorting: unknown, rawSortOptions: unknown): Normali
     for (const item of rawSorting) {
         if (!item || typeof item !== 'object') continue;
         const entry = item as { [key: string]: unknown };
-        const id = typeof entry.id === 'string' && entry.id.trim()
+        const shownId = typeof entry.id === 'string' && entry.id.trim()
             ? entry.id.trim()
             : (typeof entry.colId === 'string' ? entry.colId.trim() : '');
-        if (!id) continue;
-        const fieldOpt = {
+        if (!shownId) continue;
+        const id = (shownId === 'hierarchy' && hierarchyField) || shownId;
+        const fieldOpt: { [key: string]: unknown } = {
             ...(fieldOptions[id] || {}),
             ...(columnOptions[id] || {}),
         };
@@ -260,6 +270,8 @@ function normalizeSorting(rawSorting: unknown, rawSortOptions: unknown): Normali
                 ? entry.sortKeyField
                 : (typeof fieldOpt.sortKeyField === 'string' ? fieldOpt.sortKeyField : undefined),
             absoluteSort: Boolean(entry.absoluteSort ?? fieldOpt.absoluteSort ?? isAbsType),
+            tenors: tenorOrder(id, (entry.semanticType ?? fieldOpt.semanticType) || (entry.sortSemantic ?? fieldOpt.sortSemantic),
+                rawSortType),
         });
     }
     return result;
@@ -509,7 +521,10 @@ export class ClientSqlPlanner {
             ? payload.table.trim()
             : (typeof mergedState.table === 'string' && mergedState.table.trim() ? mergedState.table.trim() : defaultTable);
 
-        const viewMode = normalizeViewMode(mergedState.viewMode ?? mergedState.view_mode);
+        const reportDef = normalizeReportDefValue(mergedState.reportDef);
+        const askedViewMode = normalizeViewMode(mergedState.viewMode ?? mergedState.view_mode);
+        // A report that defines no level is the ordinary table.
+        const viewMode = askedViewMode === 'report' && !reportDef.root?.field ? 'pivot' : askedViewMode;
         const layoutMode = normalizeLayoutMode(mergedState.layout_mode ?? mergedState.layoutMode);
         const rowFields = normalizeStringArray(mergedState.rowFields ?? mergedState.row_fields ?? mergedState.rows);
         const colFields = normalizeStringArray(mergedState.colFields ?? mergedState.col_fields ?? mergedState.columns);
@@ -521,7 +536,8 @@ export class ClientSqlPlanner {
             : ((mergedState.sort_options && typeof mergedState.sort_options === 'object')
                 ? (mergedState.sort_options as { [key: string]: unknown })
                 : {});
-        const sorting = normalizeSorting(mergedState.sorting, sortOptionsRaw);
+        const sorting = normalizeSorting(mergedState.sorting, sortOptionsRaw, viewMode === 'pivot' ? rowFields[0]
+            : viewMode === 'report' ? reportDef.root.field : undefined);
         const { expandedAll, expandedPaths, collapsedPaths } = normalizeExpanded(mergedState.expanded);
         const expandedAmbiguous = expandedHasEmptyMember(mergedState.expanded);
 
@@ -624,9 +640,7 @@ export class ClientSqlPlanner {
             treeConfig: (mergedState.treeConfig && typeof mergedState.treeConfig === 'object')
                 ? (mergedState.treeConfig as { [key: string]: unknown })
                 : null,
-            reportDef: (mergedState.reportDef && typeof mergedState.reportDef === 'object')
-                ? (mergedState.reportDef as { [key: string]: unknown })
-                : null,
+            reportDef: viewMode === 'report' ? reportDef : null,
             detailConfig: (mergedState.detailConfig && typeof mergedState.detailConfig === 'object')
                 ? (mergedState.detailConfig as { [key: string]: unknown })
                 : null,

@@ -5,7 +5,7 @@ Every request takes the same path as the product's own reads:
 1. dataset authorization for ``read`` → the server-issued row grant;
 2. dataset parameters bound into that grant (``PivotRuntimeService.bind_dataset_parameters``);
 3. the grant active on dataset access for the whole request (``scoped_execution``), plus the same explicit
-   row-security predicates ``apply_rls_to_spec`` adds; a client filter on a protected field is dropped and a
+   row-security predicates ``apply_rls_to_spec`` adds; the grid's own filters can only narrow them, and a
    security predicate the adapter cannot express fails the request (never a looser read);
 4. admission, deadline and cancellation through the runtime lifecycle (``ResourceKind.QUERY``);
 5. the core read under the controller's table lock (``run_core_read``).
@@ -54,10 +54,10 @@ class SsrmRuntimeService:
 
     @staticmethod
     def _security_of(principal: Any, grant: Any) -> Security:
-        """The server-owned row predicates and the fields they protect, as ``apply_rls_to_spec`` derives them
-        for the product's own reads.  A rule the core cannot express fails the request (never a looser read)."""
+        """The server-owned row predicates, as ``apply_rls_to_spec`` derives them for the product's own reads.
+        A rule the core cannot express fails the request (never a looser read)."""
 
-        def security(families: Mapping[str, str]) -> Tuple[Tuple[Any, ...], Tuple[str, ...]]:
+        def security(families: Mapping[str, str]) -> Tuple[Any, ...]:
             from ..security import apply_rls_to_spec
             from ..transport.core_bridge import _dimension_filter
 
@@ -68,7 +68,7 @@ class SsrmRuntimeService:
             predicates = tuple(_dimension_filter(f, families, reasons) for f in spec.filters)
             if reasons or any(p is None for p in predicates):
                 raise SsrmRequestError("ssrm_row_security", "a row-security rule cannot be applied to this dataset.")
-            return predicates, tuple(str(f["field"]) for f in spec.filters)
+            return predicates
 
         return security
 

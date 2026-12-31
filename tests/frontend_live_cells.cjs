@@ -65,9 +65,9 @@ test('a rebuilt cell template keeps the elements of the cell, with and without a
 
 const {LiveCellDisplay, glyphSide} = load('components/LiveCellDisplay.tsx', React);
 
-function cellStore(meta, diffDisplayMode = 'value') {
+function cellStore(meta, diffDisplayMode = 'value', late = false) {
     return {
-        getCellMeta: () => meta, getRowLifecycle: () => 'normal', subscribeCell: () => () => undefined, subscribeRow: () => () => undefined,
+        isRowLate: () => late, getCellMeta: () => meta, getRowLifecycle: () => 'normal', subscribeCell: () => () => undefined, subscribeRow: () => () => undefined,
         getStatus: () => ({diffDisplayMode, activeBaselineId: null, showSparklineTooltip: true, showPnlExplain: true}),
     };
 }
@@ -75,8 +75,8 @@ const meta = {
     value: 1234, prevValue: 1200, tickSeq: 1, tickDir: 'up', tickDelta: 34, tickPct: 0.028, baselineValue: null,
     baselineDelta: null, baselinePct: null, deltaUnit: 'abs', sparklineHistory: [1200, 1234], varianceDrivers: [], softStale: false,
 };
-const html = (given, mode) => renderToStaticMarkup(React.createElement(LiveCellDisplay, {
-    store: cellStore(given, mode), rowKey: 'Bonds', colId: 'pnl_sum', fallbackContent: React.createElement('b', null, '1,234'),
+const html = (given, mode, {late, ...props} = {}) => renderToStaticMarkup(React.createElement(LiveCellDisplay, {
+    store: cellStore(given, mode, late), ...props, rowKey: 'Bonds', colId: 'pnl_sum', fallbackContent: React.createElement('b', null, '1,234'),
 }));
 const tags = markup => markup.replace(/<span[^>]*(aria-hidden)[^>]*><\/span>/g, '').match(/<\/?[a-z]+/g).join('');
 
@@ -108,4 +108,19 @@ test('a value that is still being recomputed is announced', () => {
     assert.match(syncing, /data-freshness="syncing"/);
     assert.match(syncing, /title="Syncing latest revision…"/);
     assert.match(html(meta), /data-freshness="live"/);
+});
+
+test('a row that the live view did not cover in time is dimmed, and no other', () => {
+    for (const isHierarchy of [false, true]) {
+        for (const given of [null, meta]) {
+            const late = html(given, 'value', {isHierarchy, late: true});
+            assert.match(late, /data-freshness="syncing"/);
+            assert.match(late, /opacity:0\.(6|85)/);
+            assert.match(late, /title="Syncing latest revision…"/);
+            assert.match(late, /1,234/, 'its figure can be read');
+            const covered = html(given, 'value', {isHierarchy});
+            assert.doesNotMatch(covered, /syncing|Syncing|opacity:0\.(6|85)/);
+        }
+    }
+    assert.equal(tags(html(null, 'value', {late: true})), tags(html(null)), 'the mark does not replace the content');
 });

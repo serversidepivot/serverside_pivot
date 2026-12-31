@@ -3,24 +3,26 @@
 A live view starts from SQL and is then kept up to date from row images. Both have to select the same records,
 or the totals are wrong. So this module takes the predicates from where SQL takes them (the core's fitted filters, and
 the grant's coerced values), and evaluates only the operators, column types and values whose result in Python is
-known to be the one of the database. For anything else there is no reader, or the reader raises
-:class:`Undecided`, and the view is read again with SQL. An unknown case is never a match.
+known to be the one of the database. For anything else there is no reader (:class:`RecordRules` says why), or the
+reader raises :class:`Undecided`, and the view is read again with SQL. An unknown case is never a match.
 
-Row images must hold values as the database returns them (``VersionedSourceAdapter`` publishes them so).
+Row images must hold values as the database returns them (``VersionedSourceAdapter`` publishes them so, and
+``live.pgoutput`` reads them so). How the database compares them is DuckDB's way, unless :class:`Comparing` says more.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 import operator
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 from uuid import UUID
 
 from ..core.authority.scope import scope_values
 from ..core.ir import CASE_FOLDING_OPS, STRING_OPS, PredicateGroup
 
-__all__ = ["RecordReader", "Undecided", "record_reader"]
+__all__ = ["Comparing", "RecordReader", "RecordRules", "Undecided", "record_rules"]
 
 Row = Mapping[str, Any]
 RecordReader = Callable[[Row], Optional[Row]]
@@ -34,6 +36,24 @@ _SPACES = " \t\n\r\v\f"
 
 class Undecided(Exception):
     """Only SQL can tell whether the row belongs to the view."""
+
+
+@dataclass(frozen=True)
+class RecordRules:
+    """How a view selects row images. ``read`` is None if only SQL can, for the reasons beside it."""
+
+    read: Optional[RecordReader]
+    columns: Tuple[str, ...] = ()  # the view groups by them or aggregates them, and only SQL compares their values
+    filters: Tuple[str, ...] = ()  # fields whose filter only SQL can apply
+    grant: bool = False  # only SQL can apply the row grant
+
+
+class Comparing(NamedTuple):
+    """How a database compares the values of a table, where that is not DuckDB's way."""
+
+    by_sql: FrozenSet[str] = frozenset()  # columns whose values only the database compares
+    unfolded: FrozenSet[str] = frozenset()  # columns whose lower case only the database knows
+    by_collation: bool = False  # it puts texts in the order of a collation, whose letters beyond ASCII have other rules
 
 
 def _python_type(dtype: Any) -> Optional[type]:
@@ -72,11 +92,19 @@ def _lower(text: str) -> str:
     return text.lower()
 
 
-def _leaf(predicate: Any, schema: Any) -> Optional[_Test]:
+def _lower_ascii(text: str) -> str:
+    if not text.isascii():
+        raise Undecided
+    return text.lower()
+
+
+def _leaf(predicate: Any, schema: Any, comparing: Comparing) -> Optional[_Test]:
     """The test of one fitted core predicate (``core/physical/union_all.py``), or None if only SQL can tell."""
     name, op, target = predicate.field, predicate.op, predicate.value
     kind = _python_type(schema[name])
-    if kind is None:
+    if kind is None or name in comparing.by_sql:
+        return None
+    if kind is str and comparing.by_collation and (op == "between" or op in _ORDER):
         return None
 
     def value_of(row: Row) -> Any:
@@ -122,9 +150,12 @@ def _leaf(predicate: Any, schema: Any) -> Optional[_Test]:
         return None
 
     fold = kind is str and not predicate.case_sensitive and op in CASE_FOLDING_OPS
+    lower = _lower_ascii if comparing.by_collation else _lower
     if fold:
+        if name in comparing.unfolded:
+            return None
         try:
-            target = _lower(target)
+            target = lower(target)
         except Undecided:
             return None
     compare: Callable[[Any, Any], bool]
@@ -141,17 +172,17 @@ def _leaf(predicate: Any, schema: Any) -> Optional[_Test]:
 
     def test(row: Row) -> bool:
         value = value_of(row)
-        return value is not None and compare(_lower(value) if fold else value, target)
+        return value is not None and compare(lower(value) if fold else value, target)
 
     return test
 
 
-def _test(predicate: Any, schema: Any) -> Optional[_Test]:
+def _test(predicate: Any, schema: Any, comparing: Comparing) -> Optional[_Test]:
     if not isinstance(predicate, PredicateGroup):
-        return _leaf(predicate, schema)
+        return _leaf(predicate, schema, comparing)
     parts: List[_Test] = []
     for item in predicate.items:
-        part = _test(item, schema)
+        part = _test(item, schema, comparing)
         if part is None:
             return None
         parts.append(part)
@@ -159,13 +190,13 @@ def _test(predicate: Any, schema: Any) -> Optional[_Test]:
     return lambda row: decide(part(row) for part in parts)
 
 
-def _grant_tests(grant: Any, schema: Any) -> Optional[List[_Test]]:
+def _grant_tests(grant: Any, schema: Any, comparing: Comparing) -> Optional[List[_Test]]:
     """The tests of ``compile_scope_predicate``: equality with the grant's values, coerced by the same code."""
     tests: List[_Test] = []
     for name, values in scope_values(schema, grant).items():
         kind = _python_type(schema[name])
         listed = [v for v in values if v is not None]
-        if kind is None or not all(_comparable(kind, v) for v in listed):
+        if kind is None or name in comparing.by_sql or not all(_comparable(kind, v) for v in listed):
             return None
 
         def allowed(row: Row, name: str = name, kind: type = kind, listed: Sequence[Any] = listed,
@@ -181,22 +212,34 @@ def _grant_tests(grant: Any, schema: Any) -> Optional[List[_Test]]:
     return tests
 
 
-def record_reader(schema: Any, predicates: Sequence[Any], grant: Any, used: Iterable[str]) -> Optional[RecordReader]:
-    """A function giving a row image as the view's SQL sees it, or None for a row outside the view.
+def _fields(predicate: Any) -> Set[str]:
+    if isinstance(predicate, PredicateGroup):
+        return {name for item in predicate.items for name in _fields(item)}
+    return {predicate.field}
+
+
+def record_rules(
+    schema: Any, predicates: Sequence[Any], grant: Any, used: Iterable[str], comparing: Comparing = Comparing()
+) -> RecordRules:
+    """How to read a row image as the view's SQL sees it (None for a row outside the view).
 
     There is no reader if one of the predicates needs SQL, or a column in ``used`` (the view groups by it, or
     aggregates it) has values that Python does not hold as the database does. ``schema`` is the Ibis schema
-    of the table.
+    of the table, and ``comparing`` how its database compares.
     """
-    tests = _grant_tests(grant, schema)
-    kinds = [(name, _python_type(schema[name])) for name in sorted(used)]
-    if tests is None or any(kind is None for _, kind in kinds):
-        return None
+    kinds = [(name, None if name in comparing.by_sql else _python_type(schema[name])) for name in sorted(used)]
+    columns = tuple(name for name, kind in kinds if kind is None)
+    granted = _grant_tests(grant, schema, comparing)
+    tests: List[_Test] = list(granted or ())
+    unknown: Set[str] = set()
     for predicate in predicates:
-        test = _test(predicate, schema)
+        test = _test(predicate, schema, comparing)
         if test is None:
-            return None
-        tests.append(test)
+            unknown |= _fields(predicate)
+        else:
+            tests.append(test)
+    if columns or unknown or granted is None:
+        return RecordRules(None, columns, tuple(sorted(unknown)), granted is None)
     floats = [name for name, dtype in schema.items() if dtype.is_floating()]
     # DuckDB's HUGEINT: a row gives an int where a query gives a decimal.
     huge = [name for name, dtype in schema.items() if dtype.is_decimal() and dtype.scale == 0]
@@ -223,4 +266,4 @@ def record_reader(schema: Any, predicates: Sequence[Any], grant: Any, used: Iter
         except (KeyError, TypeError) as exc:
             raise Undecided from exc
 
-    return read
+    return RecordRules(read)

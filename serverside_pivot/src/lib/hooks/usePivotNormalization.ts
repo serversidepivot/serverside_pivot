@@ -17,7 +17,7 @@ export {
     DATE_GROUP_GRANULARITIES, CUSTOM_CATEGORY_OPERATORS, normalizeCustomCategoryId,
     buildCustomCategoryFieldId, isCustomCategoryField, evaluateCustomDateGroupDimension,
     evaluateCustomNumberGroupDimension, getCustomDimensionFieldId, normalizeCustomCategoryCondition,
-    normalizeCustomDimensionsValue, getCustomDimensionLabel, formatCustomAwareFieldLabel,
+    normalizeCustomDimensionsValue, getCustomDimensionLabel, getReportHeaderLabel, formatCustomAwareFieldLabel,
     evaluateCustomCategoryCondition, evaluateCustomCategoryDimension, applyCustomDimensionsToRows,
     decorateAvailableFieldsWithCustomDimensions,
 } from './normalization/dimensions';
@@ -42,7 +42,7 @@ export {
 } from './normalization/transactions';
 export {
     normalizeReportTopN, normalizeReportNodeValue, convertLegacyLevelsToReportNode,
-    normalizeReportDefValue, collectReportFields, countReportNodes, getReportHeaderLabel,
+    normalizeReportDefValue, collectReportFields, countReportNodes,
     normalizeSavedReportsValue, normalizeActiveReportIdValue,
 } from './normalization/reports';
 export {

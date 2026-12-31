@@ -1501,3 +1501,32 @@ async def test_formula_sorted_virtual_scroll_orders_by_and_totals_the_formula():
     total = next(row for row in rows if row.get("_isTotal"))
     expected_total = 150 / 400  # the formula of the totals (legacy summed the rows: F-FORMULA-TOTALS)
     assert total["formula_1"] == pytest.approx(expected_total)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["measures", "columns"])
+@pytest.mark.parametrize("expanded", [[], [["North"]], True], ids=["closed", "one open", "open"])
+async def test_a_sort_by_a_formula_shows_the_groups_that_are_open(scope, expanded):
+    adapter = create_tanstack_adapter(backend_uri=":memory:")
+    adapter.controller.load_data_from_arrow("sales_data", pa.Table.from_pydict({
+        "region": ["North", "North", "South", "South"], "product": ["a", "b", "a", "b"], "sales": [100, 90, 80, 120],
+    }))
+
+    async def shown(sort: str) -> list:
+        response = await adapter.handle_virtual_scroll_request(TanStackRequest(
+            operation=TanStackOperation.GET_DATA, table="sales_data", filters={}, sorting=[{"id": sort, "desc": True}],
+            grouping=["region", "product"], aggregations=[], totals=True, columns=[
+                {"id": "region"}, {"id": "product"},
+                {"id": "sales_sum", "aggregationField": "sales", "aggregationFn": "sum"},
+                {"id": "double", "formulaExpr": "[sales_sum] * 2" if scope == "columns" else "sales * 2",
+                 "formulaScope": scope, "isFormula": True},
+            ]), 0, 10, expanded, include_grand_total=True)
+        return [(row["_path"], row.get("_rowKey"), row["double"]) for row in response.data]
+
+    rows = await shown("double")
+    assert rows == await shown("sales_sum")
+    groups = {"South": ["South|||b", "South|||a"], "North": ["North|||a", "North|||b"]}
+    opened = groups if expanded is True else [path for path, in expanded]
+    assert [path for path, *_ in rows] == [
+        path for name, below in groups.items() for path in (name, *(below if name in opened else ()))
+    ] + ["__grand_total__"]

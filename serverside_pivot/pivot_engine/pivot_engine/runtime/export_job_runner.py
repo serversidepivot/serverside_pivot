@@ -218,7 +218,8 @@ class ExportJobRunner:
                 content_path, content_type=metadata.get("contentType", "application/octet-stream"),
                 metadata={**self._payload_metadata,
                           **{k: v for k, v in metadata.items() if k not in {"contentPath", "contentLength"}},
-                          "subject": execution.job.subject, "table": execution.job.table,
+                          "subject": execution.job.subject, "table": execution.job.table, "operation": "export",
+                          "right": getattr(execution.context.row_scope, "right", None),
                           "accountingAccountId": execution.job.accounting_account_id,
                           **({"dashSessionSubject": execution.context.session_id}
                              if execution.context.session_id != f"principal:{execution.job.subject}" else {})},

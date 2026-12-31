@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 
-@pytest.mark.parametrize("script", ["frontend_response_queue.cjs", "frontend_row_identity.cjs", "frontend_live_hold.cjs", "frontend_live_explain.cjs", "frontend_client_live_updates.cjs", "frontend_measure_identity.cjs", "frontend_color_scale_contrast.cjs", "frontend_streamlit_live_updates.cjs", "frontend_global_search_debounce.cjs", "frontend_dismiss_shadow_dom.cjs", "frontend_live_stream_controls.cjs", "frontend_live_cells.cjs", "frontend_live_charts.cjs"])
+@pytest.mark.parametrize("script", ["frontend_response_queue.cjs", "frontend_row_identity.cjs", "frontend_live_hold.cjs", "frontend_live_explain.cjs", "frontend_client_live_updates.cjs", "frontend_measure_identity.cjs", "frontend_color_scale_contrast.cjs", "frontend_streamlit_live_updates.cjs", "frontend_global_search_debounce.cjs", "frontend_dismiss_shadow_dom.cjs", "frontend_live_stream_controls.cjs", "frontend_live_cells.cjs", "frontend_live_charts.cjs", "frontend_live_bar.cjs", "frontend_live_connection.cjs", "frontend_report_validation.cjs"])
 def test_frontend_runtime_contract(script):
     node = shutil.which("node")
     if node is None:

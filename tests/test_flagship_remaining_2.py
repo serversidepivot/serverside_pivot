@@ -133,8 +133,7 @@ def test_report_period_schema_sparse_children_other_and_grand_respect_row_scope(
                 for prefix, value in zip(("Q1_", "Q2_", "__RowTotal__"), values)}
     assert_model_values(response.data, expected)
     assert {column["id"] for column in response.col_schema["columns"]} == {column for _, column in expected}
-    assert {kind for kind, _, _ in calls} == {"aggregate", "pivot"}
-    assert len(calls) == 4  # root, child, Other, grand; every one is scoped.
+    assert [kind for kind, _, _ in calls] == ["pivot"] * 3  # root with the grand total, child, Other; each is scoped.
     assert all(kwargs["user"] is user and kwargs["row_scope"] is scope for _, _, kwargs in calls)
     assert all("PRIVATE" not in str(row) for row in response.data)
 

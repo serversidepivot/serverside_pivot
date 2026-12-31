@@ -42,6 +42,8 @@ export interface ServerSideViewportControllerOptions {
     requestVersionRef: React.MutableRefObject<number>;
     latestDataVersionRef: React.MutableRefObject<number>;
     requestUrgentColumnViewportRef?: React.MutableRefObject<((start: number, end: number) => void) | null> | null;
+    /** Called with the number of every request for rows when it starts. */
+    noteRequestRef?: React.MutableRefObject<((version: number) => void) | null> | null;
     coerceTransportNumber: typeof transport.coerceTransportNumber;
     mergeSparseColSchema: typeof transport.mergeSparseColSchema;
     isSparseSchemaRangeLoaded: typeof transport.isSparseSchemaRangeLoaded;
@@ -64,6 +66,7 @@ export const useServerSideViewportController = ({
     requestVersionRef,
     latestDataVersionRef,
     requestUrgentColumnViewportRef = null,
+    noteRequestRef = null,
     coerceTransportNumber,
     mergeSparseColSchema,
     isSparseSchemaRangeLoaded,
@@ -156,6 +159,7 @@ export const useServerSideViewportController = ({
         const isVisiblePendingRequest = normalizedMeta.silent !== true;
         if (Number.isFinite(numericVersion)) {
             pendingRequestVersionsRef.current.add(numericVersion);
+            noteRequestRef?.current?.(numericVersion);
             if (isVisiblePendingRequest) {
                 visiblePendingRequestVersionsRef.current.add(numericVersion);
             }

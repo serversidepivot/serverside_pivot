@@ -77,11 +77,12 @@ const NUMBER_FORMAT_CATEGORY_OPTIONS = [
     { value: 'scientific', label: 'Scientific' },
 ];
 /** @type {any[]} */
-const THEME_ORDER = ['flash', 'dark', 'bloomberg_black', 'bloomberg'];
+const THEME_ORDER = ['flash', 'dark', 'red', 'bloomberg_black', 'bloomberg'];
 /** @type {Record<string, any>} */
 const THEME_LABELS = {
     flash: 'Flash',
     dark: 'Dark',
+    red: 'Red',
     bloomberg_black: 'Bloomberg Black',
     bloomberg: 'Bloomberg',
     light: 'Light',

@@ -1793,6 +1793,7 @@ export function useCoreRuntimeStage(props: any, payloadTransport?: any) {
     stage.setTransportFilterOptionMetaState({});
   }, [stage.serverFilterOptionContextKey, stage.serverSide]);
   stage.filteredData = useFilteredData(stage.customAwareData, stage.filters, stage.serverSide);
+  stage.noteLiveReadRef = useRef(null);
   ({
     cachedColSchema: stage.cachedColSchema,
     colRequestEnd: stage.colRequestEnd,
@@ -1832,6 +1833,7 @@ export function useCoreRuntimeStage(props: any, payloadTransport?: any) {
     colFields: stage.colFields,
     schemaFallbackWidth: stage.defaultColumnWidths.schemaFallback,
     requestVersionRef: stage.requestVersionRef,
+    noteRequestRef: stage.noteLiveReadRef,
     latestDataVersionRef: stage.latestDataVersionRef,
     requestUrgentColumnViewportRef: stage.requestUrgentColumnViewportRef,
     coerceTransportNumber,

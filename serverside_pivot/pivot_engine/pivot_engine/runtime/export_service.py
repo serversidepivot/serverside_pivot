@@ -10,16 +10,16 @@ import os
 import re
 import tempfile
 import zipfile
-from typing import Any, AsyncIterable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, AsyncIterable, Dict, List, Optional, Tuple
 
 from ..types.tanstack import TanStackResponse
-from ..resource_governor import ResourceLease
 from ..export_limits import (
     DEFAULT_EXPORT_MAX_BYTES,
     DEFAULT_EXPORT_MAX_ROWS,
     ExportLimitError,
     ExportLimits,
 )
+from ..export_text import spreadsheet_text
 from .measure_identity import measure_id
 from .models import PivotViewState, first_present
 from . import export_style_helpers
@@ -31,7 +31,6 @@ from .bounded_export import (
     _export_checkpoint,
     _export_tempfile,
     build_paged_export as _build_paged_export,
-    build_streamed_export as _build_streamed_export,
     current_export_write,
 )
 
@@ -95,21 +94,6 @@ class RuntimeExportService:
     ) -> Dict[str, Any]:
         """Spool bounded response pages and reuse the document writers."""
         return await _build_paged_export(self, pages, state, export_request)
-
-    async def build_streamed_export(
-        self,
-        batches: Iterable[Any] | AsyncIterable[Any],
-        state: PivotViewState,
-        export_request: Optional[Dict[str, Any]],
-        *,
-        columns: Optional[List[Dict[str, Any]]] = None,
-        export_lease: Optional[ResourceLease] = None,
-    ) -> Dict[str, Any]:
-        """Write native record batches without retaining the full result."""
-        return await _build_streamed_export(
-            self, batches, state, export_request,
-            columns=columns, export_lease=export_lease,
-        )
 
     @staticmethod
     def _build_export_payload(
@@ -189,11 +173,7 @@ class RuntimeExportService:
                 and not math.isfinite(float(value))
             ):
                 return ""
-            if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
-                # A leading apostrophe is Excel's established literal-text
-                # marker and prevents CSV values from executing as formulas.
-                return "'" + value
-            return value
+            return spreadsheet_text(value)
 
         fd, content_path = _export_tempfile(prefix="pivot_export_", suffix=f".{ext}")
         try:
@@ -526,9 +506,7 @@ class RuntimeExportService:
                 return f'<c r="{ref}"{style_attr}><v>{html.escape(str(value), quote=True)}</v></c>'
             if isinstance(value, bool):
                 return f'<c r="{ref}"{style_attr} t="b"><v>{1 if value else 0}</v></c>'
-            text_value = str(value)
-            if text_value.startswith(("=", "+", "-", "@")):
-                text_value = "'" + text_value
+            text_value = spreadsheet_text(str(value))
             return f'<c r="{ref}"{style_attr} t="inlineStr"><is><t>{_xml_text(text_value)}</t></is></c>'
 
         def _export_field_from_column_id(column_id: Any) -> str:
@@ -894,6 +872,8 @@ class RuntimeExportService:
         state: PivotViewState,
     ) -> List[Dict[str, Any]]:
         """Return export rows shaped like the active layout's visible grid."""
+        if state.view_mode == "report":  # its rows have a label of their own
+            return [{**row, "_id": row["_reportDisplayLabel"]} if "_reportDisplayLabel" in row else row for row in rows]
         if str(getattr(state, "layout_mode", "") or "").strip().lower() != "tabular":
             return rows
 

@@ -322,16 +322,7 @@ class TanStackResponseMapper(FormulaEngineMixin):
                     else:
                         row["_path"] = str(id(row))
 
-        # Apply pivot window functions (% row/% col/% grand total) after hierarchy
-        # metadata is normalized, so grand-total detection is stable.
-        has_window_funcs = any(
-            isinstance(c, dict) and (c.get("windowFn") or c.get("window_fn") or c.get("pivotWindowFn"))
-            for c in (tanstack_request.columns or [])
-        )
-        if has_window_funcs:
-            self._apply_pivot_window_functions(rows, tanstack_request)
-
-        # Apply formula columns (post-aggregation calculated fields) after window functions.
+        # Apply formula columns (post-aggregation calculated fields).
         formula_ids = {c["id"] for c in tanstack_request.columns if c.get("isFormula")}
         has_formulas = bool(formula_ids) or any(
             isinstance(c, dict) and FormulaEngineMixin._is_measure_formula_column(c)

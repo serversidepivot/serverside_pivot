@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Set
 
 from .authority.level_binding import binding
 from .cache import CacheManager, key_for
@@ -38,6 +38,9 @@ class CatalogStore:
         # knows when it goes stale: its own writes (DuckDB), or an expiry (Oracle, ``refresh_oracle_dataset``).
         self.keeps = level_tables(backend) or getattr(backend, "name", "") == "oracle"
         self.generation = 0  # every invalidation, of one dataset or all: guards publishing (``get``)
+
+    def datasets(self) -> Set[str]:
+        return self.cache.datasets("catalog")
 
     def invalidate(self, dataset: Optional[str] = None) -> None:
         with self.lock:
@@ -129,5 +132,5 @@ class CatalogStore:
 
 
 def catalog_meaning(query: PivotQuery) -> PivotQuery:
-    return replace(query, rows=(), expanded=None, collapsed=frozenset(), window=Window(), column_members=(), sort=(),
-                   measure_filters=(), subtotals="before", ragged=None)
+    return replace(query.in_plain_values(), rows=(), expanded=None, collapsed=frozenset(), window=Window(),
+                   column_members=(), sort=(), measure_filters=(), subtotals="before", ragged=None)

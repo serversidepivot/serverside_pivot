@@ -24,24 +24,27 @@ from contextlib import nullcontext
 from dataclasses import is_dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 from urllib.parse import unquote
 
 from ..core.authority.verifier import verify_scoped
 from ..core.exec import (
-    column_members, detail, distinct_values, execute, materialize, measure_expr, record_predicate,
-    record_predicates, records,
+    column_members, detail, distinct_values, execute, fitted, materialize, measure_expr, pivot_records,
+    record_predicate, records,
 )
 from ..core.identity import CanonicalPathCodec, ExactCDCStateError
 from ..core.ir import (
-    FORMULA_AGG, MEMBER_AGG, Category, ColumnOrder, Expr, CategoryRule, DerivedMeasure, DetailQuery, DistinctQuery, MeasureFilter, to_wire, MeasureRef, PivotQuery, Predicate, PredicateGroup, Ragged, SortKey, Unpivot, UnpivotMember, Window,
+    FORMULA_AGG, MEMBER_AGG, Category, ColumnOrder, Expr, CategoryRule, DerivedMeasure, DetailQuery, DistinctQuery, MeasureFilter, to_wire, MeasureRef, PivotQuery, Predicate, PredicateGroup, Ragged, SortKey, Unpivot, UnpivotMember, Window, yields_number,
 )
 from ..core.literals import parse_float
 from ..core.registry import type_family
 from ..core.rejection import RequestRejected
 from ..core.temporal import parse_date, parse_timestamp
-from .core_planning import HIDDEN, plan_row_sort, plan_window
+from ..types.pivot_spec import PivotConfig, sort_rules
+from .core_planning import HIDDEN, CellSort, plan_row_sort, plan_window
 from .core_projection import _legacy_row, _legacy_rows_and_color_stats, _value_projection
+from .filters import operator_of
+from .request_mapper import row_sort
 
 __all__ = ["CoreUnsupported", "core_drill_through", "core_hierarchy_view", "core_unique_values",
            "legacy_column_key", "spec_to_query"]
@@ -57,30 +60,12 @@ _AGG = {
     "first": "first", "last": "last",  # REQ-AGG-008: need an order field (the IR rejects one without)
     "array_agg": "array_agg",  # REQ-AGG-009: a series ordered by its order field, else by value
 }
-_OPS = {
-    "=": "=", "!=": "!=", "<": "<", "<=": "<=", ">": ">", ">=": ">=", "in": "in", "not in": "not_in",
-    "not_in": "not_in", "between": "between", "contains": "contains", "not_contains": "not_contains",
-    "starts_with": "starts_with", "ends_with": "ends_with", "is_null": "is_null", "is_not_null": "is_not_null",
-    "is_empty": "is_empty", "is_not_empty": "is_not_empty",
-    # The edge vocabulary (TanStack / spec API spellings) of the same operators.
-    "==": "=", "eq": "=", "equals": "=", "ne": "!=", "neq": "!=", "not_equals": "!=", "<>": "!=",
-    "lt": "<", "lte": "<=", "gt": ">", "gte": ">=", "startswith": "starts_with", "endswith": "ends_with",
-    "notcontains": "not_contains", "notin": "not_in",
-}
 _MEASURE_FILTER_OPS = {"=", "!=", "<", "<=", ">", ">="}
-
-
-def _op(f: Mapping[str, Any]) -> Optional[str]:
-    """The core operator of a spec filter (case-insensitive), None if unknown."""
-    raw = str(f.get("op") or f.get("operator") or "=").strip()
-    return _OPS.get(raw) or _OPS.get(raw.lower())
 
 
 class CoreUnsupported(RequestRejected):
     """The request uses features the semantic core does not express: a typed client error
     (``unsupported_query``), never a fallback to another engine."""
-
-    code = "unsupported_query"
 
     def __init__(self, reasons: Sequence[str]) -> None:
         self.reasons: Tuple[str, ...] = tuple(sorted(set(reasons)))
@@ -88,6 +73,10 @@ class CoreUnsupported(RequestRejected):
 
 
 # --------------------------------------------------------------------- values
+
+
+_IN_WORDS = {"integer": "an integer", "floating": "a number", "decimal": "a number", "date": "a date",
+             "timestamp": "a date and time"}
 
 
 def _coerce(value: Any, family: str) -> Any:
@@ -107,13 +96,27 @@ def _coerce(value: Any, family: str) -> Any:
         if family == "timestamp":
             return parse_timestamp(text)
     except (ValueError, InvalidOperation):
-        raise CoreUnsupported([f"value {value!r} is not a {family}"]) from None
+        raise CoreUnsupported([f"value {value!r} is not {_IN_WORDS[family]}"]) from None
     if family == "boolean" and text.lower() in {"true", "false"}:
         return text.lower() == "true"
     return value
 
 
 # --------------------------------------------------------------------- filters
+
+
+def _filter_value(value: Any, family: str) -> Any:
+    """A filter value as one of the column's family, where only one is meant: ``"5"`` or ``True`` for a number,
+    ``5`` for a text, ``1`` for a boolean. Integers compare with any number, ``"2.5"`` too."""
+    if isinstance(value, (bool, int, float, Decimal)):
+        if family == "string":
+            return str(value).lower() if isinstance(value, bool) else str(value)
+        if family in {"integer", "floating", "decimal"}:
+            return int(value) if isinstance(value, bool) else value
+        return bool(value) if family == "boolean" and value in (0, 1) else value
+    if family == "boolean" and value in ("0", "1"):
+        return value == "1"
+    return _coerce(value, "decimal" if family == "integer" else family)
 
 
 def _flatten_fields(f: Mapping[str, Any]) -> List[str]:
@@ -138,22 +141,23 @@ def _dimension_filter(f: Mapping[str, Any], families: Mapping[str, str], reasons
     if field not in families:
         reasons.append(f"filter on unknown field {field!r}")
         return None
-    op = _op(f)
+    op = operator_of(f)
     if op is None:
         reasons.append(f"filter operator {f.get('op') or f.get('operator')!r}")
         return None
     family = families[field]
     value = f.get("value")
     if op in {"in", "not_in"}:
-        value = tuple(_coerce(v, family) for v in (value if isinstance(value, (list, tuple, set)) else [value]))
+        value = tuple(_filter_value(v, family) for v in (value if isinstance(value, (list, tuple, set)) else [value]))
     elif op == "between":
         if not (isinstance(value, (list, tuple)) and len(value) == 2):
             reasons.append("between without [low, high]")
             return None
-        value = (_coerce(value[0], family), _coerce(value[1], family))
-    elif op not in {"is_null", "is_not_null", "is_empty", "is_not_empty", "contains", "not_contains", "starts_with",
-                    "ends_with"}:
-        value = _coerce(value, family)
+        value = (_filter_value(value[0], family), _filter_value(value[1], family))
+    elif op in {"is_null", "is_not_null", "is_empty", "is_not_empty"}:
+        value = None  # these compare with nothing
+    elif op not in {"contains", "not_contains", "starts_with", "ends_with"}:
+        value = _filter_value(value, family)
     return Predicate(str(field), op, value, bool(f.get("caseSensitive", False)))
 
 
@@ -189,7 +193,7 @@ def _filters(spec: Any, aliases: FrozenSet[str], families: Mapping[str, str], de
                 if mapped is not None:
                     rows.append(mapped)
             for term in terms:
-                op = _op(term) or str(term.get("op"))
+                op = operator_of(term) or str(term.get("op"))
                 if op not in _MEASURE_FILTER_OPS or depth == 0:
                     reasons.append(f"measure filter {term.get('op')!r}" if depth else "measure filter without row levels")
                     continue
@@ -441,7 +445,7 @@ def _measure_axis(spec: Any, families: Dict[str, str], reasons: List[str]) -> Op
         columns.append(label)  # the label is the innermost column dimension unless placed
     if not on_columns and label not in rows and not getattr(spec, "_measure_axis_exact_layout", False):
         rows.append(label)  # legacy appends a missing label level
-    sort = list(spec.sort if isinstance(spec.sort, list) else ([spec.sort] if spec.sort else []))
+    sort = sort_rules(spec)
     if label in rows and not any(isinstance(s, Mapping) and (s.get("field") == label or s.get("sortKeyField") == key)
                                  for s in sort):
         sort.append({"field": label, "order": "asc", "sortKeyField": key})  # members in their order
@@ -532,12 +536,13 @@ def _ragged(spec: Any, rows: Sequence[str], families: Dict[str, str], subtotals:
 
 
 _WINDOWS = {"rank": "rank", "dense_rank": "dense_rank", "cumulative": "cumulative", "running_avg": "moving_avg",
-            "moving_avg": "moving_avg", "percent_of_total": "percent_of_total", "percent_of_parent": "percent_of_parent",
-            "percent_of_grand_total": "percent_of_total"}
+            "moving_avg": "moving_avg", "percent_of_parent": "percent_of_parent"}
 
 
-def _measures(spec: Any, reasons: List[str]) -> Tuple[List[MeasureRef], List[DerivedMeasure]]:
-    """Base measures plus derived ones (ratios, window measures over a hidden base measure)."""
+def _measures(spec: Any, families: Mapping[str, str],
+              reasons: List[str]) -> Tuple[List[MeasureRef], List[DerivedMeasure]]:
+    """Base measures, those shown as a share of a total among them (REQ-AGG-011), plus derived ones (ratios,
+    window measures over a hidden base measure)."""
     base: List[MeasureRef] = []
     derived: List[DerivedMeasure] = []
     ratios = []
@@ -548,11 +553,17 @@ def _measures(spec: Any, reasons: List[str]) -> Tuple[List[MeasureRef], List[Der
         func = getattr(m, "window_func", None)
         if func:
             name = _WINDOWS.get(str(func).strip().lower())
-            if name is None:
+            if name is None and m.share is None:
                 reasons.append(f"window function {func!r}")
                 continue
             if getattr(m, "window_group_by", None) is not None or getattr(m, "window_order_by", None):
                 reasons.append("window partition or order override")
+                continue
+            if name is None:
+                ref = _measure(m, reasons)
+                if ref is not None:  # a text or a date has no share: it is shown as it is
+                    is_number = yields_number(ref.alias, (ref,), families)
+                    base.append(replace(ref, share=m.share) if is_number else ref)
                 continue
             ref = _measure(m, reasons, alias=HIDDEN + str(m.alias))
             if ref is None:
@@ -778,7 +789,7 @@ _PIVOT_CONFIG_FIELDS = {"enabled", "top_n", "order_by_measure", "include_totals_
                         "materialized_column_values",
                         "null_column_label"}  # display only; cell keys use the legacy key
 _SORT_KEYS = {"field", "order", "sortType", "absoluteSort", "nulls", "semanticType", "semantic", "sortSemantic",
-              "sortKeyField"}
+              "sortKeyField", "semanticImplied"}
 _FILTER_KEYS = {"field", "op", "value", "caseSensitive", "conditions"}
 
 
@@ -837,7 +848,7 @@ def spec_to_query(spec: Any, target_paths: Any, schema: Mapping[str, Any], *, st
         _uninterpreted(m, frozenset(_MEASURE_FIELDS), "measure", reasons)
     for f in spec.filters or []:
         _unknown_keys(f, reasons)
-    for s in (spec.sort if isinstance(spec.sort, list) else ([spec.sort] if spec.sort else [])):
+    for s in sort_rules(spec):
         extra = set(s) - _SORT_KEYS if isinstance(s, Mapping) else {"<not a mapping>"}
         if extra:
             reasons.append(f"sort keys {sorted(extra)}")
@@ -870,13 +881,13 @@ def spec_to_query(spec: Any, target_paths: Any, schema: Mapping[str, Any], *, st
         reasons.append("spec offset")
 
     rows = axis["rows"] if axis else [str(r) for r in spec.rows or []]
-    measures, derived = (axis["measures"], []) if axis else _measures(spec, reasons)
+    measures, derived = (axis["measures"], []) if axis else _measures(spec, families, reasons)
     if axis and getattr(spec, "formulas", None):
         reasons.append("measure formula with a measure axis")
     elif not axis:
         measures = [*measures, *_formulas(spec, measures, derived, reasons)]
     ragged = None
-    raw_sort = axis["sort"] if axis else (spec.sort if isinstance(spec.sort, list) else ([spec.sort] if spec.sort else []))
+    raw_sort = axis["sort"] if axis else sort_rules(spec)
     if getattr(spec, "group_allow_unbalanced", False):  # REQ-DIM-005
         ragged = _ragged(spec, rows, families, subtotals, axis, reasons)
         if ragged is not None:
@@ -1284,6 +1295,9 @@ def core_locked_call(controller: Any, table: Any, fn: Callable[[], Any]) -> Any:
     from ..core.physical.level_tables import controller_read
     from ..core.physical.oracle_parameters import dataset_binds, oracle_cte_modes
 
+    follow_changes = getattr(controller, "follow_changes", None)
+    if callable(follow_changes):
+        follow_changes()  # the stores that a read uses are caches too
     lock_for = getattr(controller, "_execution_lock_for_table", None)
     lock = lock_for(table) if lock_for is not None else None
     # Only the outermost acquisition can be fully released for another
@@ -1428,7 +1442,7 @@ def row_key_members(key: str) -> Tuple[Any, ...]:
         raise CoreUnsupported(["malformed canonical row key"]) from None
 
 
-def _spells(text: str, member: Any) -> bool:
+def spells(text: str, member: Any) -> bool:
     """Whether ``text`` is a spelling of the typed ``member`` ("1", "1.0" and "1.00" all spell 1)."""
     try:
         if isinstance(member, bool):
@@ -1463,7 +1477,7 @@ def row_key_shows(members: Sequence[Any], display: str) -> bool:
             else:
                 stop = display.find("|||", start)
                 stop = len(display) if stop < 0 else stop
-                if _spells(display[start:stop], member):
+                if spells(display[start:stop], member):
                     ends.add(stop)
     return len(display) in ends
 
@@ -1531,17 +1545,18 @@ def core_drill_through(resolve: Callable[[str], Any], spec: Any, extra_filters: 
     return {"rows": table.to_pylist(), "total_rows": total}
 
 
-# --------------------------------------------------------------------- record-level reads (live aggregation)
+# --------------------------------------------------------------------- record-level reads
 
 
-def _record_query(schema: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> DetailQuery:
-    """The core query for the E0 records of ``spec`` (its categories, then ``filters``).
+def core_records(relation: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> Any:
+    """The E0 records of ``spec`` (its categories, then ``filters``) as an unmaterialized relation, for a tree
+    of records.
 
     Filters on measure aliases are post-aggregation and do not select records.  Every other filter must
     map exactly onto the core: an unmappable one (a row-scope filter, for instance) is an error, never a
     silently wider record set (REQ-SEC-001).
     """
-    families = {name: type_family(dtype) for name, dtype in schema.items()}
+    families = {name: type_family(dtype) for name, dtype in relation.schema().items()}
     reasons: List[str] = []
     categories = _categories(spec, families, reasons)
     aliases = frozenset(str(m.alias) for m in spec.measures or [])
@@ -1554,17 +1569,94 @@ def _record_query(schema: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) 
             mapped.append(item)
     if reasons:
         raise CoreUnsupported(reasons)
-    return DetailQuery(dataset=str(spec.table), filters=tuple(mapped), categories=categories)
+    query = DetailQuery(dataset=str(spec.table), filters=tuple(mapped), categories=categories)
+    return records(query, lambda _name: relation)
 
 
-def core_records(relation: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> Any:
-    """The E0 records of ``spec`` under ``filters`` as an unmaterialized relation."""
-    return records(_record_query(relation.schema(), spec, filters), lambda _name: relation)
+def view_query(spec: Any, schema: Any, target_paths: Any = None,
+               cell_sorts: Optional[List[CellSort]] = None) -> PivotQuery:
+    """What the main table reads for a live view, fitted to ``schema``, or the refusal that the table gives.
+
+    A live specification has everything that the table shows among its measures. The formulas over displayed
+    columns, which the adapter computes after the core, are left out here. A condition on one measure, which
+    only a live view has, is checked like a filter.
+    """
+    families = {name: type_family(dtype) for name, dtype in schema.items()}
+    reasons: List[str] = []
+    measures: List[Any] = []
+    formulas = list(spec.formulas or ())
+    conditions: List[Any] = []
+    for m in spec.measures or []:
+        if str(m.agg or "sum").strip().lower() == FORMULA_AGG:
+            if m.formula_scope != "columns":
+                formulas.append({"id": m.alias, "expr": m.expression})
+            continue
+        if m.filter_condition:
+            conditions.append(_dimension_filter(m.filter_condition, families, reasons))
+            if conditions[-1] is None and not reasons:
+                reasons.append("empty filter")
+        measures.append(replace(m, filter_condition=None))
+    if reasons:
+        raise CoreUnsupported(reasons)
+    for condition in conditions:
+        DetailQuery(str(spec.table), filters=(condition,)).validate(families)
+    # A view with column fields shows pivot columns; server code does not have to say so.
+    config = replace(spec.pivot_config or PivotConfig(), enabled=True)
+    shown = replace(spec, measures=measures, formulas=formulas, pivot_config=config)
+    return fitted(spec_to_query(shown, target_paths, schema, cell_sorts=[] if cell_sorts is None else cell_sorts), schema)
 
 
-def core_record_predicates(schema: Any, spec: Any, filters: Sequence[Mapping[str, Any]]) -> Tuple[Any, ...]:
-    """The row filters that :func:`core_records` applies, as fitted core predicates."""
-    return record_predicates(_record_query(schema, spec, filters), schema)
+class RowOrder(NamedTuple):
+    """One of the keys that a viewer orders the groups below another one by."""
+
+    key: SortKey
+    column: Optional[str] = None  # the pivot column whose cells it reads; None for a row field or a row total
+    share: Optional[str] = None  # what its measure is shown as a share of (REQ-SORT-007)
+
+
+class ViewOrder(NamedTuple):
+    """How a viewer arranges the groups of a live view, by the rules of the main table."""
+
+    sort: Tuple[RowOrder, ...] = ()
+    expanded: Optional[FrozenSet[Tuple[Any, ...]]] = None  # the open groups by their members; None for all of them
+    collapsed: FrozenSet[Tuple[Any, ...]] = frozenset()  # of all of them, those that are closed
+    subtotals: str = "before"  # where the row of a group stands (``TanStackRequest.subtotal_position``)
+
+    @property
+    def has_subtotals(self) -> bool:
+        """False if only the deepest groups and the grand total have a row."""
+        return self.subtotals != "none"
+
+
+def view_order(spec: Any, schema: Any, *, sort: Sequence[Mapping[str, Any]] = (),
+               expanded: Optional[Sequence[str]] = None, collapsed: Sequence[str] = (),
+               subtotals: str = "before") -> ViewOrder:
+    """The order of a live view for the ``sort`` of an interface, with its ``expanded`` groups by the paths of their
+    rows: all of them without any, but those of ``collapsed``. In a layout without rows to open, each group is open.
+    What the main table refuses is refused."""
+    def path(key: str) -> List[str]:
+        return [key] if key.startswith(GRID_PATH_PREFIX) else key.split("|||")
+
+    opened = [path(key) for key in expanded] if expanded is not None else [
+        [ALL_EXPANDED], *(["__COLLAPSED__", *path(key)] for key in collapsed)]
+    rules = row_sort(
+        sort, grouping=spec.rows or [], custom_dimensions=spec.custom_dimensions,
+        column_formulas=[m.alias for m in spec.measures or [] if m.formula_scope == "columns"])
+    cells: List[CellSort] = []
+    query = view_query(replace(spec, sort=rules), schema, opened, cells)
+    shares = query.shares()
+    keys = [RowOrder(key, share=shares.get(key.field)) for key in query.sort]
+    for inserted, (position, column, alias, desc, absolute, nulls_first) in enumerate(cells):
+        keys.insert(position + inserted, RowOrder(
+            SortKey(alias, desc, absolute, nulls_first=nulls_first), column, shares.get(alias)))
+    if subtotals != "before":
+        return ViewOrder(tuple(keys), subtotals=subtotals)
+    return ViewOrder(tuple(keys), query.expanded, query.collapsed)
+
+
+def view_records(relation: Any, spec: Any) -> Any:
+    """The records that the groups of a live view are made of, as an unmaterialized relation."""
+    return pivot_records(view_query(spec, relation.schema()), lambda _name: relation)
 
 
 def core_record_filter(relation: Any, f: Mapping[str, Any]) -> Any:
@@ -1574,8 +1666,8 @@ def core_record_filter(relation: Any, f: Mapping[str, Any]) -> Any:
     item = _dimension_filter(f, families, reasons)
     if reasons or item is None:
         raise CoreUnsupported(reasons or ["empty filter"])
-    query = DetailQuery(dataset="records", filters=(item,))
-    return record_predicate(relation, record_predicates(query, relation.schema())[0])
+    query = fitted(DetailQuery(dataset="records", filters=(item,)), relation.schema())
+    return record_predicate(relation, query.filters[0])
 
 
 def core_measure_expr(relation: Any, m: Any) -> Any:

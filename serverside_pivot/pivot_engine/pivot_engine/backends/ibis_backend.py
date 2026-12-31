@@ -10,13 +10,13 @@ Features:
 - Database-agnostic operations and cloud capability descriptors
 """
 
-from typing import Any, Callable, List, Dict, Optional, Union
+from typing import Any, Callable, ContextManager, List, Dict, Optional, Union
 import asyncio
 import itertools
 import os
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 try:
     import ibis
@@ -42,9 +42,10 @@ from pivot_engine.backends.duckdb_backend import (
 )
 from pivot_engine.resource_governor import ResourceLimits
 from ..core.authority.scope import run_in_executor_scoped
-from ..core.connection import exclusive, lookup, once_more, prepare, read, read_batches
+from ..core.connection import closing, exclusive, lookup, once_more, prepare, read, read_batches, using
 from ..core.exec import compiled_sql
 from ..core.postgres import is_postgres, reopenable, statement_timed_out
+from ..core.sqlite import is_sqlite, remember_files
 from ..core.results import ExactArrowData
 from pivot_engine.backends.execution import (
     CancellationUnavailableError,
@@ -230,6 +231,7 @@ class IbisBackend:
             raise ImportError("ibis package required. Install: pip install ibis-framework")
 
         self.con = connection
+        self._opened_con = False
         self.connection_uri = connection_uri
         self.resource_limits = resource_limits or ResourceLimits.from_environment()
         resolved_memory_limit = _resolve_duckdb_memory_limit(memory_limit, self.resource_limits)
@@ -237,7 +239,10 @@ class IbisBackend:
         # Support for different database backends based on URI
         if connection_uri:
             self.con = _connect_ibis_uri(connection_uri, **connection_kwargs)
+            self._opened_con = True
             reopenable(self.con)
+        if is_sqlite(self.con):
+            remember_files(self.con)
 
         # Reconcile and apply the policy only for DuckDB. Other Ibis dialects
         # must not receive a DuckDB-specific SET statement, but callers still
@@ -452,7 +457,19 @@ class IbisBackend:
         execution: DatabaseExecution,
     ) -> Any:
         """Compile and execute Ibis DuckDB work on one cancellable cursor."""
-        if self._duckdb_pool is None:
+        with using(self.con) as use:
+            return self._execute_on_a_lease(use, query, params, return_arrow, execution)
+
+    def _execute_on_a_lease(
+        self,
+        use: Any,
+        query: Union[Dict[str, Any], str],
+        params: Optional[List[Any]],
+        return_arrow: bool,
+        execution: DatabaseExecution,
+    ) -> Any:
+        pool = self._duckdb_pool
+        if pool is None:
             raise RuntimeError("Ibis DuckDB execution requires an initialized connection pool.")
         lease = None
         discard = False
@@ -475,7 +492,7 @@ class IbisBackend:
             else:
                 raise ValueError("Query must contain an ibis_expr or SQL string.")
 
-            lease = self._duckdb_pool.checkout()
+            lease = use.cursor = pool.checkout()
             execution.attach_lease(lease)
             if execution.cancellation_requested:
                 raise QueryCancelledError()
@@ -523,8 +540,9 @@ class IbisBackend:
                         except Exception:  # noqa: BLE001 - a lease that cannot unregister is retired
                             discard = True
                     execution.release_lease()
+                    use.may_close()
                     discard = discard or execution.cancel_error is not None
-                    retained = self._duckdb_pool.checkin(lease, discard=discard)
+                    retained = pool.checkin(lease, discard=discard)
                     self._record_lease_disposition(execution, retained)
             finally:
                 execution.finish()
@@ -681,7 +699,7 @@ class IbisBackend:
 
     def _execute_oracle_statement(self, expr: Any, execution: DatabaseExecution) -> Any:
         from ..core.physical.oracle_parameters import compile_statement
-        from ..core.physical.fetch import oracle_to_pyarrow, to_pyarrow
+        from ..core.physical.fetch import oracle_to_pyarrow
         from ibis.expr.operations import InMemoryTable
 
         pool = self._oracle_pool
@@ -691,7 +709,7 @@ class IbisBackend:
             if any(source is not self.con for source in sources) or expr.op().find(InMemoryTable):
                 # A registered expression may belong to a different backend or require
                 # session-local staging. Its established execution path owns that state.
-                return to_pyarrow(expr)
+                return read(expr)
             statement = compile_statement(expr)
             if execution.cancellation_requested:
                 raise QueryCancelledError()
@@ -955,7 +973,7 @@ class IbisBackend:
         if not sql:
             raise ValueError("A SQL query is required for bounded record batches")
 
-        with self._duckdb_pool.get_connection() as lease:
+        with self._reading_lease() as lease:
             result = lease.execute(sql, params) if params else lease.execute(sql)
             reader_factory = getattr(result, "fetch_record_batch", None)
             if callable(reader_factory):
@@ -979,6 +997,15 @@ class IbisBackend:
                     max_batch_bytes=max_batch_bytes,
                     max_batch_rows=max_batch_rows,
                 )
+
+    @contextmanager
+    def _reading_lease(self):
+        with using(self.con) as use, self._duckdb_pool.get_connection() as lease:
+            use.cursor = lease
+            try:
+                yield lease
+            finally:
+                use.may_close()
 
     def register_arrow_dataset(
         self,
@@ -1097,9 +1124,9 @@ class IbisBackend:
         )
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, committing: Callable[[], ContextManager[Any]] = nullcontext):
         """
-        Context manager for transactions.
+        Context manager for transactions. ``committing()`` is entered around the COMMIT alone.
 
         Backends that cannot execute transaction-control SQL must fail explicitly
         instead of silently yielding without BEGIN/COMMIT/ROLLBACK protection.
@@ -1109,7 +1136,8 @@ class IbisBackend:
             once_more(self.con, lambda: self._execute_transaction_sql("BEGIN TRANSACTION"))
             try:
                 yield
-                self._execute_transaction_sql("COMMIT")
+                with committing():
+                    self._execute_transaction_sql("COMMIT")
             except BaseException:
                 self._execute_transaction_sql("ROLLBACK")
                 raise
@@ -1118,6 +1146,20 @@ class IbisBackend:
         """Close database connection"""
         if not hasattr(self, "con"):
             return
+        self._close_pools()
+        if self.con is not None:
+            try:
+                close = getattr(self.con, "close", None)
+                if not callable(close):
+                    close = getattr(getattr(self.con, "con", None), "close", None)
+                if callable(close):
+                    with closing(self.con) as is_at_rest:
+                        if is_at_rest:
+                            close()
+            finally:
+                self.con = None
+
+    def _close_pools(self) -> None:
         pool = getattr(self, "_duckdb_pool", None)
         if pool is not None:
             pool.close()
@@ -1127,15 +1169,6 @@ class IbisBackend:
             self._oracle_pool = None
             if self._owns_oracle_pool:
                 oracle_pool.close(force=True)
-        if self.con is not None:
-            try:
-                close = getattr(self.con, "close", None)
-                if not callable(close):
-                    close = getattr(getattr(self.con, "con", None), "close", None)
-                if callable(close):
-                    close()
-            finally:
-                self.con = None
 
     def __enter__(self):
         return self
@@ -1144,6 +1177,8 @@ class IbisBackend:
         self.close()
 
     def __del__(self):
-        """Cleanup on deletion"""
-        if hasattr(self, 'close'):
+        """Cleanup on deletion. A connection that somebody else opened stays open: they can have tables on it."""
+        if getattr(self, "_opened_con", False):
             self.close()
+        else:
+            self._close_pools()

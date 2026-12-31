@@ -2380,6 +2380,11 @@
       "default": null,
       "kind": "positional_or_keyword",
       "name": "close_drill_id"
+     },
+     {
+      "default": null,
+      "kind": "positional_or_keyword",
+      "name": "tables"
      }
     ],
     "fields": [
@@ -2387,7 +2392,8 @@
      "drill_store_id",
      "drill_modal_id",
      "drill_table_id",
-     "close_drill_id"
+     "close_drill_id",
+     "tables"
     ],
     "type": "class"
    },
@@ -3532,6 +3538,57 @@
      }
     ],
     "methods": {
+     "configure_live": [
+      {
+       "kind": "positional_or_keyword",
+       "name": "table"
+      },
+      {
+       "default": "auto",
+       "kind": "keyword_only",
+       "name": "mode"
+      },
+      {
+       "default": 5,
+       "kind": "keyword_only",
+       "name": "refresh_interval"
+      },
+      {
+       "default": 60,
+       "kind": "keyword_only",
+       "name": "max_staleness"
+      },
+      {
+       "default": null,
+       "kind": "keyword_only",
+       "name": "change_token"
+      },
+      {
+       "default": null,
+       "kind": "keyword_only",
+       "name": "max_concurrent_reads"
+      },
+      {
+       "default": null,
+       "kind": "keyword_only",
+       "name": "max_reads_per_minute"
+      }
+     ],
+     "explain_live": [
+      {
+       "kind": "positional_or_keyword",
+       "name": "table"
+      },
+      {
+       "kind": "positional_or_keyword",
+       "name": "pivot_spec"
+      },
+      {
+       "default": null,
+       "kind": "keyword_only",
+       "name": "row_scope"
+      }
+     ],
      "load_data": [
       {
        "kind": "positional_or_keyword",
@@ -3540,6 +3597,12 @@
       {
        "kind": "positional_or_keyword",
        "name": "table_name"
+      }
+     ],
+     "notify_changed": [
+      {
+       "kind": "positional_or_keyword",
+       "name": "table"
       }
      ],
      "push_stream_changes": [
@@ -3694,6 +3757,11 @@
       "default": null,
       "kind": "positional_or_keyword",
       "name": "locate_path"
+     },
+     {
+      "default": null,
+      "kind": "positional_or_keyword",
+      "name": "columns_of"
      }
     ],
     "fields": [
@@ -3722,7 +3790,8 @@
      "layout_manifest",
      "pinned_column_ids",
      "include_source_rows",
-     "locate_path"
+     "locate_path",
+     "columns_of"
     ],
     "type": "class"
    },
@@ -3901,6 +3970,11 @@
       "default": null,
       "kind": "keyword_only",
       "name": "require_dataset_authorization"
+     },
+     {
+      "default": null,
+      "kind": "keyword_only",
+      "name": "tables"
      }
     ],
     "type": "function"
@@ -3953,6 +4027,11 @@
       "default": null,
       "kind": "keyword_only",
       "name": "dev_unauthenticated"
+     },
+     {
+      "default": null,
+      "kind": "keyword_only",
+      "name": "tables"
      }
     ],
     "type": "function"
@@ -4226,6 +4305,11 @@
       "default": null,
       "kind": "positional_or_keyword",
       "name": "close_drill_id"
+     },
+     {
+      "default": null,
+      "kind": "positional_or_keyword",
+      "name": "tables"
      }
     ],
     "fields": [
@@ -4233,7 +4317,8 @@
      "drill_store_id",
      "drill_modal_id",
      "drill_table_id",
-     "close_drill_id"
+     "close_drill_id",
+     "tables"
     ],
     "type": "class"
    },
@@ -5530,6 +5615,11 @@
       "default": null,
       "kind": "keyword_only",
       "name": "require_dataset_authorization"
+     },
+     {
+      "default": null,
+      "kind": "keyword_only",
+      "name": "tables"
      }
     ],
     "type": "function"

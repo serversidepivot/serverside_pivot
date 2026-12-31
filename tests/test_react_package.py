@@ -68,6 +68,7 @@ def test_react_package_exports_themes_and_typescript_interfaces():
     assert "bloomblerg" not in styles_js
     assert "bloomberg_black: 'Bloomberg Black'" in appbar_js
     assert "bloomberg: 'Bloomberg'" in appbar_js
+    assert "red: 'Red'" in appbar_js
     assert "blooomberg" not in appbar_js
     assert "bloomblerg" not in appbar_js
 
@@ -107,6 +108,7 @@ def test_react_package_exports_themes_and_typescript_interfaces():
         assert "theme?: PivotThemeName;" in domains_d_ts
         assert "namespace bloomberg {" in styles_d_ts
         assert "namespace bloomberg_black {" in styles_d_ts
+        assert "namespace red {" in styles_d_ts
 
 
 def test_streamlit_mounts_the_shared_react_entry_not_a_second_workspace():

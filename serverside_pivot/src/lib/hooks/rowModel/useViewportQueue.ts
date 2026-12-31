@@ -5,6 +5,8 @@ import type { ResolvedRowOptions } from './options';
 import { getUrgentJumpRowOverscan, VIEWPORT_FAST_COLUMN_DEBOUNCE_MS } from './shared';
 
 export interface ViewportRefreshOptions {
+    /** Ask for the columns too: there may be new ones. */
+    withSchema?: boolean;
     retry?: {
         windowSeq: number;
         stateEpoch: number;
@@ -274,7 +276,7 @@ export function useViewportQueue(
             overrideColStart,
             overrideColEnd,
             Date.now(),
-            { silent: !retryIsCurrent, allowRetry: retryIsCurrent }
+            { silent: !retryIsCurrent, allowRetry: retryIsCurrent, withSchema: options.withSchema }
         );
     }, [
         blockSize,

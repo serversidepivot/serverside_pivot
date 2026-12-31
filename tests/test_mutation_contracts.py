@@ -18,7 +18,8 @@ async def test_executor_only_needs_the_mutation_contract():
     events = []
 
     @contextmanager
-    def transaction():
+    def transaction(table_name):
+        assert table_name == "sales"
         events.append("begin")
         yield
         events.append("commit")
