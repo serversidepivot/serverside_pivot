@@ -172,7 +172,7 @@ asked = st.query_params.get("view", "").lower()
 first = next((name for name in SHOWCASES if name.lower() == asked), next(iter(SHOWCASES)))
 name = st.session_state.get("view") or first
 view = SHOWCASES[name]
-accent = view["pivot"]["themeOverrides"]["primary"]
+accent = view.get("accent") or view["pivot"]["themeOverrides"]["primary"]
 red, green, blue = (int(accent[place:place + 2], 16) for place in (1, 3, 5))
 # Dark text on a bright accent, white text on a deep one.
 on_accent = "#0F172A" if .299 * red + .587 * green + .114 * blue > 160 else "#FFFFFF"
