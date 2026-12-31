@@ -116,19 +116,6 @@ WHERE joined < .5 + .125 * (year - 2022) * CASE department WHEN 'Engineering' TH
 
 
 ROSE = "#FB7185"
-# The trading view's colours: red surfaces and bars, with losses in amber so red never reads as a loss.
-RED = {
-    "primary": "#FF2E48",
-    "border": "rgba(255,255,255,0.10)", "borderStrong": "rgba(255,255,255,0.17)",
-    "headerBg": "#141213", "headerSubtleBg": "#1A1718", "pageBg": "#0B0A0B", "surfaceBg": "#0C0B0C",
-    "surfaceMuted": "#121011", "surfaceInset": "#181516", "hierarchyBg": "#131112", "background": "#100E0F", "sidebarBg": "#121011",
-    "hover": "#231A1C", "hoverStrong": "#2E1F23", "select": "rgba(255,46,72,0.18)",
-    "sortedHeaderBg": "#2C1218", "sortedHeaderBorder": "#FF2E48", "sortedHeaderText": "#FFC9D0",
-    "totalBg": "#2A1016", "totalBgStrong": "#3A141D", "totalText": "#FFE3E7", "totalTextStrong": "#FFF1F3", "totalBorder": "1px solid rgba(255,46,72,0.45)",
-    "text": "#FAF7F7", "textSec": "#D6CFD0", "textSoft": "#A39A9C",
-    "negativeText": "#FFAE42",
-    "dataBarPositive": "#FF2E48", "dataBarNegative": "#FFAE42", "dataBarOpacity": 0.3,
-}
 
 
 def _sparkline(kind, color):
@@ -138,7 +125,7 @@ def _sparkline(kind, color):
     }
 
 
-def _pivot(*, rows, values, fields, expanded, look, accent, column=None, chart=None, theme="dark", negative=ROSE,
+def _pivot(*, rows, values, fields, expanded, look, accent=None, column=None, chart=None, theme="dark", negative=ROSE,
            **options):
     """Options of ``st_serverside_pivot`` shared by the three views."""
     return {
@@ -161,7 +148,7 @@ def _pivot(*, rows, values, fields, expanded, look, accent, column=None, chart=N
         "themeOverrides": {
             "primary": accent, "dataBarPositive": accent, "dataBarNegative": negative, "dataBarOpacity": 0.3,
             "negativeText": negative,
-        },
+        } if accent else None,
         **options,
         "viewState": {
             # The fields panel is open, so visitors see that they can pivot.
@@ -301,6 +288,7 @@ SHOWCASES = {
         "sql": TRADING,
         "table": "trading",
         "period": "month",
+        "accent": "#FF2E48",  # of the red theme
         "live": start_live_trades,
         "about": "Six months of trades. New ones arrive every second, their cells flash, "
                  "and the panel on the right follows the total P&L.",
@@ -320,7 +308,7 @@ SHOWCASES = {
             ],
             fields=["asset_class", "desk", "instrument", "trader", "month", "pnl", "notional", "trades"],
             expanded={"Equities": True, "Equities|||US technology": True},
-            accent=RED["primary"], themeOverrides=RED,
+            theme="red",
             look={"dataBarsColumns": ["pnl_sum"], "columnDecimalOverrides": {"notional_sum": 1}},
             # Three columns fill the table's width.
             fitToWidth=True,
