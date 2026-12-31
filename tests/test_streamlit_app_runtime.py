@@ -24,9 +24,12 @@ if str(_PACKAGE_ROOT) not in sys.path:
 pytest.importorskip("streamlit", minversion="1.57")
 
 from pivot_engine import create_tanstack_adapter  # noqa: E402
+from pivot_engine.lifecycle import close_all  # noqa: E402
 from pivot_engine.runtime import PivotRuntimeService  # noqa: E402
 from pivot_engine.runtime.dataset_authorization import RuntimeDatasetAuthorizationError  # noqa: E402
 from streamlit_serverside_pivot import app_runtime  # noqa: E402
+
+from tests.live_support import until  # noqa: E402
 
 _real_is_shown = app_runtime._is_shown
 
@@ -491,7 +494,7 @@ def _subscribe(client, token, baseline_id):
 @pytest.mark.parametrize("captured", ["before the first visitor", "while a visitor is there"])
 def test_a_baseline_outlives_the_visitors_of_its_pivot(client, shown, monkeypatch, captured):
     """The app captures it once and shows it to everyone, so the last visitor to leave must not end it."""
-    monkeypatch.setattr(app_runtime, "_close", lambda gateway: gateway.close())  # Close at once, not in a thread.
+    monkeypatch.setattr(app_runtime, "close_dropped", close_all)  # Close at once, not in a thread.
     adapter = _adapter()
     if captured == "before the first visitor":
         baseline = adapter.capture_baseline("sales", ttl_seconds=3600).snapshot_id
@@ -524,7 +527,7 @@ def test_a_baseline_outlives_the_visitors_of_its_pivot(client, shown, monkeypatc
 
 @pytest.mark.parametrize("visited", [False, True])
 def test_an_adapter_that_goes_away_closes_its_baselines(client, shown, monkeypatch, visited):
-    monkeypatch.setattr(app_runtime, "_close", lambda gateway: gateway.close())
+    monkeypatch.setattr(app_runtime, "close_dropped", close_all)
     adapter = _adapter()
     if visited:
         _subscribe_and_leave(client, _grant(adapter).token, None)
@@ -537,7 +540,7 @@ def test_an_adapter_that_goes_away_closes_its_baselines(client, shown, monkeypat
     app_runtime._sweep()
     gc.collect()  # The host, which kept the adapter,
     gc.collect()  # then the adapter.
-    assert not snapshots.list_snapshots("sales")
+    until(lambda: not snapshots.list_snapshots("sales"))
 
 
 def test_a_stream_with_an_expired_baseline_says_so(client):
@@ -561,7 +564,7 @@ def test_a_view_keeps_its_grant_while_it_renders_for_the_first_time(client, show
         assert _post(client, grant.token).status_code == 200
 
 
-def test_closing_a_host_does_not_wait_for_its_exports():
+def test_closing_a_host_does_not_wait_for_its_exports(monkeypatch):
     release, closed = threading.Event(), threading.Event()
 
     class Gateway:
@@ -569,7 +572,10 @@ def test_closing_a_host_does_not_wait_for_its_exports():
             release.wait(30)
             closed.set()
 
-    app_runtime._close(Gateway())
+    monkeypatch.setattr(app_runtime, "register_runtime_http_transport", lambda *args, **settings: Gateway())
+    host = app_runtime._AdapterHost(_adapter())
+    del host
+    gc.collect()
     assert not closed.is_set()
     release.set()
     assert closed.wait(30)

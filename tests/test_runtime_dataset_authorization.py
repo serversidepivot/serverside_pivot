@@ -107,9 +107,11 @@ def test_claim_scoped_dataset_rejects_missing_claims_and_builds_an_immutable_sco
         operation="read",
     )
     assert scope.field_values == {"tenant": ("A",)}
-    assert scope.apply_to_filters({"tenant": {"type": "eq", "value": "B"}}) == {
-        "tenant": {"type": "eq", "value": "A"}
-    }
+    right = {"type": "eq", "value": "A", "caseSensitive": True}
+    assert scope.apply_to_filters({}) == {"tenant": right}
+    assert scope.apply_to_filters({"tenant": {"type": "eq", "value": "B"}}) == {"tenant": {
+        "operator": "AND", "conditions": [{"type": "eq", "value": "B"}, {"field": "tenant", **right}],
+    }}
 
 
 def test_claim_scoped_dataset_denies_legacy_and_v1_reads_without_claims():

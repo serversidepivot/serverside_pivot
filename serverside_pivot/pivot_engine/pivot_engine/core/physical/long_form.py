@@ -432,8 +432,8 @@ def _try_direct_grouping_block(
 
 
 def meaning(query: PivotQuery) -> PivotQuery:
-    return replace(query, expanded=None, collapsed=frozenset(), window=Window(), sort=(), column_members=(), derived=(),
-                   result_filters=(), subtotals="before")
+    return replace(query.in_plain_values(), expanded=None, collapsed=frozenset(), window=Window(), sort=(),
+                   column_members=(), derived=(), result_filters=(), subtotals="before")
 
 
 def plain(query: PivotQuery) -> PivotQuery:
@@ -684,6 +684,10 @@ def view(query: PivotQuery, relation: Any, blocks: Dict[int, Any], *, parameteri
         return t.group_by(list(keys)).aggregate(**{name: t[col].min()})
 
     def cell_values(keys: Sequence[str], restriction: Any, entries: Sequence[Any]) -> Any:
+        if not keys:  # the grand total's: one row, also where it has no such cell
+            cells = selected(0, None, True)
+            return cells.aggregate(**{f"__cell0_{n}": cells[s.field].max(
+                where=ua._member_condition(cells, schema, query.columns, tuple(member))) for n, s, member in entries})
         nodes = selected(len(keys), restriction)
         result = nodes.select(*keys)
         for n, s, member in entries:
@@ -798,9 +802,7 @@ def read(query: PivotQuery, relation: Any, grand_total: bool, *, prune_total: bo
     from .capabilities import level_tables
 
     native = level_tables(relation._find_backend())
-    prune_total = prune_total and bool(query.rows) and not any(
-        d.func in {"percent_of_total", "percent_of_parent"} for d in query.derived
-    )
+    prune_total = prune_total and bool(query.rows) and not query.needs_total
     if not window_functions(relation):
         # A non-window engine returns the long tree once. Paging and count
         # are derived from that same materialization at the Arrow edge.

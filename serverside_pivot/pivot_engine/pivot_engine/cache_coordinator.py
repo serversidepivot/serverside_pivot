@@ -6,7 +6,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Deque, Dict, Iterable, Mapping, Optional, Sequence
+from typing import Any, Callable, Deque, Dict, FrozenSet, Iterable, Mapping, Optional, Sequence
 
 from .cache.generation_guard import GenerationGuard
 
@@ -43,6 +43,7 @@ class CacheInvalidationEvent:
     structural: bool = False
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
+    tables: Optional[FrozenSet[str]] = None  # what changed, if it is not one table that has a name here
 
 
 @dataclass
@@ -79,7 +80,9 @@ class CacheCoordinator:
         *,
         max_events: int = 100,
         generation_guard: Optional[GenerationGuard] = None,
+        follow_changes: Callable[[], None] = lambda: None,
     ) -> None:
+        """``follow_changes`` runs before each lookup: it invalidates what other adapters of the process changed."""
         self._lock = threading.RLock()
         self._namespaces: Dict[str, CacheNamespaceSpec] = {}
         self._metrics: Dict[str, CacheNamespaceMetrics] = {}
@@ -88,6 +91,7 @@ class CacheCoordinator:
         self._events: Deque[CacheInvalidationEvent] = deque(maxlen=max(1, int(max_events)))
         self._sequence = 0
         self._generation_guard = generation_guard
+        self.follow_changes = follow_changes
         self._unsubscribe_generation: Optional[Callable[[], None]] = None
         if generation_guard is not None:
             generation_guard.set_clear(self._clear_registered_l1_caches)
@@ -285,7 +289,10 @@ class CacheCoordinator:
         table: Optional[str] = None,
         structural: bool = False,
         metadata: Optional[Dict[str, Any]] = None,
+        tables: Optional[FrozenSet[str]] = None,
+        local: bool = False,
     ) -> CacheInvalidationEvent:
+        """``local``: the other server processes know it already, or cannot see what changed."""
         with self._lock:
             resolved = tuple(
                 dict.fromkeys(
@@ -303,9 +310,10 @@ class CacheCoordinator:
                 table=str(table) if table is not None else None,
                 structural=bool(structural),
                 metadata=dict(metadata or {}),
+                tables=tables,
             )
         guard = self._generation_guard
-        if guard is not None:
+        if guard is not None and not local:
             generation = guard.invalidate(invalidation)
             invalidation = replace(invalidation, sequence=generation)
             with self._lock:

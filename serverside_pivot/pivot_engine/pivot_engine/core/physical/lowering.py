@@ -9,7 +9,7 @@ a lowering (or the reverse) can never ship.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 import ibis
 import ibis.expr.datatypes as dt
@@ -17,7 +17,7 @@ import ibis.expr.datatypes as dt
 from ..registry import REGISTRY, Registry
 from .capabilities import backend_name
 
-__all__ = ["LOWERINGS", "check_drift", "lower", "widened_decimal_scale"]
+__all__ = ["LOWERINGS", "check_drift", "lower", "weighted_pair", "widened_decimal_scale"]
 
 Lowering = Callable[[Any, Any, Any], Any]  # (column or None for count(*), table, measure) -> Ibis scalar
 
@@ -125,12 +125,18 @@ def _avg(col: Any, t: Any, _m: Any) -> Any:
     return col.mean()
 
 
+def weighted_pair(col: Any, weight: Any) -> Tuple[Any, Any]:
+    """``(value * weight, weight)`` of the records that have both, and NULL for the others: the two sums of a
+    weighted average."""
+    valid = col.notnull() & weight.notnull()
+    return (valid.ifelse(col.cast("float64") * weight.cast("float64"), ibis.null()),
+            valid.ifelse(weight.cast("float64"), ibis.null()))
+
+
 def _weighted_avg(col: Any, t: Any, m: Any, weight: Any = None) -> Any:
-    weight = t[m.weight] if weight is None else weight
-    valid = col.notnull() & weight.notnull()  # only complete (x, w) pairs count
-    numerator = valid.ifelse(col.cast("float64") * weight.cast("float64"), ibis.null()).sum()
-    denominator = valid.ifelse(weight.cast("float64"), ibis.null()).sum()
-    return ibis.ifelse(denominator.coalesce(0) == 0, ibis.null(), numerator / denominator)
+    weighted, weights = weighted_pair(col, t[m.weight] if weight is None else weight)
+    denominator = weights.sum()
+    return ibis.ifelse(denominator.coalesce(0) == 0, ibis.null(), weighted.sum() / denominator)
 
 
 def _ordered(col: Any, t: Any, m: Any, last: bool) -> Any:

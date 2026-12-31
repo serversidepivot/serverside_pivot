@@ -22,6 +22,11 @@ from ..resource_governor import ResourceExhaustedError, ResourceGovernor, Resour
 from .distributed import RedisRuntimeState, distributed_runtime_from_env
 
 
+def no_figure(_constant: str) -> None:
+    """JSON writes no infinite number and no "not a number": such a figure is null in an answer, an empty cell."""
+    return None
+
+
 def _json_default(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
@@ -306,7 +311,10 @@ class RuntimePayloadStore:
     @staticmethod
     def serialize_json(payload: Dict[str, Any]) -> bytes:
         """Encode a JSON payload once so callers can size it before storage."""
-        return json.dumps(payload, separators=(",", ":"), default=_json_default).encode("utf-8")
+        body = json.dumps(payload, separators=(",", ":"), default=_json_default)
+        if "NaN" in body or "Infinity" in body:
+            body = json.dumps(json.loads(body, parse_constant=no_figure), separators=(",", ":"))
+        return body.encode("utf-8")
 
     def put_bytes(
         self,

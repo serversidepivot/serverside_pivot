@@ -36,8 +36,7 @@ const AGG: Record<string, string> = {
 };
 const WINDOWS: Record<string, string> = {
     rank: 'rank', dense_rank: 'dense_rank', cumulative: 'cumulative', running_avg: 'moving_avg',
-    moving_avg: 'moving_avg', percent_of_total: 'percent_of_total', percent_of_grand_total: 'percent_of_total',
-    percent_of_parent: 'percent_of_parent',
+    moving_avg: 'moving_avg', percent_of_parent: 'percent_of_parent',
 };
 const CLAUSE_OPS: Record<string, string> = {
     eq: '=', equals: '=', '=': '=', ne: '!=', not_eq: '!=', not_equals: '!=', '!=': '!=',
@@ -188,6 +187,14 @@ function measureRef(vc: NormalizedValConfig, alias: string, columns: Record<stri
     return ref;
 }
 
+/** Whether a measure is a number for every group (as `yields_number`, core/ir.py). */
+function yieldsNumber(ref: PivotQuery['measures'][number], columns: Record<string, ColumnInfo>): boolean {
+    if (['min', 'max', 'first', 'last'].includes(ref.agg)) {
+        return ['integer', 'floating', 'decimal'].includes(columns[String(ref.field)].family);
+    }
+    return ref.agg !== 'array_agg';
+}
+
 function typedPath(parts: string[], rows: string[], columns: Record<string, ColumnInfo>): unknown[] {
     const decoded = parts.length === 1 ? readGridPathKey(parts[0]) : undefined;
     const path = decoded ?? parts;
@@ -229,6 +236,11 @@ export function planToQuery(plan: LogicalPivotPlan, columns: Record<string, Colu
     for (const vc of plan.valConfigs) {
         if (vc.agg === 'formula' || vc.formula) throw new EmitterUnsupported('formula measures');
         const id = vc.id || `${vc.field}_${vc.agg}`;
+        if (vc.share) {
+            const ref = measureRef(vc, id, columns);
+            measures.push(yieldsNumber(ref, columns) ? { ...ref, share: vc.share } : ref); // a text or a date is shown as it is
+            continue;
+        }
         const windowFn = vc.windowFn ? WINDOWS[String(vc.windowFn).toLowerCase()] : undefined;
         if (vc.windowFn && !windowFn) throw new EmitterUnsupported(`window function ${vc.windowFn}`);
         if (windowFn) {
@@ -244,10 +256,17 @@ export function planToQuery(plan: LogicalPivotPlan, columns: Record<string, Colu
 
     const sort: NonNullable<PivotQuery['sort']> = [];
     for (const rule of plan.sorting) {
-        if (rule.sortType || rule.sortKeyField) throw new EmitterUnsupported('sort type');
+        if (rule.sortKeyField || (rule.sortType && rule.tenors !== 'asked')) throw new EmitterUnsupported('sort type');
+        // REQ-SORT-005: an order of texts. One that only the name of the column suggested leaves any other column to its values.
+        const byTenors = Boolean(rule.tenors) && plan.rowFields.includes(rule.id) && columns[rule.id].family === 'string';
+        if (rule.tenors === 'asked' && !byTenors) throw new EmitterUnsupported(`tenors of ${rule.id}`);
+        if (byTenors && rule.absoluteSort) throw new EmitterUnsupported('tenors with an absolute sort');
         if (plan.rowFields.includes(rule.id) || aliases.has(rule.id)) {
             if (aliases.has(rule.id) && plan.colFields.length) throw new EmitterUnsupported('measure sort with column pivot');
-            sort.push({ field: rule.id, desc: Boolean(rule.desc), ...(rule.absoluteSort ? { absolute: true } : {}) });
+            sort.push({
+                field: rule.id, desc: Boolean(rule.desc), ...(byTenors ? { semantic: 'tenor' } : {}),
+                ...(rule.absoluteSort ? { absolute: true } : {}),
+            });
         } else {
             throw new EmitterUnsupported(`sort by ${rule.id}`);
         }

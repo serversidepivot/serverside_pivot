@@ -12,7 +12,9 @@ from .propagation_planner import validate_real_propagation_policy
 from .session_manager import EditSessionManager
 from .target_resolver import build_affected_cells_payload, build_impacted_scopes_payload, resolve_scope_targets
 from ..security import MutationAuthorizationError
+from ..security_events import UNNAMED
 
+_NO_INSTANCE = "default"  # the client did not say which of its tabs it is
 OVERLAP_BLOCK_WARNING = "Blocked edit because the target scope overlaps an active edit in this session."
 
 # Fix L10: Normalize common camelCase API keys to snake_case at entry points
@@ -288,7 +290,7 @@ class EditDomainService:
         normalized = _normalize_payload_keys(transaction_payload)
         table = str(getattr(request, "table", "") or normalized.get("table") or "")
         session_id = str(normalized.get("session_id") or "anonymous")
-        client_instance = str(normalized.get("client_instance") or "default")
+        client_instance = str(normalized.get("client_instance") or _NO_INSTANCE)
         return table, session_id, client_instance
 
     def get_or_create_session(self, request: Any, transaction_payload: Dict[str, Any]):
@@ -315,7 +317,7 @@ class EditDomainService:
         return self.sessions.has_overlay_index(
             table=table,
             session_id=session_id or "anonymous",
-            client_instance=client_instance or "default",
+            client_instance=client_instance or _NO_INSTANCE,
             grouping_fields=list(getattr(request, "grouping", None) or []),
         )
 
@@ -419,7 +421,7 @@ class EditDomainService:
         session = self.get_or_create_session_from_parts(
             table=table,
             session_id=session_id or "anonymous",
-            client_instance=client_instance or "default",
+            client_instance=client_instance or _NO_INSTANCE,
         )
         overlay_index = self.sessions.current_overlay_index(
             session,
@@ -544,6 +546,9 @@ class EditDomainService:
         if not action:
             return None
         session = self.get_or_create_session(request, transaction_payload)
+        if session.owner_subject == UNNAMED and session.client_instance == _NO_INSTANCE:
+            raise MutationAuthorizationError(
+                "Nothing shows who made this edit, so it cannot be undone or changed: the signed-in user has no id.")
         refresh_mode = str(transaction_payload.get("refreshMode") or transaction_payload.get("refresh_mode") or "smart")
         if action in {"undo", "redo"}:
             event_id = str(transaction_payload.get("eventId") or transaction_payload.get("event_id") or "").strip()

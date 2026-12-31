@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
+from ..answer_limits import last_row
 from ..resource_governor import SYSTEM_ACCOUNT, WorkloadAccount
 from ..column_layout import parse_layout_metadata
 from .measure_identity import with_unique_measure_ids
@@ -26,6 +27,18 @@ def first_present(mapping: Any, *keys: str, default: Any = None) -> Any:
         if key in mapping and mapping.get(key) is not None:
             return mapping.get(key)
     return default
+
+
+def _object(value: Any) -> Optional[Dict[str, Any]]:
+    return dict(value) if isinstance(value, Mapping) else None
+
+
+def _objects(value: Any) -> List[Dict[str, Any]]:
+    return [dict(item) for item in _list(value) if isinstance(item, Mapping)]
+
+
+def _list(value: Any) -> List[Any]:
+    return list(value) if isinstance(value, (list, tuple)) else []
 
 
 @dataclass
@@ -65,6 +78,45 @@ class PivotViewState:
 
     def __post_init__(self) -> None:
         self.val_configs = with_unique_measure_ids(self.val_configs)
+
+    @property
+    def own_rows(self) -> Optional[str]:
+        """What makes the rows if they are not just the groups of ``row_fields``: a "tree", or a "report" with levels of
+        its own, which it sorts and cuts."""
+        report = self.report_def or {}
+        if self.view_mode == "report" and (report.get("root") or report.get("levels")):
+            return "report"
+        return "tree" if self.view_mode == "tree" else None
+
+    @classmethod
+    def from_snapshot(cls, snapshot: Mapping[str, Any], **request: Any) -> "PivotViewState":
+        """The view that the interface's state describes. ``request`` holds the fields that one command sets."""
+        unbalanced, grand_total = snapshot.get("unbalancedValues"), snapshot.get("showGrandTotal")
+        view = {
+            "row_fields": [str(name) for name in _list(snapshot.get("rowFields"))],
+            "col_fields": [str(name) for name in _list(snapshot.get("colFields"))],
+            "val_configs": _objects(snapshot.get("valConfigs")),
+            "filters": _object(snapshot.get("filters")) or {},
+            "custom_dimensions": _objects(snapshot.get("customDimensions")),
+            "measure_axis": _object(snapshot.get("measureAxis")) or {},
+            "sorting": _objects(snapshot.get("sorting")),
+            "sort_options": _object(snapshot.get("sortOptions")) or {},
+            "expanded": snapshot.get("expanded", {}),
+            "immersive_mode": bool(snapshot.get("immersiveMode", False)),
+            "show_row_totals": bool(snapshot.get("showRowTotals", False)),
+            "show_col_totals": bool(snapshot.get("showColTotals", True)),
+            "show_subtotals": bool(snapshot.get("showSubtotals", True)),
+            "group_allow_unbalanced": bool(snapshot.get("groupAllowUnbalanced", False)),
+            "unbalanced_values": unbalanced if isinstance(unbalanced, list) else None,
+            "show_grand_total": None if grand_total is None else bool(grand_total),
+            "layout_mode": str(snapshot.get("layoutMode") or "hierarchy"),
+            "view_mode": str(snapshot.get("viewMode") or "pivot"),
+            "detail_mode": str(snapshot.get("detailMode") or "none"),
+            "tree_config": _object(snapshot.get("treeConfig")),
+            "detail_config": _object(snapshot.get("detailConfig")),
+            "report_def": _object(snapshot.get("reportDef")),
+        }
+        return cls(**{**view, **request})
 
 
 @dataclass
@@ -139,7 +191,7 @@ class PivotRequestContext:
         )
 
         start_row = safe_int(first_present(viewport_meta, "start"), 0) if viewport_active else 0
-        end_row = safe_int(first_present(viewport_meta, "end"), 1000) if viewport_active else None
+        end_row = last_row(start_row, safe_int(first_present(viewport_meta, "end"), 1000)) if viewport_active else None
         col_end_raw = first_present(viewport_meta, "col_end", "colEnd")
         col_end = safe_int(col_end_raw, 0) if col_end_raw is not None else None
         layout_revision, layout_manifest, pinned_column_ids = parse_layout_metadata(viewport_meta)

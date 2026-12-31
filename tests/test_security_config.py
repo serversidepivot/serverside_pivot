@@ -467,7 +467,7 @@ def test_jwt_key_ring_accepts_active_and_previous_keys_but_rejects_unknown_kid(m
     _restore_security_module()
 
 
-def test_apply_rls_to_spec_replaces_conflicting_user_filter():
+def test_apply_rls_to_spec_adds_the_right_to_a_filter_on_the_same_field():
     security = _reload_security()
     spec = security.PivotSpec(
         table="sales",
@@ -487,47 +487,40 @@ def test_apply_rls_to_spec_replaces_conflicting_user_filter():
 
     assert result is spec
     assert spec.filters == [
+        {"field": "region", "op": "=", "value": "East"},
         {"field": "segment", "op": "=", "value": "Enterprise"},
-        {"field": "region", "op": "=", "value": "North"},
+        {"field": "region", "op": "=", "value": "North", "caseSensitive": True},
     ]
 
 
-def test_apply_rls_to_spec_replaces_composite_filter_that_mentions_rls_field():
+def test_apply_rls_to_spec_adds_the_right_to_a_group_that_mentions_its_field():
     security = _reload_security()
-    spec = security.PivotSpec(
-        table="sales",
-        filters=[
-            {
-                "op": "OR",
-                "conditions": [
-                    {"field": "region", "op": "=", "value": "East"},
-                    {"field": "segment", "op": "=", "value": "Enterprise"},
-                ],
-            },
-            {"field": "year", "op": "=", "value": 2026},
-        ],
-    )
-    user = security.User(
-        id="user-1",
-        username="analyst",
-        role=security.UserRole.VIEWER,
-        attributes={"region": "North"},
-    )
-
-    security.apply_rls_to_spec(spec, user)
-
-    assert spec.filters == [
+    own = [
+        {
+            "op": "OR",
+            "conditions": [
+                {"field": "region", "op": "=", "value": "East"},
+                {"field": "segment", "op": "=", "value": "Enterprise"},
+            ],
+        },
         {"field": "year", "op": "=", "value": 2026},
-        {"field": "region", "op": "=", "value": "North"},
     ]
-
-
-def test_apply_rls_to_spec_is_idempotent_for_rls_fields():
-    security = _reload_security()
-    spec = security.PivotSpec(
-        table="sales",
-        filters=[{"field": "region", "op": "=", "value": "North"}],
+    spec = security.PivotSpec(table="sales", filters=list(own))
+    user = security.User(
+        id="user-1",
+        username="analyst",
+        role=security.UserRole.VIEWER,
+        attributes={"region": "North"},
     )
+
+    security.apply_rls_to_spec(spec, user)
+
+    assert spec.filters == [*own, {"field": "region", "op": "=", "value": "North", "caseSensitive": True}]
+
+
+def test_apply_rls_to_spec_adds_a_right_once():
+    security = _reload_security()
+    spec = security.PivotSpec(table="sales", filters=[])
     user = security.User(
         id="user-1",
         username="analyst",
@@ -538,7 +531,7 @@ def test_apply_rls_to_spec_is_idempotent_for_rls_fields():
     security.apply_rls_to_spec(spec, user)
     security.apply_rls_to_spec(spec, user)
 
-    assert spec.filters == [{"field": "region", "op": "=", "value": "North"}]
+    assert spec.filters == [{"field": "region", "op": "=", "value": "North", "caseSensitive": True}]
 
 
 def test_accounting_tenant_is_not_treated_as_a_dataset_filter():
@@ -551,4 +544,4 @@ def test_accounting_tenant_is_not_treated_as_a_dataset_filter():
 
     security.apply_rls_to_spec(spec, user)
 
-    assert spec.filters == [{"field": "tenant", "op": "=", "value": "data-a"}]
+    assert spec.filters == [{"field": "tenant", "op": "=", "value": "data-a", "caseSensitive": True}]

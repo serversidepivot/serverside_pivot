@@ -1,8 +1,7 @@
 """
-Formula and window function methods extracted from TanStackPivotAdapter.
+Formula methods extracted from TanStackPivotAdapter.
 
-Provides FormulaEngineMixin: formula column evaluation, formula sorting,
-and pivot window functions (percent_of_grand_total, percent_of_row, etc.).
+Provides FormulaEngineMixin: formula column evaluation and formula sorting.
 """
 from __future__ import annotations
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
@@ -47,20 +46,7 @@ def _is_grand_total_row(row: Any) -> bool:
 
 
 class FormulaEngineMixin:
-    """Mixin providing formula and window-function logic for TanStackPivotAdapter."""
-
-    @staticmethod
-    def _normalize_window_fn(window_fn: Optional[str]) -> Optional[str]:
-        if not window_fn:
-            return None
-        fn = str(window_fn).strip().lower()
-        mapping = {
-            "percent_of_total": "percent_of_grand_total",
-            "percent_of_grand_total": "percent_of_grand_total",
-            "percent_of_row": "percent_of_row",
-            "percent_of_col": "percent_of_col",
-        }
-        return mapping.get(fn)
+    """Mixin providing formula logic for TanStackPivotAdapter."""
 
     @staticmethod
     def _numeric_or_none(value: Any) -> Optional[float]:
@@ -415,7 +401,14 @@ class FormulaEngineMixin:
         return rollups
 
     def _has_formula_sort(self, request: TanStackRequest) -> bool:
-        formula_ids = self._formula_ids_from_request(request)
+        return self._sorts_by_formula(request, self._formula_ids_from_request(request))
+
+    def _has_column_formula_sort(self, request: TanStackRequest) -> bool:
+        """Whether the rows are sorted by a formula over the columns of the table. The core sorts by every other one."""
+        return self._sorts_by_formula(
+            request, self._formula_ids_from_request(request) - self._measure_formula_ids_from_request(request))
+
+    def _sorts_by_formula(self, request: TanStackRequest, formula_ids: set[str]) -> bool:
         if not formula_ids:
             return False
         for sort_spec in (request.sorting or []):
@@ -919,135 +912,3 @@ class FormulaEngineMixin:
                 grand_total_row.update(rollup_values)
 
         return formula_errors
-
-    def _apply_pivot_window_functions(self, rows: List[Dict[str, Any]], request: TanStackRequest) -> None:
-        """
-        Apply pivot-window functions (% row/col/grand-total) on already aggregated pivot rows.
-
-        In pivot mode the planner materializes dynamic columns first; this post-step applies
-        the window transformation expected by the frontend value config.
-        """
-        if not rows:
-            return
-
-        grouping_ids = set(request.grouping or [])
-        has_column_dimensions = any(
-            isinstance(col, dict)
-            and col.get("id") not in grouping_ids
-            and not col.get("aggregationFn")
-            and not col.get("isFormula")
-            for col in (request.columns or [])
-        )
-
-        measure_windows = []
-        for col in (request.columns or []):
-            if not isinstance(col, dict) or not col.get("aggregationFn"):
-                continue
-            measure_id = col.get("id")
-            normalized_window = self._normalize_window_fn(col.get("windowFn"))
-            if measure_id and normalized_window:
-                measure_windows.append((measure_id, normalized_window))
-
-        if not measure_windows:
-            return
-
-        all_keys = set()
-        for row in rows:
-            if isinstance(row, dict):
-                all_keys.update(row.keys())
-
-        grand_total_row = next((row for row in rows if _is_grand_total_row(row)), None)
-        non_grand_rows = [row for row in rows if isinstance(row, dict) and not _is_grand_total_row(row)]
-
-        for measure_id, window_fn in measure_windows:
-            if has_column_dimensions:
-                pivot_keys = sorted(
-                    key for key in all_keys
-                    if isinstance(key, str)
-                    and key.endswith(f"_{measure_id}")
-                    and not key.startswith("__RowTotal__")
-                )
-            else:
-                pivot_keys = [measure_id] if measure_id in all_keys else []
-            if not pivot_keys:
-                continue
-
-            row_total_key = f"__RowTotal__{measure_id}"
-
-            if window_fn == "percent_of_row":
-                target_rows = non_grand_rows + ([grand_total_row] if isinstance(grand_total_row, dict) else [])
-                for row in target_rows:
-                    denom = self._numeric_or_none(row.get(row_total_key))
-                    if denom is None:
-                        denom = sum(self._numeric_or_none(row.get(k)) or 0.0 for k in pivot_keys)
-                    if not denom or not math.isfinite(denom):
-                        for key in pivot_keys:
-                            if self._numeric_or_none(row.get(key)) is not None:
-                                row[key] = None
-                        if self._numeric_or_none(row.get(row_total_key)) is not None:
-                            row[row_total_key] = None
-                        continue
-                    for key in pivot_keys:
-                        val = self._numeric_or_none(row.get(key))
-                        if val is not None:
-                            row[key] = val / denom
-                    if self._numeric_or_none(row.get(row_total_key)) is not None:
-                        row[row_total_key] = 1.0
-
-            elif window_fn == "percent_of_col":
-                col_denoms: Dict[str, float] = {}
-                for key in pivot_keys:
-                    denom = self._numeric_or_none(grand_total_row.get(key)) if isinstance(grand_total_row, dict) else None
-                    if denom is None:
-                        denom = sum(self._numeric_or_none(row.get(key)) or 0.0 for row in non_grand_rows)
-                    col_denoms[key] = denom if (denom and math.isfinite(denom)) else 0.0
-
-                grand_total_value = self._numeric_or_none(grand_total_row.get(row_total_key)) if isinstance(grand_total_row, dict) else None
-                if grand_total_value is None:
-                    grand_total_value = sum(self._numeric_or_none(row.get(row_total_key)) or 0.0 for row in non_grand_rows)
-
-                for row in non_grand_rows:
-                    for key in pivot_keys:
-                        val = self._numeric_or_none(row.get(key))
-                        denom = col_denoms.get(key, 0.0)
-                        if val is not None:
-                            row[key] = (val / denom) if denom else None
-                    row_total_val = self._numeric_or_none(row.get(row_total_key))
-                    if row_total_val is not None:
-                        row[row_total_key] = (row_total_val / grand_total_value) if grand_total_value else None
-
-                if isinstance(grand_total_row, dict):
-                    for key in pivot_keys:
-                        denom = col_denoms.get(key, 0.0)
-                        if self._numeric_or_none(grand_total_row.get(key)) is not None:
-                            grand_total_row[key] = 1.0 if denom else None
-                    if has_column_dimensions and self._numeric_or_none(grand_total_row.get(row_total_key)) is not None:
-                        grand_total_row[row_total_key] = 1.0 if grand_total_value else None
-
-            elif window_fn == "percent_of_grand_total":
-                grand_total_value = None
-                if has_column_dimensions and isinstance(grand_total_row, dict):
-                    grand_total_value = self._numeric_or_none(grand_total_row.get(row_total_key))
-                if grand_total_value is None and isinstance(grand_total_row, dict):
-                    grand_total_value = sum(self._numeric_or_none(grand_total_row.get(key)) or 0.0 for key in pivot_keys)
-                if grand_total_value is None:
-                    if has_column_dimensions:
-                        grand_total_value = sum(self._numeric_or_none(row.get(row_total_key)) or 0.0 for row in non_grand_rows)
-                    else:
-                        grand_total_value = sum(
-                            self._numeric_or_none(row.get(key)) or 0.0
-                            for row in non_grand_rows
-                            for key in pivot_keys
-                        )
-                if not grand_total_value:
-                    continue
-
-                target_rows = non_grand_rows + ([grand_total_row] if isinstance(grand_total_row, dict) else [])
-                for row in target_rows:
-                    for key in pivot_keys:
-                        val = self._numeric_or_none(row.get(key))
-                        if val is not None:
-                            row[key] = val / grand_total_value
-                    row_total_val = self._numeric_or_none(row.get(row_total_key))
-                    if has_column_dimensions and row_total_val is not None:
-                        row[row_total_key] = row_total_val / grand_total_value

@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+
+- Live pivots on every database that the engine reads, and exact live pivots on PostgreSQL. See `docs/LIVE.md`.
+- `configure_live()`, `notify_changed()` and `explain_live()` on the adapter.
+- The live bar says how old the figures are.
+- A red theme, `defaultTheme="red"`.
+- An example with live crypto trades in Streamlit, `examples/live_binance`.
+
+### Changed
+
+- Improve live features and security.
+- A live pivot shows what changed since it was opened. `diffConfig.compareWithStart` turns that off.
+- **Breaking:** `docs/UPGRADING.md` says what an application has to change.
+- One answer has at most 10,000 rows. `PIVOT_ANSWER_MAX_ROWS` changes it.
+- Live pivots on Snowflake, BigQuery and Databricks are read at an interval only after `configure_live()`.
+
+### Removed
+
+- The live actions `push_changes` and `capabilities`, and `time_travel_token` of `capture_baseline()`.
+
 ## [0.4.11] - 2026-12-27
 
 ### Fixed

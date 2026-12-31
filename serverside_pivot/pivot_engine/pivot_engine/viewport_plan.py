@@ -39,6 +39,11 @@ class ViewportRead:
     started_at: float
     cache_ms: Optional[float]
 
+    @property
+    def columns_request(self) -> TanStackRequest:
+        """The request that decides which pivot columns the read has, and their order."""
+        return self.request.columns_of or self.request
+
 
 @dataclass(frozen=True)
 class ViewportLayout:

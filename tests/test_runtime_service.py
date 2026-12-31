@@ -18,6 +18,8 @@ from pivot_engine.runtime import PivotRequestContext, PivotRuntimeService, Pivot
 from pivot_engine.backends.execution import QueryTimeoutError
 from pivot_engine.tanstack_adapter import TanStackResponse
 
+from .edit_support import editing_request
+
 
 def _make_adapter():
     adapter = create_tanstack_adapter(backend_uri=":memory:")
@@ -2046,7 +2048,7 @@ def test_runtime_service_batch_updates_refresh_visible_window():
                 {"rowId": "South|||Brazil", "colId": "sales_sum", "value": 321},
             ],
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.cellUpdates",
             viewport={
@@ -2102,7 +2104,7 @@ def test_runtime_service_row_transaction_supports_add_remove_update_and_upsert()
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2168,7 +2170,7 @@ def test_runtime_service_aggregate_sum_edit_propagates_across_duplicate_source_r
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2221,7 +2223,7 @@ def test_runtime_service_aggregate_sum_edit_propagates_across_duplicate_source_r
             show_col_totals=False,
             transaction_request=response.transaction_result["inverseTransaction"],
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2265,7 +2267,7 @@ def test_runtime_service_pivoted_aggregate_edit_resolves_column_scope():
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2315,7 +2317,7 @@ def test_runtime_service_integer_sum_aggregate_edit_uses_balanced_distribution_a
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2364,7 +2366,7 @@ def test_runtime_service_integer_sum_aggregate_edit_uses_balanced_distribution_a
             show_col_totals=False,
             transaction_request=response.transaction_result["inverseTransaction"],
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2410,7 +2412,7 @@ def test_runtime_service_patch_refresh_returns_visible_row_patch_instead_of_full
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2467,7 +2469,7 @@ def test_runtime_service_patch_refresh_covers_visible_descendants_for_parent_edi
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2526,7 +2528,7 @@ def test_runtime_service_parent_aggregate_edit_supports_proportional_formula():
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2576,7 +2578,7 @@ def test_runtime_service_weighted_average_edit_shifts_source_rows_consistently()
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="rate_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2618,7 +2620,7 @@ def test_runtime_service_count_aggregate_edit_is_rejected():
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={
@@ -2663,7 +2665,7 @@ def test_runtime_service_transaction_refresh_mode_none_returns_transaction_resul
                 ],
             },
         ),
-        PivotRequestContext.from_frontend(
+        editing_request(
             table="sales_data",
             trigger_prop="pivot-grid.runtimeRequest",
             viewport={

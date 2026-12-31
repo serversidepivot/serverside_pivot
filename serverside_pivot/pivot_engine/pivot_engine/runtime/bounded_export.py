@@ -1,4 +1,4 @@
-"""Bounded export paging, writer control, and native batch streaming.
+"""Bounded export paging and writer control.
 
 Formatting stays behind a small protocol so these resource and cancellation
 helpers do not depend on the runtime service or its compatibility facade.
@@ -6,25 +6,18 @@ helpers do not depend on the runtime service or its compatibility facade.
 
 from __future__ import annotations
 
-import asyncio
-import csv
-import html
-import os
 # The only deserialization source below is this worker's anonymous spool.
 import pickle  # nosec B403
 import tempfile
 import threading
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import (
-    Any, AsyncIterable, AsyncIterator, BinaryIO, Callable, Dict, Iterable,
-    Iterator, List, Optional, Protocol,
-)
+from typing import Any, AsyncIterable, BinaryIO, Callable, Dict, Iterator, List, Optional, Protocol
 
 from ..export_limits import ExportLimits
-from ..resource_governor import ResourceExhaustedError, ResourceKind, ResourceLease
+from ..resource_governor import ResourceLease
 from ..types.tanstack import TanStackResponse
-from .models import PivotViewState, first_present
+from .models import PivotViewState
 
 
 class ExportCancelledError(RuntimeError):
@@ -110,8 +103,6 @@ class ExportFormatting(Protocol):
 
     limits: ExportLimits
 
-    def normalize_export_format(self, value: object) -> str: ...
-
     def build_export_payload(
         self, response: TanStackResponse, state: PivotViewState,
         export_request: Optional[Dict[str, Any]],
@@ -120,20 +111,6 @@ class ExportFormatting(Protocol):
     def _project_export_rows_for_layout(
         self, rows: List[Dict[str, Any]], state: PivotViewState,
     ) -> List[Dict[str, Any]]: ...
-
-    def _build_export_header_map(
-        self, columns: List[Dict[str, Any]], state: PivotViewState,
-    ) -> Dict[str, str]: ...
-
-    def _resolve_export_field_order(
-        self, rows: List[Dict[str, Any]], columns: List[Dict[str, Any]],
-        col_ids: Any, state: Optional[PivotViewState] = None,
-    ) -> List[str]: ...
-
-    def _export_header_for_key(
-        self, key: str, header_map: Dict[str, str], state: PivotViewState,
-        style_profile: Dict[str, Any],
-    ) -> str: ...
 
 
 async def build_paged_export(
@@ -168,114 +145,3 @@ async def build_paged_export(
         finally:
             if control:
                 control.workspace_bytes = 0
-
-
-async def build_streamed_export(
-    service: ExportFormatting,
-    batches: Iterable[Any] | AsyncIterable[Any],
-    state: PivotViewState,
-    export_request: Optional[Dict[str, Any]],
-    *,
-    columns: Optional[List[Dict[str, Any]]] = None,
-    export_lease: Optional[ResourceLease] = None,
-) -> Dict[str, Any]:
-    """Write native record batches without retaining the full result."""
-    request_payload = export_request if isinstance(export_request, dict) else {}
-    export_fmt = service.normalize_export_format(request_payload.get("format"))
-    if export_fmt not in {"csv", "tsv", "html"}:
-        raise ResourceExhaustedError(
-            ResourceKind.EXPORT,
-            reason="bounded_format_unavailable",
-        )
-    delimiter = "\t" if export_fmt == "tsv" else ","
-    ext = "tsv" if export_fmt == "tsv" else export_fmt
-    content_type = {
-        "tsv": "text/tab-separated-values;charset=utf-8",
-        "html": "text/html;charset=utf-8",
-    }.get(export_fmt, "text/csv;charset=utf-8")
-    filename = str(request_payload.get("filename") or f"pivot_export.{ext}")
-    include_headers = bool(first_present(request_payload, "includeHeaders", "include_headers", default=True))
-    field_order: Optional[List[str]] = None
-    header_map = service._build_export_header_map(columns or [], state)
-    emitted_rows = 0
-    fd, content_path = _export_tempfile(prefix="pivot_stream_", suffix=f".{ext}")
-
-    async def _items() -> AsyncIterator[Any]:
-        if hasattr(batches, "__aiter__"):
-            async for value in batches:  # type: ignore[union-attr]
-                yield value
-        else:
-            for value in batches:  # type: ignore[union-attr]
-                yield value
-                await asyncio.sleep(0)
-    def _rows_from_batch(batch: Any) -> List[Dict[str, Any]]:
-        if hasattr(batch, "to_pylist"):
-            batch = batch.to_pylist()
-        if not isinstance(batch, list):
-            batch = list(batch)
-        rows = [row for row in batch if isinstance(row, dict)]
-        return service._project_export_rows_for_layout(rows, state)
-
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as output:
-            writer = csv.writer(output, delimiter=delimiter) if export_fmt != "html" else None
-            if export_fmt == "html":
-                output.write("<table><thead><tr>")
-            async for raw_batch in _items():
-                _export_checkpoint()
-                rows = _rows_from_batch(raw_batch)
-                if not rows:
-                    continue
-                if field_order is None:
-                    field_order = service._resolve_export_field_order(
-                        rows, columns or [], request_payload.get("colIds"), state,
-                    )
-                    if include_headers:
-                        labels = [service._export_header_for_key(key, header_map, state, {}) for key in field_order]
-                        if export_fmt == "html":
-                            output.write("".join(f"<th>{html.escape(str(label))}</th>" for label in labels))
-                            output.write("</tr></thead><tbody>")
-                        else:
-                            writer.writerow(labels)
-                    elif export_fmt == "html":
-                        output.write("</tr></thead><tbody>")
-                service.limits.ensure_rows(emitted_rows + len(rows))
-                for row in rows:
-                    _export_checkpoint()
-                    values = ["" if row.get(key) is None else row.get(key) for key in (field_order or [])]
-                    if export_fmt == "html":
-                        output.write("<tr>" + "".join(f"<td>{html.escape(str(value))}</td>" for value in values) + "</tr>")
-                    else:
-                        writer.writerow(values)
-                emitted_rows += len(rows)
-                output.flush()
-                current_bytes = os.path.getsize(content_path)
-                service.limits.ensure_bytes(current_bytes)
-                _export_checkpoint(emitted_rows, current_bytes)
-                if export_lease is not None and current_bytes > export_lease.reserved_bytes:
-                    export_lease.grow(current_bytes - export_lease.reserved_bytes)
-            if export_fmt == "html":
-                output.write("</tbody></table>")
-                output.flush()
-        content_length = os.path.getsize(content_path)
-        service.limits.ensure_bytes(content_length)
-    except BaseException:
-        try:
-            os.close(fd)
-        except OSError:
-            pass
-        try:
-            os.remove(content_path)
-        except OSError:
-            pass
-        raise
-    return {
-        "contentPath": content_path,
-        "contentLength": content_length,
-        "contentType": content_type,
-        "format": export_fmt,
-        "filename": filename,
-        "rows": emitted_rows,
-        "columns": len(field_order or []),
-        "partId": request_payload.get("partId"),
-    }

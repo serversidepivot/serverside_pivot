@@ -181,30 +181,38 @@ _NUMBERS = st.one_of(
                      "0.10000000149011612", "0.1000000000000000055511151231257827021181583404541015625",
                      "16777217", "16777216", "1.401298464324817e-45", "1e-45", "3.4028234663852886e38",
                      "340282346638528859811704183484516925440", "3.4028235e38", "1.7976931348623157e308",
-                     "1.8e308", "-2.5"]).map(Decimal))
+                     "1.8e308", "-2.5"]).map(Decimal),
+    st.sampled_from([0.99, -0.99, 0.25, 0.1, 2.5, 127.0, 1e22, float(2**53), float(2**63)]),
+    st.floats(allow_nan=False, allow_infinity=False))
 
 
 @settings(max_examples=400, deadline=None, suppress_health_check=list(HealthCheck))
 @example(table="f64", op="<", a=Decimal("0.1"), b=0)  # asks for 0.09999999999999999, which DuckDB read as 0.1
+@example(table="d22", op="=", a=0.99, b=0)  # written so in a request: 0.99, not the double next to it
 @given(table=st.sampled_from(sorted(_FIT_TYPES)),
        op=st.sampled_from(["=", "!=", "<", "<=", ">", ">=", "in", "not_in", "between"]), a=_NUMBERS, b=_NUMBERS)
 def test_filter_values_beyond_the_column_type_compare_exactly(table, op, a, b):
     """REQ-TOT-009: a row-filter value is the exact number it names, whatever the column type (DECIMAL(38, 18),
     DECIMAL(2, 2), INT8, UINT64, FLOAT64, FLOAT32) can hold: the engine never sees a value the type cannot
-    hold, and the records are those exact arithmetic selects (a float by its exact binary value)."""
+    hold, and the records are those exact arithmetic selects (a float by its exact binary value, or for a DECIMAL
+    column by the decimal it prints as)."""
     import operator
 
     con, _ = _fit_data()
+
+    def named(number):
+        return Decimal(repr(number)) if isinstance(number, float) and table in {"d", "d22"} else Decimal(number)
+
     values = [None if v is None else Decimal(v) for v in _FIT_TYPES[table][1]]
     cmp = {"=": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le, ">": operator.gt,
            ">=": operator.ge}
     if op in cmp:
-        value, keep = a, (lambda x: cmp[op](x, Decimal(a)))
+        value, keep = a, (lambda x: cmp[op](x, named(a)))
     elif op == "between":
-        value, keep = (a, b), (lambda x: Decimal(a) <= x <= Decimal(b))
+        value, keep = (a, b), (lambda x: named(a) <= x <= named(b))
     else:
         value = (a, b)
-        inside = (lambda x: x in {Decimal(a), Decimal(b)})
+        inside = (lambda x: x in {named(a), named(b)})
         keep = inside if op == "in" else (lambda x: not inside(x))
     expected = [i for i, x in enumerate(values) if (x is not None and keep(x)) or (x is None and op == "not_in")]
     page, total = detail(DetailQuery(table, filters=(Predicate("amount", op, value),), sort=(SortKey("id"),)),

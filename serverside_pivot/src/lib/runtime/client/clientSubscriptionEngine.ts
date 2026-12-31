@@ -12,15 +12,16 @@
  * - `Sort Lock` (`in_place` vs `live_rank`) & `changedOnly` filtering
  */
 
-import type {
-    BaselineCellDiff,
-    BaselineDescriptor,
-    ProtocolV2Frame,
-    SortLockMode,
-    StreamCellPatch,
-    StreamRowPatch,
-    StreamUpdateBatch,
-    VarianceDriver,
+import {
+    START,
+    type BaselineCellDiff,
+    type BaselineDescriptor,
+    type ProtocolV2Frame,
+    type SortLockMode,
+    type StreamCellPatch,
+    type StreamRowPatch,
+    type StreamUpdateBatch,
+    type VarianceDriver,
 } from '../streamingTypes';
 import type { RuntimeRequestV1 } from '../runtimeContract';
 import { computePivotGroups } from './clientResponsePostProcessor';
@@ -373,6 +374,23 @@ export class ClientSubscriptionEngine {
         return descriptor;
     }
 
+    /** The first rows that somebody saw. They are not copied: a change replaces those that it concerns. */
+    private keepStart(): void {
+        if (this.rows.length === 0 || this.subscriptions.size === 0) return;
+        if (this.snapshots.get(START)?.descriptor.schemaVersion === this.schemaVersion) return;
+        const descriptor: BaselineDescriptor = {
+            snapshotId: START, label: 'Start', kind: START, sourceRevision: this.sourceRevision,
+            schemaVersion: this.schemaVersion, strategy: 'client_immutable_snapshot', createdAt: Date.now(),
+            immutableVerified: true,
+        };
+        this.snapshots.set(START, { descriptor, rows: this.rows });
+    }
+
+    private startMark(sub: ClientSubscriptionState): Pick<ProtocolV2Frame, 'start'> {
+        const kept = this.snapshots.get(START);
+        return kept && !sub.shape.refreshOnly ? { start: { id: START, createdAt: kept.descriptor.createdAt / 1000 } } : {};
+    }
+
     public listBaselines(): BaselineDescriptor[] {
         const result: BaselineDescriptor[] = [];
         this.snapshots.forEach((snap) => {
@@ -415,6 +433,7 @@ export class ClientSubscriptionEngine {
             lastRevision: null,
         };
         this.subscriptions.set(subscriptionId, sub);
+        this.keepStart();
         const initialFrame = this.buildSnapshotFrame(sub);
         return { subscription: sub, initialFrame };
     }
@@ -667,9 +686,8 @@ export class ClientSubscriptionEngine {
             frozenSnapshotId: sub.frozenSnapshotId,
             baselineId: sub.baselineId,
             baselineLabel: baselineSnap?.descriptor.label ?? null,
+            ...this.startMark(sub),
             sortLock: sub.sortLock,
-            capabilityTier: 'tier_1_exact_cdc',
-            supportsExactRowDeltas: true,
             timestamp: Date.now(),
         };
     }
@@ -689,13 +707,12 @@ export class ClientSubscriptionEngine {
             frozenSnapshotId: sub.frozenSnapshotId,
             baselineId: sub.baselineId,
             sortLock: sub.sortLock,
-            capabilityTier: 'tier_1_exact_cdc',
-            supportsExactRowDeltas: true,
             timestamp: Date.now(),
         };
     }
 
     private broadcastUpdates(schemaChanged: boolean): void {
+        this.keepStart();
         this.subscriptions.forEach((sub) => {
             if (!sub.listener) return;
             if (sub.frozenSnapshotId) {
@@ -811,8 +828,6 @@ export class ClientSubscriptionEngine {
                 baselineId: sub.baselineId,
                 baselineLabel: baselineSnap?.descriptor.label ?? null,
                 sortLock: sub.sortLock,
-                capabilityTier: 'tier_1_exact_cdc',
-                supportsExactRowDeltas: true,
                 timestamp: Date.now(),
             });
         });

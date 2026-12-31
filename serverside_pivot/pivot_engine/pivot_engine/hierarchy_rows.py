@@ -9,6 +9,18 @@ from typing import Any, Dict, List, Optional, Tuple
 
 GRAND_TOTAL_ID = "Grand Total"
 GRAND_TOTAL_PATH = "__grand_total__"
+
+# What a row carries beside the figures of its view: its identity, its place in the hierarchy and its marks.
+# None of them is a column of the view, and none counts in the colour scale. _rowKey is the canonical typed identity
+# (REQ-ID-001).
+ROW_META_KEYS = frozenset({
+    "_id", "_path", "_isTotal", "_level", "_expanded", "_parentPath", "_has_children", "_is_expanded",
+    "depth", "_depth", "uuid", "subRows", "_pathFields", "_rowKey", "_sourceRow", "__virtualIndex",
+    "_isTabularSubtotal", "_isSubtotalFooter",
+    # of a report
+    "_label", "_levelLabel", "_levelField", "_levelTopN", "_groupTotalCount", "_isOther", "_otherCount", "_pivotPath",
+    "_reportFormat", "_reportDisplayLabel", "_reportDebug",
+})
 # Internal hierarchy sentinels, not credentials.
 EXPAND_ALL_TOKEN = "__ALL__"  # nosec B105
 COLLAPSED_PATH_TOKEN = "__COLLAPSED__"  # nosec B105
@@ -432,11 +444,7 @@ def compute_hierarchy_color_scale_stats(rows: Any, row_fields: Any, col_fields: 
 
 
 def _hierarchy_color_meta_keys(row_fields: Any, col_fields: Any) -> set:
-    meta_keys = {
-        "_id", "_path", "_isTotal", "depth", "_depth", "_level", "_expanded",
-        "_parentPath", "_has_children", "_is_expanded", "subRows", "uuid",
-        "__virtualIndex", "_pathFields", "_rowKey",
-    }
+    meta_keys = set(ROW_META_KEYS)
     for field in row_fields or []:
         meta_keys.add(field)
     for field in col_fields or []:

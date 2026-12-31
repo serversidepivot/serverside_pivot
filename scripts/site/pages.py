@@ -100,8 +100,8 @@ BENCH_CHART = f'''<div class="perf"><div>
 <div><div class="legend"><span><i style="background:var(--bar)"></i>AG Grid SSRM datasource</span><span><i style="background:var(--red)"></i>ServerSide Pivot</span><span>Median server time</span></div><div id="bench-rows"></div></div></div>
 <script type="application/json" id="bench-data">{json.dumps(BENCH, ensure_ascii=False).replace("</", "<" + chr(92) + "/")}</script>'''
 
-LIVE_STATES = '''<ol class="states" id="states"><li>Registering<span>The view subscribes</span></li><li>Capturing snapshot<span>at a known revision</span></li>
-<li>Catching up<span>on changes made meanwhile</span></li><li>Atomic handoff<span>from snapshot to stream</span></li><li>Live<span>only changed cells arrive</span></li></ol>
+LIVE_STATES = '''<ol class="states" id="states"><li>Open<span>The pivot is read once</span></li><li>Watch<span>Your table, while someone looks</span></li>
+<li>Change<span>A program writes to the table</span></li><li>Update<span>Only the totals that moved</span></li><li>Show<span>The figures and their age</span></li></ol>
 <p class="resync">A viewer that falls too far behind is sent a fresh snapshot. Access is checked again while the stream runs, so a revoked user stops receiving data.</p>'''
 
 SSRM_FLOW = '''<div class="flow"><div><b>AG Grid Enterprise</b><span>Your grid, unchanged</span></div>
@@ -117,7 +117,7 @@ WORKSPACE = [
     ("Filter and drill", "Date, numeric and multi-select filters, and drill-through to source rows."),
     ("Exports", "CSV and XLSX downloads with progress and cancel. The clipboard carries TSV and HTML."),
     ("In cells", "Sparklines, data bars and color scales."),
-    ("Themes", "11 built in, with --sp-* CSS variables for your own."),
+    ("Themes", "12 built in, with --sp-* CSS variables for your own."),
     ("Saved views", "Layouts and reports persist across reloads."),
 ]
 
@@ -206,7 +206,7 @@ DATABASE_GUIDE = Page(
         ("Your access rules", 'Each user sees only the rows you allow. <a href="{{ROOT}}enterprise/#security">Set row-level security</a>.'),
         ("The same pivot everywhere", "Change the connection and keep your app. Rows, columns, charts and formulas stay the same."),
         ("Files count too", "Load CSV, Excel and Parquet files, or pandas, Polars and Arrow data."),
-        ("Ready for live data", 'Stream changes into open pivots from DuckDB. <a href="{{ROOT}}live-analytics/">See live analytics</a>.')]))
+        ("Ready for live data", 'Open pivots follow their table, on every database. <a href="{{ROOT}}live-analytics/">See live analytics</a>.')]))
     + end("Put a pivot on your database", btn("#connect", "Get the code"), btn("{{ROOT}}guides/duckdb-pivot-table/", "Follow the DuckDB tutorial", "line")))
 
 SWITCH = steps([
@@ -234,7 +234,7 @@ FAQ = '<div class="faq">' + "".join(
         ("Does Streamlit rerun my script on every scroll?", 'Scrolling and expanding groups send requests directly to the pivot API. You can opt into script reruns for view changes. <a href="{{ROOT}}streamlit/">See the Streamlit integration</a>.'),
         ("What happens with 10 million rows?", 'With 10 million synthetic orders in memory, the first server-side pivot took 338 ms in our single-user DuckDB test. Adding Channel took 450 ms. These medians exclude loading, network and rendering. <a href="{{ROOT}}benchmarks/#orders-10m">Reproduce both layouts</a>.'),
         ("Where does my data go?", 'The <a href="{{ROOT}}embed/file/">file view</a> processes your file in the browser. With a self-hosted backend, your server queries the database and sends results to the viewer. <a href="{{ROOT}}enterprise/">Set row-level access rules</a> for shared data.'),
-        ("Can I stream live updates?", 'Yes. A pivot can start from a snapshot and receive changed cells as data arrives. <a href="{{ROOT}}live-analytics/">See how live updates work</a>.'),
+        ("Can I stream live updates?", 'Yes, on every database. An open pivot follows its table, and a label says how old the figures are. <a href="{{ROOT}}live-analytics/">See how live updates work</a>.'),
     ]) + '</div>'
 
 # The previews link directly to the corresponding live demo views.
@@ -321,7 +321,7 @@ STREAMLIT = Page(
         ("No copy in the browser", "<code>st.dataframe</code> receives the table. This pivot receives the cells on screen."),
         ("One server", "The API is mounted on Streamlit itself, so one process and one port are enough."),
         ("Isolated sessions", "Each browser session can read and export only the tables its script rendered."),
-        ("Live data", 'Rows you push with <code>push_stream_changes</code> appear in open pivots. See <a href="{{ROOT}}live-analytics/">live analytics</a>.'),
+        ("Live data", '<code>streamingConfig={"enabled": True}</code> makes a pivot follow its table. See <a href="{{ROOT}}live-analytics/">live analytics</a>.'),
         ("Any database", 'DuckDB, Snowflake, BigQuery, PostgreSQL and more. <a href="{{ROOT}}databases/">See the connection code</a>.')]))
     + band("Before you share the app", "", '''<div class="prose"><ul>
 <li>Everyone who can open the page sees the whole table. Give users different tables or databases to show them different rows.</li>
@@ -440,14 +440,21 @@ BENCHMARKS = Page(
 
 LIVE = Page(
     "live-analytics/", "Live pivot tables and real-time dashboards in Python",
-    "Stream row changes into open pivot tables in Dash, Streamlit and React. Only changed cells are sent, compared live with a baseline such as the close.",
+    "Open pivot tables in Dash, Streamlit and React follow their table on any database. Only changed cells are sent, compared live with a baseline such as the close.",
     "Live analytics", "See your numbers move the moment they change",
-    "Send changes from Kafka, a database trigger or a CDC job. Every open pivot updates on its own.",
+    "Open pivots follow the table, on every database. A label says how old the figures are.",
     actions=btn("#start", "Make a pivot live") + btn("#demo", "Watch it", "line"),
     body=DEMO_BAND("trading", "Watch it update", "Twelve positions change every second. Pause Live holds the screen still, and Split shows each change since you opened the page.", BROWSER_NOTE)
-    + band("No change lost. None counted twice.", "", LIVE_STATES)
+    + band("From your table to the screen", "", LIVE_STATES)
+    + band("Every database, one setting", "Nothing is read while nobody looks.", grid([
+        ("DuckDB", "Send changed rows from Kafka or a CDC job with <code>push_stream_changes</code>. Each one is applied to the totals."),
+        ("PostgreSQL", 'Every committed change is applied to the totals, whichever program wrote it, after <a href="{{BLOB}}docs/LIVE.md#exact-mode-on-postgresql">a short setup</a>.'),
+        ("SQLite", "The pivot is read again when the file has changed."),
+        ("Other databases", "The pivot is read again at an interval that you choose, or when your program says so."),
+        ("Snowflake, BigQuery, Databricks", "Reads cost money there, so the pivot is read again only when you say so."),
+        ("The age of the figures", "The live bar says “Live”, or how many seconds ago the figures were read.")]), "databases")
     + band("Make a pivot live", "", steps([
-        ("In Python", "Turn on streaming, then push changes. Cell-level updates need a DuckDB table that the adapter owns.", code(s.LIVE)),
+        ("In Python", 'Turn on streaming, then send the changed rows to DuckDB. On PostgreSQL and other databases, your programs write as they always do. <a href="{{BLOB}}docs/LIVE.md">The live guide</a> has the modes and the settings.', code(s.LIVE)),
         ("In React, without a server", "The browser engine takes changed rows directly.", code(s.LIVE_REACT, "tsx"))]), "start")
     + band("See what moved, and why", "The full demo compares 50,000 positions with an end-of-day baseline. The panel on the right breaks the Equities change down by desk.",
            RECORDING)
@@ -521,7 +528,7 @@ DOCS = Page(
         ("{{ROOT}}guides/duckdb-pivot-table/", "Tutorial: pivot a DuckDB file", "A million rows, from an empty folder."), ("{{ROOT}}databases/", "Connect any database", "One line of code for each.")]), "start")
     + band("Frequently asked questions", "", FAQ, "faq")
     + band("Guides", "", links([
-        ("{{BLOB}}docs/OPERATIONS.md", "Operations", "Memory, limits, warehouses and Oracle."), ("{{BLOB}}docs/operations/production-security-runbook.md", "Security runbook", "Identity, policies and secrets."),
+        ("{{BLOB}}docs/LIVE.md", "Live pivots", "Modes, settings, databases and limits."), ("{{BLOB}}docs/OPERATIONS.md", "Operations", "Memory, limits, warehouses and Oracle."), ("{{BLOB}}docs/operations/production-security-runbook.md", "Security runbook", "Identity, policies and secrets."),
         ("{{BLOB}}docs/operations/distributed-runtime.md", "Redis and more workers", "Several workers behind one address."), ("{{BLOB}}docs/architecture/AG_GRID_SSRM.md", "AG Grid SSRM", "Set Filters, pivot mode, column IDs and paging."),
         ("{{BLOB}}docs/operations/exact-cdc.md", "Exact change data capture", "Delivery guarantees for live updates."), ("{{BLOB}}serverside_pivot/README.md", "React component", "Browser mode, row events and the grid API.")]))
     + band("Python API", f'Version {version()}. For an earlier version, open its <a href="{GH}/tags">tag on GitHub</a>.', "".join(

@@ -10,7 +10,7 @@ expressions, zero 29-field sort structs, and zero redundant CTE materializations
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import ibis
 import pyarrow as pa
@@ -111,6 +111,23 @@ def _order_term(expr_sql: str, *, desc: bool, absolute: bool, nulls_first: bool,
     return f'{val} {direction} {nulls}'
 
 
+def in_member(columns: Sequence[str], idx: int, alias: str, schema: Any) -> str:
+    """Whether the cell ``alias`` is in the column member that the sort entry ``idx`` names."""
+    return ' AND '.join(f'{alias}.{lf.quote(col)} IS NOT DISTINCT FROM CAST($sm{idx}_{j} AS {dtype(schema[col])})'
+                        for j, col in enumerate(columns)) or 'TRUE'
+
+
+def measure_order(s: Any, share: Optional[str], value: str, own: str, sign: int, dtype: Any) -> List[str]:
+    """The order by a measure, or by the ``share`` it is shown as (REQ-SORT-007). ``own``: for a cell, its node's value
+    over all columns. ``sign``: that of the total which the shares are taken of; 0: there is none, so no order."""
+    if not sign:
+        return []
+    if share == 'row' and s.member is not None:
+        value, dtype = f'CAST({value} AS DOUBLE) / NULLIF(CAST({own} AS DOUBLE), 0)', ibis.dtype('float64')
+    desc = s.desc if s.absolute or sign > 0 else not s.desc
+    return [_order_term(value, desc=desc, absolute=s.absolute, nulls_first=s.nulls_first, dtype=dtype)]
+
+
 def _cell_fallback(m: Any, q: PivotQuery, defaults: Dict[Any, Any], idx: int, node_alias: str,
                    level: Optional[int] = None) -> str:
     """The value of a cell with no records. ``level``: the node is the level-``level`` ancestor of the
@@ -170,10 +187,13 @@ def sql(
     *,
     synthetic_total: bool = False,
     defaults: Dict[Any, Any],
+    signs: Mapping[int, int],
     member_key_tables: Optional[Dict[Tuple[int, str], str]] = None,
     source_schema: Any = None,
 ) -> str:
-    """Build compact, query-shape-specialized DuckDB SQL with bound interaction parameters."""
+    """Build compact, query-shape-specialized DuckDB SQL with bound interaction parameters.
+
+    ``signs``: those of the totals that the shares in the sort are taken of (``LevelTableStore._signs``)."""
     q = query
     schema = next(iter(tables.values())).schema()
     quote = lf.quote
@@ -217,6 +237,7 @@ def sql(
     cell_sorts = [(idx, s) for idx, s in enumerate(q.sort) if s.field in measures_by_alias and s.member is not None]
     mk_sorts = [(idx, s) for idx, s in enumerate(q.sort) if s.by and s.field in q.rows]
     has_denominator_lookup = any(d.func in {'percent_of_total', 'percent_of_parent'} for d in q.derived)
+    shares = q.shares()
 
     need_n_mat = (
         synthetic_total
@@ -235,20 +256,25 @@ def sql(
     for idx, s in cell_sorts:
         if s.member is None:
             continue
-        mem_match = ' AND '.join(
-            f'b.{quote(col)} IS NOT DISTINCT FROM CAST($sm{idx}_{j} AS {dtype(schema[col])})'
-            for j, col in enumerate(q.columns)
+        cells = (
+            f'SELECT {", ".join(f"b.{c}" for c in [*dims, quote(DEPTH)])}, b.{quote(s.field)} AS __cv, '  # nosec B608
+            f'TRUE AS __hit FROM b WHERE b.{quote(lf.CELL)} AND {in_member(q.columns, idx, "b", schema)}'
         )
-        dim_cols = ', '.join(f'b.{k}' for k in dims)
-        dim_prefix = f'{dim_cols}, ' if dim_cols else ''
-        sc_cte = (
-            f'sc{idx} AS MATERIALIZED (SELECT {dim_prefix}b.{quote(DEPTH)}, '  # nosec B608
-            f'b.{quote(s.field)} AS __cv FROM b WHERE b.{quote(lf.CELL)} AND {mem_match})'
-        )
-        ctes.append(sc_cte)
+        if shares.get(s.field) == 'row' and q.subtotals != 'none':
+            # Every node with the value that its cell is a share of: one join here instead of one per level.
+            match = ' AND '.join([f'n.{quote(DEPTH)} = c.{quote(DEPTH)}',
+                                  *(f'n.{k} IS NOT DISTINCT FROM c.{k}' for k in dims)])
+            cells = (
+                f'SELECT {", ".join(f"n.{c}" for c in [*dims, quote(DEPTH)])}, c.__cv, c.__hit, '  # nosec B608
+                f'n.{quote(s.field)} AS __own FROM n LEFT JOIN ({cells}) c ON {match}'
+            )
+        ctes.append(f'sc{idx} AS MATERIALIZED ({cells})')
 
     joins: List[str] = []
     order: List[str] = []
+
+    def by_measure(idx: int, s: Any, value: str, own: str = '') -> List[str]:
+        return measure_order(s, shares.get(s.field), value, own, signs.get(idx, 1), schema[s.field])
 
     if q.subtotals == 'none':
         # Flat layout (REQ-LAYOUT-002): leaves first, grand total last; zero ancestor joins!
@@ -261,12 +287,10 @@ def sql(
                                      *(f'n.{k} IS NOT DISTINCT FROM sc{idx}.{k}' for k in dims)])
                 joins.append(f'LEFT JOIN sc{idx} ON {cond}')
                 fb = _cell_fallback(m, q, defaults, idx, 'n')
-                val = f'CASE WHEN sc{idx}.{quote(DEPTH)} IS NULL THEN {fb} ELSE sc{idx}.__cv END'
-                order.append(_order_term(val, desc=s.desc, absolute=s.absolute,
-                                         nulls_first=s.nulls_first, dtype=schema[s.field]))
+                val = f'CASE WHEN sc{idx}.__hit IS NULL THEN {fb} ELSE sc{idx}.__cv END'
+                order += by_measure(idx, s, val, f'n.{quote(s.field)}')
             elif s.field in measures_by_alias:
-                order.append(_order_term(f'n.{quote(s.field)}', desc=s.desc, absolute=s.absolute,
-                                         nulls_first=s.nulls_first, dtype=schema[s.field]))
+                order += by_measure(idx, s, f'n.{quote(s.field)}')
             elif s.by and s.field in q.rows:
                 lvl = q.rows.index(s.field) + 1
                 mk_key = (lvl, s.by)
@@ -304,7 +328,8 @@ def sql(
                 if s.field in measures_by_alias and s.member is not None:
                     m = measures_by_alias[s.field]
                     sc_alias = f'sc{idx}_{i}'
-                    sub_cols = ', '.join([*dims[:i], '__cv', 'TRUE AS __hit'])
+                    own = ['__own'] if shares.get(s.field) == 'row' else []
+                    sub_cols = ', '.join([*dims[:i], '__cv', '__hit', *own])
                     cond = ' AND '.join(f'n.{key} IS NOT DISTINCT FROM {sc_alias}.{key}' for key in dims[:i])
                     sc_join = (
                         f'LEFT JOIN (SELECT {sub_cols} FROM sc{idx} WHERE {quote(DEPTH)} = {i}) '  # nosec B608
@@ -314,8 +339,7 @@ def sql(
                     fb = _cell_fallback(m, q, defaults, idx, 'n', level=i)  # the level-i ancestor's value
                     val = (f'CASE WHEN n.{quote(DEPTH)} < {i} THEN NULL '
                            f'WHEN {sc_alias}.__hit IS NULL THEN {fb} ELSE {sc_alias}.__cv END')
-                    order.append(_order_term(val, desc=s.desc, absolute=s.absolute,
-                                             nulls_first=s.nulls_first, dtype=schema[s.field]))
+                    order += by_measure(idx, s, val, f'{sc_alias}.__own')
                 elif s.field in measures_by_alias:
                     if not am_joined:
                         am_joined = True
@@ -326,8 +350,7 @@ def sql(
                         )
                         joins.append(am_join)
                     val = f'CASE WHEN n.{quote(DEPTH)} < {i} THEN NULL ELSE am{i}.{quote(s.field)} END'
-                    order.append(_order_term(val, desc=s.desc, absolute=s.absolute,
-                                             nulls_first=s.nulls_first, dtype=schema[s.field]))
+                    order += by_measure(idx, s, val)
                 elif s.field == k and s.by:
                     mk_key = (i, s.by)
                     if mk_key in mk_tables:

@@ -4,6 +4,9 @@ import type { ValConfig } from '../runtime/runtimeDomains';
 import type { InteropValue } from './interop';
 import { useState, useCallback, useEffect, useRef } from 'react';
 
+/** The grand total has no path that says which records are its own, nor has the row of what a report leaves out. */
+const hasRecordsOfItsOwn = (row: InteropValue) => Boolean(row?.original) && !isGrandTotalRow(row) && !row.original._isOther;
+
 /**
  * Manages detail/drill-through panel state, requests, and caching.
  */
@@ -310,7 +313,7 @@ export function useDetailDrillThrough({
     }, [abortGeneration, detailConfig.defaultKind, detailConfig.keepDetailRows, detailConfig.refreshStrategy, detailMode, emitRuntimeRequest, getCachedDetailSurface, stateEpoch, tableName]);
 
     const handleCellDrillThrough = useCallback((row: InteropValue, colId: string) => {
-        if (!row?.original || isGrandTotalRow(row)) return;
+        if (!hasRecordsOfItsOwn(row)) return;
         const rowPath = row.original._path || row.id;
         if (!rowPath) return;
         fetchDetailData({
@@ -335,7 +338,7 @@ export function useDetailDrillThrough({
     }, [detailMode, fetchDetailData, rowFields]);
 
     const toggleDetailForRow = useCallback((row: InteropValue) => {
-        if (!row?.original || detailMode === 'none' || isGrandTotalRow(row)) return;
+        if (detailMode === 'none' || !hasRecordsOfItsOwn(row)) return;
 
         const rowPath = row.original._path || row.id;
         if (!rowPath) return;

@@ -265,7 +265,8 @@ def drill():
     }))
     app = Dash("drill_route_identity")
     app.layout = html.Div()
-    register_pivot_app(app, adapter_getter=lambda: adapter, pivot_id="drill-identity", dev_unauthenticated=True)
+    register_pivot_app(app, adapter_getter=lambda: adapter, pivot_id="drill-identity", dev_unauthenticated=True,
+                       tables=["trades"])
 
     def request(fields, *, key=None, path=None):
         query = {"table": "trades", "row_fields": ",".join(fields)}

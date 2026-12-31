@@ -58,7 +58,13 @@ class AdapterViewportKeyBuilder:
             "include_source_rows": bool(getattr(request, "include_source_rows", False)),
             "group_allow_unbalanced": bool(getattr(request, "group_allow_unbalanced", False)),
             "unbalanced_values": getattr(request, "unbalanced_values", None),
+            "columns_of": self._columns_of(request),
         }, 24)
+
+    def _columns_of(self, request: Any) -> Optional[str]:
+        """The request whose pivot columns this one shows, if they are not its own."""
+        other = getattr(request, "columns_of", None)
+        return self.request_structure_fingerprint(other) if other is not None else None
 
     def center_column_catalog_key(self, request: Any) -> str:
         return self._hash({
@@ -72,6 +78,7 @@ class AdapterViewportKeyBuilder:
             "column_sort_options": request.column_sort_options or {},
             "layout_revision": getattr(request, "layout_revision", None),
             "layout_manifest": getattr(request, "layout_manifest", None),
+            "columns_of": self._columns_of(request),
         }, 24)
 
     def pivot_column_catalog_key(self, spec: Any) -> str:
@@ -112,23 +119,23 @@ class AdapterViewportKeyBuilder:
             "requested_center_ids": list(requested_center_ids or []),
         }, 32)
 
-    def row_block_key(
+    def row_block_keys(
         self,
         request: Any,
-        block_index: int,
         expanded_paths: Any,
         col_start: int,
         col_end: Optional[int],
         requested_center_ids: Optional[list[str]],
-    ) -> str:
-        return self._hash({
+    ) -> Callable[[int], str]:
+        """The key of each block of rows of a request, by the block's index. A window may span thousands of them."""
+        rows = self._hash({
             "request": self.request_structure_fingerprint(request),
             "expanded": normalize_expanded_paths(expanded_paths),
-            "block_index": int(block_index),
             "col_start": int(col_start or 0),
             "col_end": None if col_end is None else int(col_end),
             "requested_center_ids": list(requested_center_ids or []),
         }, 32)
+        return lambda block_index: f"{rows}:{block_index}"
 
     def grand_total_key(
         self,
@@ -181,7 +188,7 @@ class AdapterViewportCache:
         self.grand_total_cache: OrderedDict[str, tuple[Any, float]] = OrderedDict()
         self.prefetch_request_keys: set[str] = set()
         self._generation = 0
-        self._last_coordinator_invalidation_sequence = 0
+        self._last_invalidation: Optional[CacheInvalidationEvent] = None
         self._cache_namespace_by_id = {
             id(self.pivot_column_catalog_cache): CacheNamespaces.ADAPTER_PIVOT_CATALOG,
             id(self.response_window_cache): CacheNamespaces.ADAPTER_RESPONSE_WINDOW,
@@ -199,6 +206,7 @@ class AdapterViewportCache:
         self._register_cache_namespaces()
 
     def _sync_generation(self) -> Optional[int]:
+        self.cache_coordinator.follow_changes()
         if self.generation_guard is None:
             return None
         return self.generation_guard.sync()
@@ -401,9 +409,9 @@ class AdapterViewportCache:
 
     def _invalidate_from_coordinator(self, event: CacheInvalidationEvent) -> None:
         with self.lock:
-            if event.sequence == self._last_coordinator_invalidation_sequence:
+            if event is self._last_invalidation:  # one event comes once for each namespace
                 return
-            self._last_coordinator_invalidation_sequence = event.sequence
+            self._last_invalidation = event
             self._generation += 1
             self.center_col_ids_cache.clear()
             self.pivot_column_catalog_cache.clear()

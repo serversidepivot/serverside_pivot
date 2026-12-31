@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Icons from '../../utils/Icons';
 import ThemedSelect from '../ThemedSelect';
 import { formatAggLabel, formatDisplayLabel } from '../../utils/helpers';
+import { reportConditionHolds } from '../../hooks/normalization/reports';
 import { formatCustomAwareFieldLabel, isCustomCategoryField } from '../../hooks/usePivotNormalization';
 import { getMeasureId } from '../../utils/measureIdentity';
 import { applySavedReport, captureReportLayout } from '../../utils/savedReports';
@@ -283,46 +284,6 @@ const conditionHasCompleteClauses = (condition) => (
     && condition.clauses.every(isClauseComplete)
 );
 
-/** @param {any} [clause] @param {any} [row] @returns {any} */
-const evaluateConditionClause = (clause, row) => {
-    if (!clause || !row || typeof row !== 'object') return false;
-    const rawValue = row[clause.field];
-    /** @type {any} */
-    const value = rawValue === undefined || rawValue === null ? '' : String(rawValue);
-    /** @type {any} */
-    const clauseValue = clause.value === undefined || clause.value === null ? '' : String(clause.value);
-    /** @type {any} */
-    const values = Array.isArray(clause.values) ? clause.values.map(String) : [];
-    /** @type {any} */
-    const numberValue = Number(value);
-    /** @type {any} */
-    const numberClauseValue = Number(clauseValue);
-
-    switch (clause.operator) {
-    case 'not_eq':
-        return value !== clauseValue;
-    case 'in':
-        return values.includes(value);
-    case 'not_in':
-        return !values.includes(value);
-    case 'contains':
-        return value.toLowerCase().includes(clauseValue.toLowerCase());
-    case 'not_contains':
-        return !value.toLowerCase().includes(clauseValue.toLowerCase());
-    case 'gt':
-        return Number.isFinite(numberValue) && Number.isFinite(numberClauseValue) && numberValue > numberClauseValue;
-    case 'gte':
-        return Number.isFinite(numberValue) && Number.isFinite(numberClauseValue) && numberValue >= numberClauseValue;
-    case 'lt':
-        return Number.isFinite(numberValue) && Number.isFinite(numberClauseValue) && numberValue < numberClauseValue;
-    case 'lte':
-        return Number.isFinite(numberValue) && Number.isFinite(numberClauseValue) && numberValue <= numberClauseValue;
-    case 'eq':
-    default:
-        return value === clauseValue;
-    }
-};
-
 /** @param {any} [condition] @param {any} [data] @returns {any} */
 const conditionMatchesAnyRow = (condition, data) => {
     if (!conditionHasCompleteClauses(condition) || !Array.isArray(data) || data.length === 0) return true;
@@ -333,10 +294,7 @@ const conditionMatchesAnyRow = (condition, data) => {
         condition.clauses.every(/** @param {any} [clause] @returns {any} */ (clause) => Object.prototype.hasOwnProperty.call(row, clause.field))
     ));
     if (!conditionFieldsAreLoaded) return true;
-    return usableRows.some(/** @param {any} [row] @returns {any} */ (row) => {
-        if (condition.op === 'OR') return condition.clauses.some(/** @param {any} [clause] @returns {any} */ (clause) => evaluateConditionClause(clause, row));
-        return condition.clauses.every(/** @param {any} [clause] @returns {any} */ (clause) => evaluateConditionClause(clause, row));
-    });
+    return usableRows.some(/** @param {any} [row] @returns {any} */ (row) => reportConditionHolds(condition, (field) => row[field]));
 };
 
 /** @param {any} [sourceRowPath] @param {any} [data] @returns {any} */
@@ -348,7 +306,7 @@ const rowPathExistsInData = (sourceRowPath, data) => {
 };
 
 /** @param {any} [root] @param {any} [p1] @returns {any} */
-const validateReportDefinition = (root, {
+export const validateReportDefinition = (root, {
     allFields = [],
     valConfigs = [],
     data = [],
@@ -362,24 +320,14 @@ const validateReportDefinition = (root, {
     /** @type {any} */
     const knownFields = new Set(Array.isArray(allFields) ? allFields : []);
     /** @type {any} */
-    const headerMap = new Map();
-    /** @type {any} */
     const reportRows = Array.isArray(data) ? data : [];
 
-    /** @param {any} [header] @param {any} [pathLabel] @returns {any} */
-    const pushDuplicateHeader = (header, pathLabel) => {
-        /** @type {any} */
-        const key = header.trim().toLowerCase();
-        if (!key) return;
-        if (headerMap.has(key)) {
-            errors.push(`Duplicate header "${header}" at ${pathLabel}; already used at ${headerMap.get(key)}.`);
-            return;
-        }
-        headerMap.set(key, pathLabel);
-    };
-
-    /** @param {any} [node] @param {any} [pathLabel] @param {any} [stack] @returns {any} */
-    const validateNode = (node, pathLabel, stack = new Set()) => {
+    /**
+     * A level has another header than the levels above it. The levels below different rows can share one: no row has both.
+     * What the loaded rows do not show is only a warning, since other rows can come at any time.
+     * @param {any} node @param {string} pathLabel @param {Set<any>} [stack] @param {Map<string, string>} [above]
+     */
+    const validateNode = (node, pathLabel, stack = new Set(), above = new Map()) => {
         if (!node) return;
         /** @type {any} */
         const nodeId = node._id || `${pathLabel}:${node.field || ''}`;
@@ -397,7 +345,10 @@ const validateReportDefinition = (root, {
             errors.push(`Field "${formatDisplayLabel(node.field)}" at ${pathLabel} is no longer available.`);
         }
 
-        pushDuplicateHeader(getNodeHeaderLabel(node), pathLabel);
+        const header = getNodeHeaderLabel(node);
+        const headerKey = header.toLowerCase();
+        if (above.has(headerKey)) errors.push(`Duplicate header "${header}" at ${pathLabel}; already used at ${above.get(headerKey)}.`);
+        const headers = new Map(above).set(headerKey, pathLabel);
 
         if (node.topN && !hasMeasure) {
             errors.push(`Top-N at ${pathLabel} needs at least one measure selected.`);
@@ -406,10 +357,10 @@ const validateReportDefinition = (root, {
         if (node.filters && !conditionHasCompleteClauses(node.filters)) {
             errors.push(`Level filter at ${pathLabel} has incomplete rules.`);
         } else if (node.filters && !conditionMatchesAnyRow(node.filters, reportRows)) {
-            errors.push(`Level filter at ${pathLabel} does not match any loaded rows.`);
+            warnings.push(`Level filter at ${pathLabel} does not match any loaded rows.`);
         }
 
-        if (node.defaultChild) validateNode(node.defaultChild, `${pathLabel} > Default children`, nextStack);
+        if (node.defaultChild) validateNode(node.defaultChild, `${pathLabel} > Default children`, nextStack, headers);
 
         (node.branches || []).forEach(/** @param {any} [branch] @param {any} [index] @returns {any} */ (branch, index) => {
             /** @type {any} */
@@ -418,7 +369,7 @@ const validateReportDefinition = (root, {
             if (!conditionHasCompleteClauses(branch.condition)) {
                 errors.push(`Row override "${branchLabel}" needs a complete row rule.`);
             } else if (!conditionMatchesAnyRow(branch.condition, reportRows)) {
-                errors.push(`Row override "${branchLabel}" does not match any loaded rows.`);
+                warnings.push(`Row override "${branchLabel}" does not match any loaded rows.`);
             }
             if (
                 Array.isArray(branch.sourcePathFields)
@@ -430,7 +381,7 @@ const validateReportDefinition = (root, {
             if (!rowPathExistsInData(branch.sourceRowPath, reportRows)) {
                 warnings.push(`Row override "${branchLabel}" points to a row path that is not in the current loaded rows.`);
             }
-            if (branch.child) validateNode(branch.child, `${branchPathLabel} > Custom children`, nextStack);
+            if (branch.child) validateNode(branch.child, `${branchPathLabel} > Custom children`, nextStack, headers);
             if (!branch.child) {
                 warnings.push(`Row override "${branchLabel}" has no Custom children; it only renames the matching row.`);
             }
@@ -949,8 +900,9 @@ function ReportSection({
 }) {
     return (
         <section data-report-section={sectionId || title} style={reportSectionStyle(theme)}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
+            {/* The buttons go below the text when both do not fit beside each other. */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px 12px' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: '1 1 220px', minWidth: 0 }}>
                     <div style={{ color: theme.textSec, display: 'flex', alignItems: 'center', paddingTop: '1px', flexShrink: 0 }}>
                         {icon}
                     </div>
@@ -965,7 +917,7 @@ function ReportSection({
                         )}
                     </div>
                 </div>
-                {action && <div style={{ flexShrink: 0 }}>{action}</div>}
+                {action && <div style={{ maxWidth: '100%' }}>{action}</div>}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {children}
@@ -2741,7 +2693,7 @@ export function ReportEditor({
                 description="Default hierarchy applied to every row unless a row override changes its children."
                 icon={<Icons.ReportLevel />}
                 action={root && (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         {typeof setShowReportConfigColumn === 'function' && (
                             <button
                                 type="button"

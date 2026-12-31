@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from .authority.scope import current_scope
 
@@ -112,6 +112,11 @@ class CacheManager:
         value = compute()
         self.put(key, value)
         return value
+
+    def datasets(self, tier: str) -> Set[str]:
+        """The names of the datasets that ``tier`` holds something of."""
+        with self._lock:
+            return {key.dataset for key in self._entries[tier]}
 
     def invalidate(self, *, dataset: Optional[str] = None, tiers: Iterable[str] = TIERS,
                    keep_revision: Optional[str] = None) -> int:

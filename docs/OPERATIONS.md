@@ -58,7 +58,9 @@ Use the server's own `statement_timeout`, as described below.
 ## PostgreSQL
 
 An adapter uses one connection, so its queries run one after the other. Run
-several workers to serve many users at once.
+several workers to serve many users at once. While live pivots are open, the
+adapter opens up to four more, and one for each publication that it follows
+([Live pivots](#live-pivots)).
 
 Put session settings in the connection string, not in SQL sent later:
 
@@ -105,6 +107,7 @@ Lazy Ibis tables stay in the warehouse, and pivot queries aggregate there.
 | `PIVOT_ALLOW_REMOTE_DDL` | `0` | Set `1` to allow the engine to create indexes on remote databases. |
 | `PIVOT_ALLOW_REMOTE_MUTATIONS` | `0` | Set `1` to allow server-side SQL mutations on remote databases. Cell editing in the grid is not a supported public feature. |
 | `PIVOT_SCHEMA_CACHE_TTL_SECONDS` | `300` | How long column names and types are cached. Set `0` to read them on every lookup. |
+| `PIVOT_ANSWER_MAX_ROWS` | `10000` | The most rows that one answer carries: a window of a table or a chart, a page of detail rows, a block of AG Grid rows, the window of a live view, a page of the REST routes. A request for more gets the first rows of its window and the number of all rows, so a grid reads on; `/pivot/tanstack`, which gives no second page, refuses it with the code `answer_too_long`. The grand total is one row on top of the maximum. Keep it at or above the largest window that your grids ask for: three blocks of `cacheBlockSize` rows for the built-in grid, one block for AG Grid. Exports have `PIVOT_EXPORT_MAX_ROWS`. |
 
 Pass `warehouse`, `role` and other driver options through the Ibis connection,
 or through `connect_args` when you register with a connection string:
@@ -119,11 +122,55 @@ adapter.load_data({
 
 Remote connection strings register lazily. Local `duckdb://` files are copied
 into the adapter's database so the file lock is released, unless you set
-`"lazy": True`. Set `"materialize": True` to copy any source. SQLite tables
-need it, because their connection cannot be shared between worker threads.
+`"lazy": True`. Set `"materialize": True` to copy any source. A SQLite
+file is read in place. A SQLite database in memory belongs to the thread that
+opened it: copy it, or use a file.
 
 When a driver cannot stream Arrow batches, exports read the result in pages
 and do not load the whole table at once.
+
+## Live pivots
+
+[The live guide](LIVE.md) explains the modes and the settings. This is what an
+operator needs to know.
+
+**Load.** An open pivot is read again every `refresh_interval` (5 seconds)
+while its table changes. The time between two looks grows up to `max_staleness`
+(60 seconds) while it does not. Nothing is read 15 seconds after the last
+viewer has left. Viewers of the same pivot with the same rights share the
+reads. In each server process, 2 live reads of a table run at the same time and
+60 in a minute. On DuckDB and SQLite, 1 live read runs at a time, without a
+limit per minute. `configure_live()` changes the limits. Snowflake, BigQuery and
+Databricks are read again only after `notify_changed()`, until you call
+`configure_live()` for the table.
+
+**Memory.** One pivot uses up to about 16 MB for its totals. A larger one is
+not kept: the page reads its visible rows again after a change.
+
+**PostgreSQL.** With `wal_level = logical` and a publication, each server
+process uses one temporary replication slot and one WAL sender for each
+publication while somebody looks. Count them for `max_replication_slots` and
+`max_wal_senders`: in automatic mode, two of each stay free for other programs.
+
+```sql
+SELECT slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS log_kept
+FROM pg_replication_slots WHERE slot_name LIKE 'pivot_live_%';
+```
+
+**What to watch.** `adapter.explain_live(table, view)` gives `data_age_ms`, the
+age of the figures, and under `administrator` the number of viewers, the reads
+in the last minute and the last error. The server log says why a live pivot was
+refused or stopped.
+
+**What each database tells.** SQLite and PostgreSQL tell by themselves that a
+table has changed, so a pivot is read again only then. For a view or a query,
+and on the other databases, the pivot is read again at the interval; a
+`change_token` avoids the reads without a change.
+
+**Several server processes.** `push_stream_changes()` reaches the viewers of its
+own process. With `PIVOT_DISTRIBUTED_RUNTIME=1`, DuckDB tables are therefore
+read again at the interval. For exact pivots in several processes, use
+PostgreSQL tables.
 
 ## Oracle pivot configuration
 
@@ -396,6 +443,19 @@ JavaScript coverage. `scripts/verify_checked_js_gate.mjs` confirms that every
 be rejected with TS2322. Both CI and release run `npm run build`, whose first
 step is `typecheck`.
 
+## Refused requests
+
+A request that cannot be answered gets a stable code. `/v1/runtime` answers
+with status `error` and the code in `message`; the REST routes answer 422 with
+`{"detail": {"code": ..., "reasons": [...]}}`.
+
+- `unsupported_query`: a field, a measure or a filter value that the table does
+  not have or cannot compute.
+- `unknown_dataset`: no table has this name. Give it one with `load_data()`.
+- `answer_too_long`: see `PIVOT_ANSWER_MAX_ROWS` above.
+
+[Public API](PUBLIC_API.md#http) lists the codes of the live commands.
+
 ## Export contract and release qualification
 
 The public host contract is deliberately narrower than the runtime protocol:
@@ -419,10 +479,9 @@ A whole-table export is also refused for the reasons below. The export dialog
 says why, and `/v1/runtime` answers with status `error` and the code in
 `payload.code`:
 
-- `export_unsupported_calculation`: the pivot has a formula, or a calculated
-  value such as a percentage of the total.
+- `export_unsupported_calculation`: the pivot has a formula.
 - `export_unsupported_layout`: the value fields are on rows, the view is a
-  report without a field in columns, or the backend cannot page the export.
+  tree without a field in columns, or the backend cannot page the export.
 - `export_too_many_columns`: the pivot has more than 256 columns.
 - `export_layout_changed`: the pivot changed during the export. Export again.
 

@@ -8,8 +8,16 @@ caller's invalid requests would refuse every other caller's valid ones.
 
 from __future__ import annotations
 
+from typing import Any, Dict
+
 __all__ = ["RequestRejected"]
 
 
 class RequestRejected(Exception):
-    """Marker base: a deterministic refusal of the request, never evidence of an unhealthy backend."""
+    """A deterministic refusal of the request, never evidence of an unhealthy backend."""
+
+    code = "unsupported_query"  # stable for clients
+
+    def answer(self) -> Dict[str, Any]:
+        """What the client that sent the request is told."""
+        return {"code": self.code, "reasons": list(getattr(self, "reasons", None) or [str(self)])}

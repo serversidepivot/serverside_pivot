@@ -5,6 +5,7 @@ import { useViewportDispatch } from './rowModel/useViewportDispatch';
 import { useViewportQueue } from './rowModel/useViewportQueue';
 import { useViewportScheduling } from './rowModel/useViewportScheduling';
 import { useRenderedRows } from './rowModel/useRenderedRows';
+import { useScreenRows } from './rowModel/useScreenRows';
 
 /**
  * Hook to manage server-side virtualization with caching.
@@ -66,6 +67,7 @@ export const useServerSideRowModel = ({
     const queue = useViewportQueue(options, virtualization, dispatch);
     useViewportScheduling(options, virtualization, dispatch, queue);
     const rows = useRenderedRows(options, virtualization, queue);
+    const screenRows = useScreenRows(options, virtualization);
 
     return {
         rowVirtualizer: virtualization.rowVirtualizer,
@@ -76,6 +78,7 @@ export const useServerSideRowModel = ({
         patchRowsByKey: rows.patchRowsInCurrentEpoch,
         grandTotalRow: virtualization.grandTotalRow,
         loadedRows: rows.loadedRows,
+        screenRows,
         renderedData: rows.renderedDataInfo.data,
         renderedOffset: rows.renderedDataInfo.offset,
         requestUrgentColumnViewport: queue.requestUrgentColumnViewport,

@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Container, Dict, List, Mapping, Optional, Sequence
 
 from ..formula_mixin import FormulaEngineMixin
-from ..security import User, apply_rls_to_spec
 from ..types.pivot_spec import Measure, MeasureAxisConfig, PivotSpec
 from ..types.tanstack import TanStackRequest
+from .filters import view_filters
 
 
 _FORMULA_IDENTIFIER_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
@@ -23,6 +23,124 @@ def _normalize_formula_reference_key(value: Any, fallback: Any = "formula") -> s
     )
     normalized = base or fallback_base
     return normalized if re.match(r"^[a-z_]", normalized) else f"f_{normalized}"
+
+
+_TENOR_WORDS = frozenset({"tenor", "maturity", "term"})
+_WORDS_OF_VALUES = frozenset({"date", "dates", "day", "days", "month", "months", "year", "years"})
+
+
+def named_as_tenors(name: str) -> bool:
+    """Whether a column's name says that it holds tenors: one of its words is tenor, maturity or term, and none says
+    that it holds dates or numbers. ``swap_tenor`` and ``Maturity`` do; ``terminal``, ``maturity_date`` and
+    ``term_years`` do not."""
+    words = re.findall(r"[a-z]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name).lower())
+    return not _TENOR_WORDS.isdisjoint(words) and _WORDS_OF_VALUES.isdisjoint(words)
+
+
+def page_size(pagination: Optional[Mapping[str, Any]]) -> Any:
+    """How many rows a TanStack request asks for. 0, like None, asks for every row."""
+    return pagination.get("pageSize", 100) if pagination else 1000
+
+
+def row_sort(
+    sorting: Optional[Sequence[Mapping[str, Any]]],
+    *,
+    grouping: Sequence[str],
+    column_formulas: Container[str] = (),
+    custom_dimensions: Optional[Sequence[Any]] = None,
+) -> List[Dict[str, Any]]:
+    """The sort of a table's interface as ``PivotSpec.sort``. A rule with a ``field`` in place of its ``id`` is one already.
+
+    The hierarchy column stands for the first row field. A formula over displayed columns has a value only once
+    the rows are displayed, so no rows are read in its order.
+    """
+    pivot_sort: List[Dict[str, Any]] = []
+    for sort_spec in sorting or ():
+        if "id" not in sort_spec:
+            pivot_sort.append(dict(sort_spec))
+            continue
+        col_id = sort_spec["id"]
+        if not col_id or col_id == "__row_number__" or col_id in column_formulas:
+            continue
+        if col_id == "hierarchy" and grouping:
+            col_id = grouping[0]
+
+        sort_type = str(sort_spec.get("sortType") or "").strip().lower()
+        sort_key_field = sort_spec.get("sortKeyField")
+        semantic_type = sort_spec.get("semanticType") or sort_spec.get(
+            "sortSemantic"
+        )
+        implied = False
+        if not semantic_type and col_id in grouping and named_as_tenors(str(col_id)):
+            # A row field that its name says holds tenors is ordered as tenors without being asked. The order is kept
+            # for a text column only: any other one is sorted by its values (``plan_row_sort``), and so is a measure.
+            semantic_type, implied = "tenor", True
+        if not semantic_type and sort_type == "curve_pillar_tenor":
+            # Fallback semantic hint when caller requested curve tenor semantics
+            # but did not provide an explicit semanticType.
+            semantic_type = "tenor"
+
+        sort_item = {
+            "field": col_id,
+            "order": "desc" if sort_spec.get("desc") is True else "asc",
+        }
+        if semantic_type:
+            sort_item["semanticType"] = semantic_type
+        if implied:
+            sort_item["semanticImplied"] = True
+        if sort_type:
+            sort_item["sortType"] = sort_type
+        if sort_spec.get("absoluteSort") is True:
+            sort_item["absoluteSort"] = True
+            if not sort_item.get("sortType"):
+                sort_item["sortType"] = "absolute"
+        if isinstance(sort_key_field, str) and sort_key_field:
+            sort_item["sortKeyField"] = sort_key_field
+
+        # If no sortKeyField was provided but we have a tenor semantic,
+        # we check if a standard __sortkey__ field exists in the schema.
+        # (The planner will then ensure it's in the GROUP BY).
+        if semantic_type == "tenor" and not sort_item.get("sortKeyField"):
+            possible_key = f"__sortkey__{col_id}"
+            # We don't have the table here, so we'll let the planner/builder
+            # handle the final resolution, but we can pass the hint.
+            sort_item["sortKeyField"] = possible_key
+
+        if sort_spec.get("nulls"):
+            sort_item["nulls"] = sort_spec.get("nulls")
+        pivot_sort.append(sort_item)
+
+    # Inject default sort specs for custom dimensions with explicit order settings.
+    # Only injected when: user hasn't already sorted by that field AND the
+    # dimension is actually present in the current grouping (avoids carrying
+    # unnecessary hidden sort-key columns through unrelated queries).
+    explicit_sort_fields = {s.get("field") for s in pivot_sort}
+    active_dims = set(grouping)
+    for dim in custom_dimensions or ():
+        if not isinstance(dim, dict):
+            continue
+        dim_field = dim.get("field") or ""
+        if (
+            not dim_field
+            or dim_field in explicit_sort_fields
+            or dim_field not in active_dims
+        ):
+            continue
+        dim_order = str(dim.get("order") or "creation").strip().lower()
+        if dim_order == "alpha":
+            continue
+        sort_key_col = f"__sortkey__{dim_field}"
+        if dim_order == "alpha_desc":
+            pivot_sort.append({"field": dim_field, "order": "desc"})
+        elif dim_order in ("numeric", "creation"):
+            pivot_sort.append(
+                {"field": dim_field, "order": "asc", "sortKeyField": sort_key_col}
+            )
+        elif dim_order == "numeric_desc":
+            pivot_sort.append(
+                {"field": dim_field, "order": "desc", "sortKeyField": sort_key_col}
+            )
+    return pivot_sort
 
 
 class TanStackRequestMapper(FormulaEngineMixin):
@@ -324,22 +442,18 @@ class TanStackRequestMapper(FormulaEngineMixin):
                 continue
             if col.get("aggregationFn"):
                 # This is an aggregation column
-                window_fn = col.get("windowFn")
-                planner_window_fn = (
-                    None
-                    if self._normalize_window_fn(window_fn) is not None
-                    else window_fn
+                measure = Measure(
+                    field=col.get("aggregationField", col["id"]),
+                    agg=col.get("aggregationFn", "sum"),
+                    alias=col["id"],
+                    weighted_field=col.get("weightField"),
+                    order_by=col.get("orderBy"),
+                    percentile=col.get("percentile"),
+                    window_func=col.get("windowFn"),
                 )
-                measures.append(
-                    Measure(
-                        field=col.get("aggregationField", col["id"]),
-                        agg=col.get("aggregationFn", "sum"),
-                        alias=col["id"],
-                        weighted_field=col.get("weightField"),
-                        order_by=col.get("orderBy"),
-                        window_func=planner_window_fn,
-                    )
-                )
+                if measure_axis_active and measure.share is not None:
+                    measure.window_func = None  # a member of the measure axis shows its value
+                measures.append(measure)
             elif col["id"] not in hierarchy_cols and col["id"] not in (
                 "_id",
                 "depth",
@@ -377,198 +491,14 @@ class TanStackRequestMapper(FormulaEngineMixin):
         else:
             has_measure_axis_sort = False
 
-        pivot_filters = []
-        if request.filters:
-            for field_name, filter_obj in request.filters.items():
-                if not field_name or field_name in ("__row_number__", "hierarchy"):
-                    continue
-                if filter_obj is None:
-                    continue
+        pivot_filters = view_filters(request.filters, search_in=hierarchy_cols)
 
-                # Global search: convert to OR-contains across all row dimension fields
-                if field_name == "global":
-                    search_val = (
-                        filter_obj
-                        if isinstance(filter_obj, str)
-                        else (
-                            filter_obj.get("value")
-                            if isinstance(filter_obj, dict)
-                            else None
-                        )
-                    )
-                    if search_val and str(search_val).strip() and hierarchy_cols:
-                        pivot_filters.append(
-                            {
-                                "op": "OR",
-                                "conditions": [
-                                    {
-                                        "field": f,
-                                        "op": "contains",
-                                        "value": str(search_val),
-                                        "caseSensitive": False,
-                                    }
-                                    for f in hierarchy_cols
-                                ],
-                            }
-                        )
-                    continue
-
-                if isinstance(filter_obj, dict):
-                    if "conditions" in filter_obj and isinstance(filter_obj.get("conditions"), (list, tuple)):
-                        # This is a multi-condition filter block
-                        conditions = []
-                        for cond in filter_obj.get("conditions", []):
-                            if not isinstance(cond, dict):
-                                continue
-                            conditions.append(
-                                {
-                                    "field": cond.get("field") or field_name,
-                                    "op": self._map_tanstack_operator(
-                                        cond.get("op") or cond.get("type", "eq")
-                                    ),
-                                    "value": cond.get("value"),
-                                    "caseSensitive": cond.get("caseSensitive", False),
-                                }
-                            )
-
-                        if conditions:
-                            pivot_filters.append(
-                                {
-                                    "op": str(filter_obj.get("operator") or filter_obj.get("op") or "AND").upper(),
-                                    "conditions": conditions,
-                                }
-                            )
-                    else:
-                        # This is a single-condition filter dict
-                        pivot_filters.append(
-                            {
-                                "field": field_name,
-                                "op": self._map_tanstack_operator(
-                                    filter_obj.get("type", "eq")
-                                ),
-                                "value": filter_obj.get("value"),
-                                "caseSensitive": filter_obj.get("caseSensitive", False),
-                            }
-                        )
-                elif isinstance(filter_obj, list):
-                    # TanStack sometimes sends an array of condition objects directly
-                    conditions = [
-                        {
-                            "field": field_name,
-                            "op": self._map_tanstack_operator(item.get("type", "eq")),
-                            "value": item.get("value"),
-                            "caseSensitive": item.get("caseSensitive", False),
-                        }
-                        for item in filter_obj
-                        if isinstance(item, dict)
-                        and item.get("value") not in (None, "")
-                    ]
-                    if len(conditions) == 1:
-                        pivot_filters.append(conditions[0])
-                    elif len(conditions) > 1:
-                        pivot_filters.append({"op": "AND", "conditions": conditions})
-                elif isinstance(filter_obj, str) and filter_obj.strip() != "":
-                    # Support simple string filters (e.g. from quick input)
-                    pivot_filters.append(
-                        {
-                            "field": field_name,
-                            "op": "contains",
-                            "value": filter_obj,
-                            "caseSensitive": False,
-                        }
-                    )
-
-        # Convert TanStack sorting to PivotSpec sorting.
-        # The hierarchy column has id="hierarchy" in the frontend but the backend
-        # needs the actual first row dimension field name.
-        pivot_sort = []
-        # A display-column formula is evaluated on the rendered rows: only the adapter can order by it.
-        column_formula_ids = {
-            str(col.get("id"))
-            for col in (request.columns or [])
-            if self._is_column_formula_column(col) and col.get("id")
-        }
-        for sort_spec in request.sorting:
-            col_id = sort_spec["id"]
-            if not col_id or col_id == "__row_number__" or col_id in column_formula_ids:
-                continue
-            if col_id == "hierarchy" and request.grouping:
-                col_id = request.grouping[0]
-
-            sort_type = str(sort_spec.get("sortType") or "").strip().lower()
-            sort_key_field = sort_spec.get("sortKeyField")
-            semantic_type = sort_spec.get("semanticType") or sort_spec.get(
-                "sortSemantic"
-            )
-            if not semantic_type and isinstance(col_id, str):
-                # Safe heuristic fallback so common tenor fields sort naturally without
-                # forcing every caller to send explicit semantic metadata.
-                lower_col = col_id.lower()
-                if any(token in lower_col for token in ("tenor", "maturity", "term")):
-                    semantic_type = "tenor"
-            if not semantic_type and sort_type == "curve_pillar_tenor":
-                # Fallback semantic hint when caller requested curve tenor semantics
-                # but did not provide an explicit semanticType.
-                semantic_type = "tenor"
-
-            sort_item = {
-                "field": col_id,
-                "order": "desc" if sort_spec.get("desc") is True else "asc",
-            }
-            if semantic_type:
-                sort_item["semanticType"] = semantic_type
-            if sort_type:
-                sort_item["sortType"] = sort_type
-            if sort_spec.get("absoluteSort") is True:
-                sort_item["absoluteSort"] = True
-                if not sort_item.get("sortType"):
-                    sort_item["sortType"] = "absolute"
-            if isinstance(sort_key_field, str) and sort_key_field:
-                sort_item["sortKeyField"] = sort_key_field
-
-            # If no sortKeyField was provided but we have a tenor semantic,
-            # we check if a standard __sortkey__ field exists in the schema.
-            # (The planner will then ensure it's in the GROUP BY).
-            if semantic_type == "tenor" and not sort_item.get("sortKeyField"):
-                possible_key = f"__sortkey__{col_id}"
-                # We don't have the table here, so we'll let the planner/builder
-                # handle the final resolution, but we can pass the hint.
-                sort_item["sortKeyField"] = possible_key
-
-            if sort_spec.get("nulls"):
-                sort_item["nulls"] = sort_spec.get("nulls")
-            pivot_sort.append(sort_item)
-
-        # Inject default sort specs for custom dimensions with explicit order settings.
-        # Only injected when: user hasn't already sorted by that field AND the
-        # dimension is actually present in the current grouping (avoids carrying
-        # unnecessary hidden sort-key columns through unrelated queries).
-        explicit_sort_fields = {s.get("field") for s in pivot_sort}
-        active_dims = set(request.grouping or [])
-        for dim in request.custom_dimensions or []:
-            if not isinstance(dim, dict):
-                continue
-            dim_field = dim.get("field") or ""
-            if (
-                not dim_field
-                or dim_field in explicit_sort_fields
-                or dim_field not in active_dims
-            ):
-                continue
-            dim_order = str(dim.get("order") or "creation").strip().lower()
-            if dim_order == "alpha":
-                continue
-            sort_key_col = f"__sortkey__{dim_field}"
-            if dim_order == "alpha_desc":
-                pivot_sort.append({"field": dim_field, "order": "desc"})
-            elif dim_order in ("numeric", "creation"):
-                pivot_sort.append(
-                    {"field": dim_field, "order": "asc", "sortKeyField": sort_key_col}
-                )
-            elif dim_order == "numeric_desc":
-                pivot_sort.append(
-                    {"field": dim_field, "order": "desc", "sortKeyField": sort_key_col}
-                )
+        column_formulas = [
+            str(col.get("id")) for col in (request.columns or []) if self._is_column_formula_column(col) and col.get("id")
+        ]
+        pivot_sort = row_sort(
+            request.sorting, grouping=request.grouping or [], column_formulas=column_formulas,
+            custom_dimensions=request.custom_dimensions or [])
 
         if (
             measure_axis
@@ -587,15 +517,7 @@ class TanStackRequestMapper(FormulaEngineMixin):
                     }
                 )
 
-        # Handle pagination
-        offset = 0
-        limit = 1000  # Default
-
-        if request.pagination:
-            page_size = request.pagination.get("pageSize", 100)
-            page = request.pagination.get("pageIndex", 0)
-            offset = page * page_size
-            limit = page_size
+        limit = page_size(request.pagination)
 
         # Parse column_cursor from global_filter
         column_cursor = None
@@ -630,42 +552,3 @@ class TanStackRequestMapper(FormulaEngineMixin):
             formulas=formulas or None,
         )
         return spec
-
-    def _map_tanstack_operator(self, tanstack_op: str) -> str:
-        """Map TanStack filter operators to pivot engine operators"""
-        raw = str(tanstack_op or "eq").strip()
-        lower = raw.lower()
-        mapping = {
-            "eq": "=",
-            "equals": "=",
-            "=": "=",
-            "==": "=",
-            "ne": "!=",
-            "neq": "!=",
-            "not_equals": "!=",
-            "!=": "!=",
-            "<>": "!=",
-            "lt": "<",
-            "<": "<",
-            "gt": ">",
-            ">": ">",
-            "lte": "<=",
-            "<=": "<=",
-            "gte": ">=",
-            ">=": ">=",
-            "contains": "contains",
-            "not_contains": "not_contains",
-            "notcontains": "not_contains",
-            "startswith": "starts_with",
-            "starts_with": "starts_with",
-            "endswith": "ends_with",
-            "ends_with": "ends_with",
-            "in": "in",
-            "notin": "not in",
-            "not_in": "not in",
-            "between": "between",
-            "is_null": "is_null",
-            "is_not_null": "is_not_null",
-            "empty": "is_empty",
-        }
-        return mapping.get(lower, "=")

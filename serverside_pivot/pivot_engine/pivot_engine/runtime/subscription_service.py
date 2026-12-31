@@ -8,221 +8,138 @@ boundaries enforced by `test_runtime_capability_architecture.py`).
 
 from __future__ import annotations
 
+from dataclasses import replace
 import keyword
+import logging
 import re
 import threading
-import time
-import weakref
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Container, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from ..diff.baseline_comparison_service import BaselineComparisonService
-from .dataset_authorization import RuntimeDatasetAuthorizationError
-from .measure_identity import with_unique_measure_ids
+from ..answer_limits import last_row
+from ..core.authority.scope import ScopeError, connections_of, is_protecting, scoped_execution
+from ..core.identity import GRAND_TOTAL_CANONICAL_PATH
+from ..core.postgres import ConnectionLostError
+from ..core.rejection import RequestRejected
+from ..core.sqlite import one_thread
+from ..core.transactions import OpenTransactionError
+from ..live import ExactLiveUnavailable
+from ..resource_governor import ResourceExhaustedError
+from ..security_events import principal_subject
+from .dataset_authorization import RowScopeAuthorizationError, RuntimeDatasetAuthorizationError
+from .models import PivotRequestContext, PivotViewState
 from .request_factory import RuntimeRequestFactory
 from ..diff.snapshot_provider import (
     SnapshotAuthorizationError,
-    SnapshotDescriptor,
     SnapshotError,
     SnapshotExpiredError,
-    SnapshotProvider,
 )
 from ..streaming.exact_measure_engine import HIDDEN_MEASURE_PREFIX
-from ..streaming.reactive_query_coordinator import ReactiveQueryCoordinator
 from ..streaming.subscription_broker import (
     PROTOCOL_VERSION_V2,
+    RowsOnScreen,
     SubscriptionBroker,
     ViewportWindow,
 )
 from ..streaming.versioned_source_adapter import (
-    CommittedChangeBatch,
-    SourceMutationError,
     VersionedSourceAdapter,
 )
-from ..types.pivot_spec import Measure, PivotConfig, PivotSpec
+from ..transport.request_mapper import TanStackRequestMapper
+from ..types.pivot_spec import Measure, PivotSpec
+from ..types.tanstack import TanStackRequest
 
 
+_LOGGER = logging.getLogger(__name__)
 _MIN_CADENCE_MS, _MAX_CADENCE_MS = 25, 5000
-_FORMULA_TOKEN_RE = re.compile(r"\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()\b")
-_FORMULA_COLUMN_SCOPES = {"columns", "display", "displayed", "displayed_columns", "rendered", "rendered_columns"}
+_MOST_ROWS_ON_SCREEN = 2000
+# A name in brackets, or a name that is not a function call.
+_FORMULA_NAME_RE = re.compile(r"\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_]*)(?!\s*\()\b")
 
 
-def _resolve_formulas(configs: Sequence[Mapping[str, Any]], measures: List[Measure]) -> None:
-    """Point every formula reference at one measure, as the main table reads it.
+def _bracketed(expression: Any, names: Optional[Container[str]] = None) -> str:
+    """``expression`` with its bare names (those in ``names``) in brackets, as a live formula reads them."""
+    def bracket(match: "re.Match[str]") -> str:
+        name = match.group(2)
+        bare = name and not keyword.iskeyword(name) and (names is None or name in names)
+        return f"[{name}]" if bare else match.group(0)
 
-    A formula names a measured field, another formula's id or reference key, or a source field that no
-    measure shows; the last is its sum, computed for the formula only. A formula over displayed columns
-    keeps its ``[column id]`` references.
+    return _FORMULA_NAME_RE.sub(bracket, str(expression or ""))
+
+
+def _with_shown_measures(mapper: TanStackRequestMapper, spec: PivotSpec, columns: Sequence[Dict[str, Any]]) -> PivotSpec:
+    """``spec`` with everything that the table shows of ``columns`` among its measures, in their order.
+
+    The core computes the aggregations and the formulas over them, and the adapter the formulas over displayed
+    columns after it. A live view maintains them all together.
     """
-    fields: Dict[str, str] = {}
-    formulas: Dict[str, str] = {}
-    for cfg, measure in zip(configs, measures):
-        if measure.agg != "formula":
-            fields.setdefault(measure.field, measure.alias)
-            continue
-        label = cfg.get("label") or cfg.get("field")
-        key = cfg.get("formulaRef") or cfg.get("referenceKey") or RuntimeRequestFactory.normalize_formula_reference_key(
-            label, cfg.get("field"))
-        formulas.setdefault(measure.alias.lower(), measure.alias)
-        formulas.setdefault(str(key).lower(), measure.alias)
-    aliases = {measure.alias for measure in measures}
-    hidden: Dict[str, Measure] = {}
-
-    def resolve(match: "re.Match[str]", columns: bool) -> str:
-        name = str(match.group(1) or match.group(2)).strip()
-        if name.lower() in formulas:
-            return f"[{formulas[name.lower()]}]"
-        if columns or (match.group(2) and keyword.iskeyword(name)):
-            return match.group(0)
-        if name in fields:
-            return f"[{fields[name]}]"
-        if name in aliases:
-            return f"[{name}]"
-        if name not in hidden:
-            hidden[name] = Measure(field=name, agg="sum", alias=f"{HIDDEN_MEASURE_PREFIX}{name}")
-        return f"[{hidden[name].alias}]"
-
-    for measure in measures:
-        if measure.agg == "formula":
-            columns = measure.formula_scope == "columns"
-            measure.expression = _FORMULA_TOKEN_RE.sub(
-                lambda match, columns=columns: resolve(match, columns), str(measure.expression or ""))
-    measures.extend(hidden.values())
-
-
-def _coerce_measures(val_configs: Sequence[Mapping[str, Any]]) -> List[Measure]:
+    aggregated = {measure.alias: measure for measure in spec.measures}
+    formulas = {formula["id"]: formula["expr"] for formula in spec.formulas or ()}
+    displayed: Dict[str, str] = {}
+    for column in columns:
+        if mapper._is_column_formula_column(column):
+            for name in (column["id"], mapper._formula_reference_key(column)):
+                displayed[str(name).lower()] = column["id"]
     measures: List[Measure] = []
-    named = [
-        {**cfg, "alias": cfg.get("alias") or cfg.get("id")} for cfg in val_configs or [] if isinstance(cfg, Mapping)
+    for column in columns:
+        name = column.get("id")
+        if name in formulas:
+            measures.append(Measure(None, "formula", name, expression=_bracketed(formulas[name])))
+        elif mapper._is_column_formula_column(column):
+            expression = mapper._canonicalize_formula_expression(column.get("formulaExpr"), displayed)
+            measures.append(Measure(None, "formula", name, expression=_bracketed(expression, displayed.values()),
+                                    formula_scope="columns"))
+        elif name in aggregated:
+            percent = str(column.get("format") or "").strip().lower() == "percent"
+            measures.append(replace(aggregated[name], filter_condition=column.get("filterCondition"),
+                                    ratio_format="percentage" if percent else "decimal"))
+    spec.measures, spec.formulas = measures, None
+    return spec
+
+
+def _table_request(table: str, view: PivotViewState) -> TanStackRequest:
+    """What the table is asked for the same view."""
+    return RuntimeRequestFactory.build_request(view, PivotRequestContext(table=table))
+
+
+def build_pivot_spec_from_subscription_state(table: str, state: Mapping[str, Any]) -> PivotSpec:
+    """The specification of a live view: the one that the table reads for the same state of the interface."""
+    configs = [
+        {**cfg, "alias": cfg.get("alias") or cfg.get("id"),
+         "agg": cfg.get("agg") or ("formula" if cfg.get("formula") else "sum")}
+        for cfg in state.get("valConfigs") or () if isinstance(cfg, Mapping)
     ]
-    configs = with_unique_measure_ids(named)
-    for cfg in configs:
-        field = str(cfg.get("field") or "")
-        agg = str(cfg.get("agg") or ("formula" if cfg.get("formula") else "sum")).strip().lower()
-        alias = str(cfg.get("alias") or cfg.get("id") or (field if agg == "formula" else f"{field}_{agg}"))
-        measures.append(
-            Measure(
-                field=field,
-                agg=agg,
-                alias=alias,
-                weighted_field=cfg.get("weightField") or cfg.get("weighted_field"),
-                order_by=cfg.get("orderBy") or cfg.get("order_by"),
-                window_func=cfg.get("windowFn") or cfg.get("window_func"),
-                expression=cfg.get("formula") or cfg.get("expression"),
-                ratio_format="percentage" if str(cfg.get("format") or "").strip().lower() == "percent" else "decimal",
-                filter_condition=cfg.get("filterCondition") or cfg.get("filter_condition"),
-                percentile=cfg.get("percentile"),
-                formula_scope=(
-                    "columns" if str(cfg.get("formulaScope") or "").strip().lower() in _FORMULA_COLUMN_SCOPES
-                    else "measures"
-                ),
-            )
-        )
-    _resolve_formulas(configs, measures)
-    return measures
+    view = PivotViewState.from_snapshot({**state, "valConfigs": configs})
+    request = _table_request(table, view)
+    for column in request.columns:
+        if column.get("_isImplicitFormulaRef"):  # computed for a formula, never shown
+            column["id"] = f"{HIDDEN_MEASURE_PREFIX}{column['aggregationField']}"
+    mapper = TanStackRequestMapper()
+    spec = replace(mapper.convert_tanstack_request_to_pivot_spec(request), own_rows=view.own_rows)
+    return _with_shown_measures(mapper, spec, request.columns)
 
 
-def _map_ui_filter_op(raw_op: Any) -> str:
-    op = str(raw_op or "eq").strip().lower()
-    mapping = {
-        "eq": "=",
-        "equals": "=",
-        "=": "=",
-        "==": "=",
-        "neq": "!=",
-        "ne": "!=",
-        "not_equals": "!=",
-        "!=": "!=",
-        "<>": "!=",
-        "gt": ">",
-        ">": ">",
-        "gte": ">=",
-        ">=": ">=",
-        "lt": "<",
-        "<": "<",
-        "lte": "<=",
-        "<=": "<=",
-        "in": "in",
-        "not_in": "not_in",
-        "contains": "contains",
-        "not_contains": "not_contains",
-        "starts_with": "starts_with",
-        "ends_with": "ends_with",
-        "between": "between",
-        "is_null": "is_null",
-        "is_not_null": "is_not_null",
-    }
-    return mapping.get(op, op)
-
-
-def _coerce_filters(raw_filters: Any) -> List[Dict[str, Any]]:
-    if isinstance(raw_filters, list):
-        return [dict(item) for item in raw_filters if isinstance(item, Mapping)]
-    if isinstance(raw_filters, Mapping):
-        out: List[Dict[str, Any]] = []
-        for field_name, spec in raw_filters.items():
-            if field_name == "global" or spec is None:
-                continue
-            if isinstance(spec, Mapping):
-                if "conditions" in spec and isinstance(spec.get("conditions"), (list, tuple)):
-                    sub_conds: List[Dict[str, Any]] = []
-                    for cond in spec.get("conditions") or []:
-                        if not isinstance(cond, Mapping):
-                            continue
-                        sub_conds.append(
-                            {
-                                "field": str(cond.get("field") or field_name),
-                                "op": _map_ui_filter_op(cond.get("op") or cond.get("type") or "eq"),
-                                "value": cond.get("value"),
-                                "caseSensitive": bool(cond.get("caseSensitive", False)),
-                            }
-                        )
-                    if sub_conds:
-                        out.append(
-                            {
-                                "op": str(spec.get("operator") or spec.get("op") or "AND").upper(),
-                                "conditions": sub_conds,
-                            }
-                        )
-                elif "field" in spec and "op" in spec:
-                    out.append(dict(spec))
-                else:
-                    out.append(
-                        {
-                            "field": str(spec.get("field") or field_name),
-                            "op": _map_ui_filter_op(spec.get("op") or spec.get("type") or "eq"),
-                            "value": spec.get("value"),
-                            "caseSensitive": bool(spec.get("caseSensitive", False)),
-                        }
-                    )
-            elif isinstance(spec, (list, tuple, set)):
-                out.append({"field": field_name, "op": "in", "value": list(spec)})
-            else:
-                out.append({"field": field_name, "op": "=", "value": spec})
-        return out
-    return []
-
-
-def build_pivot_spec_from_subscription_state(
-    table: str,
-    state: Mapping[str, Any],
-) -> PivotSpec:
-    row_fields = [str(x) for x in (state.get("rowFields") or []) if x]
-    col_fields = [str(x) for x in (state.get("colFields") or []) if x]
-    measures = _coerce_measures(state.get("valConfigs") or [])
-    filters = _coerce_filters(state.get("filters"))
-    sorting = [dict(s) for s in (state.get("sorting") or []) if isinstance(s, Mapping)]
-    custom_dims = [dict(c) for c in (state.get("customDimensions") or []) if isinstance(c, Mapping)]
-    return PivotSpec(
-        table=table,
-        rows=row_fields,
-        columns=col_fields,
-        measures=measures,
-        filters=filters,
-        sort=sorting,
-        totals=bool(state.get("showColTotals", True)),
-        pivot_config=PivotConfig(include_totals_column=bool(state.get("showRowTotals", False))),
-        custom_dimensions=custom_dims,
-    )
+def subscription_failure(exc: BaseException) -> Optional[Tuple[int, Dict[str, Any]]]:
+    """The HTTP status and the answer that tell a viewer why a live command failed; None for an unexpected error."""
+    if isinstance(exc, ScopeError):  # the reason stays on the server
+        exc = RowScopeAuthorizationError()
+    if isinstance(exc, (RuntimeDatasetAuthorizationError, SnapshotAuthorizationError)):
+        return 403, {"type": "AUTH_REVOKED", "code": "authorization_denied", "message": str(exc)}
+    failure = {"type": "ERROR", "code": getattr(exc, "code", None), "message": str(exc)}
+    if isinstance(exc, ExactLiveUnavailable):
+        _LOGGER.warning("A live view was refused. %s", exc)
+        return 409, {**failure, "message": exc.for_viewer()}
+    if isinstance(exc, SnapshotExpiredError):
+        return 410, failure
+    if isinstance(exc, ResourceExhaustedError):
+        return 503, {**failure, "message": "The server has no memory left for a copy of this table. "
+                                           "Pause the live updates instead, or filter the table."}
+    if isinstance(exc, (ConnectionLostError, OpenTransactionError)):
+        _LOGGER.warning("A live view could not be read. %s", exc)
+        return 503, {**failure, "code": "backend_unavailable", "message": "The database cannot be read now."}
+    if isinstance(exc, (SnapshotError, RequestRejected)):
+        return 422, failure
+    if isinstance(exc, ValueError):
+        return 422, {**failure, "code": "invalid_subscription_request"}
+    return None
 
 
 def stream_cadence_ms(payload: Mapping[str, Any], default: int = 100) -> int:
@@ -237,6 +154,26 @@ def stream_cadence_ms(payload: Mapping[str, Any], default: int = 100) -> int:
     return default
 
 
+def _rows_on_screen(payload: Mapping[str, Any], *, counts_total: bool) -> Optional[RowsOnScreen]:
+    """The rows that a screen has from the table, if it tells them. The grand total is none of them; ``counts_total``:
+    the table counts it as one."""
+    keys = payload.get("rowKeys")
+    if keys is None:
+        return None
+    if not isinstance(keys, (list, tuple)) or len(keys) > _MOST_ROWS_ON_SCREEN or not all(
+            isinstance(key, str) for key in keys):
+        raise ValueError(f"rowKeys has to be a list of up to {_MOST_ROWS_ON_SCREEN} row keys.")
+    numbers = {name: payload.get(name) for name in ("rowCount", "rowsRevision")}
+    for name, number in numbers.items():
+        if number is not None and (isinstance(number, bool) or not isinstance(number, int) or number < 0):
+            raise ValueError(f"{name} has to be a whole number.")
+    count = numbers["rowCount"]
+    return RowsOnScreen(
+        tuple(key for key in keys if key != GRAND_TOTAL_CANONICAL_PATH),
+        None if count is None else max(0, count - counts_total), numbers["rowsRevision"],
+        payload.get("rowsTogether") is True)
+
+
 def build_viewport_window_from_payload(
     payload: Mapping[str, Any],
     state: Mapping[str, Any],
@@ -247,11 +184,13 @@ def build_viewport_window_from_payload(
     col_end = payload.get("colEnd", payload.get("col_end"))
     raw_expanded = state.get("expanded", payload.get("expanded"))
     expanded_paths: Optional[Tuple[str, ...]] = ()
+    collapsed_paths: Tuple[str, ...] = ()
     if raw_expanded is True:
         expanded_paths = None  # expand all
     elif isinstance(raw_expanded, Mapping):
         if bool(raw_expanded.get("__ALL__")):
             expanded_paths = None
+            collapsed_paths = tuple(str(k) for k, v in raw_expanded.items() if v is False and k != "__ALL__")
         else:
             expanded_paths = tuple(str(k) for k, v in raw_expanded.items() if v and k != "__ALL__")
     elif isinstance(raw_expanded, (list, tuple)):
@@ -276,12 +215,17 @@ def build_viewport_window_from_payload(
             bool(raw_var_sort.get("desc", True)),
         )
 
+    request = _table_request("", PivotViewState.from_snapshot(
+        {**state, "valConfigs": [], "layoutMode": payload.get("layoutMode")}))
     return ViewportWindow(
         start_row=max(0, start_row),
-        end_row=max(max(0, start_row), end_row),
+        end_row=last_row(max(0, start_row), max(max(0, start_row), end_row)),
         col_start=int(col_start) if col_start is not None else None,
         col_end=int(col_end) if col_end is not None else None,
         expanded_paths=expanded_paths,
+        collapsed_paths=collapsed_paths,
+        subtotals=request.subtotal_position,
+        on_screen=_rows_on_screen(payload, counts_total=bool(request.totals)),
         sort_specs=sorting,
         sort_mode=sort_mode,
         changed_only=changed_only,
@@ -300,110 +244,37 @@ class RuntimeSubscriptionService:
     ) -> None:
         self._adapter_getter = adapter_getter
         self._authorizer = authorizer
-        self._lock = threading.RLock()
-        self._bound_controller_id: Optional[int] = None
-        self._bound_adapter: Callable[[], Any] = lambda: None
-        self._source_adapter: Optional[VersionedSourceAdapter] = None
-        self._snapshot_provider: Optional[SnapshotProvider] = None
-        self._comparison_service: Optional[BaselineComparisonService] = None
-        self._coordinator: Optional[ReactiveQueryCoordinator] = None
-        self._broker: Optional[SubscriptionBroker] = None
+        self._lock = threading.Lock()
+        self._stack: Dict[str, Any] = {}
 
-    def _ensure_stack(self) -> Tuple[
-        VersionedSourceAdapter,
-        SnapshotProvider,
-        BaselineComparisonService,
-        ReactiveQueryCoordinator,
-        SubscriptionBroker,
-    ]:
-        adapter = self._adapter_getter()
-        controller = getattr(adapter, "controller", None)
-        if controller is None:
-            raise RuntimeError("Adapter has no controller configured for streaming.")
-        ctrl_id = id(controller)
+    def _ensure_stack(self) -> Dict[str, Any]:
+        """The parts that serve the live views of the adapter. The broker is one of this service, which asks the host
+        whether a viewer still has their right."""
+        shared = self._adapter_getter().get_streaming_stack()
         with self._lock:
-            if self._broker is not None and self._bound_controller_id == ctrl_id:
-                if self._source_adapter is None:
-                    raise RuntimeError("invariant violated: self._source_adapter is not None")
-                if self._snapshot_provider is None:
-                    raise RuntimeError("invariant violated: self._snapshot_provider is not None")
-                if self._comparison_service is None:
-                    raise RuntimeError("invariant violated: self._comparison_service is not None")
-                if self._coordinator is None:
-                    raise RuntimeError("invariant violated: self._coordinator is not None")
-                return (
-                    self._source_adapter,
-                    self._snapshot_provider,
-                    self._comparison_service,
-                    self._coordinator,
-                    self._broker,
-                )
-
-            self._bound_adapter = weakref.ref(adapter)
-            # Reuse adapter-owned streaming stack if already initialized on the adapter.
-            existing_stack = getattr(adapter, "_streaming_stack", None)
-            if existing_stack is not None:
-                self._source_adapter = existing_stack["source_adapter"]
-                self._snapshot_provider = existing_stack["snapshot_provider"]
-                self._comparison_service = existing_stack["comparison_service"]
-                self._coordinator = existing_stack["coordinator"]
-                self._broker = SubscriptionBroker(
-                    source_adapter=self._source_adapter,
-                    snapshot_provider=self._snapshot_provider,
-                    coordinator=self._coordinator,
+            if self._stack.get("coordinator") is not shared["coordinator"]:
+                if self._stack:  # the host has another adapter now
+                    self._stack["broker"].close()
+                self._stack = {**shared, "broker": SubscriptionBroker(
+                    source_adapter=shared["source_adapter"],
+                    snapshot_provider=shared["snapshot_provider"],
+                    coordinator=shared["coordinator"],
                     authorizer=self._authorizer,
-                )
-                self._bound_controller_id = ctrl_id
-                return (
-                    self._source_adapter,
-                    self._snapshot_provider,
-                    self._comparison_service,
-                    self._coordinator,
-                    self._broker,
-                )
-
-            source_adapter = VersionedSourceAdapter(controller)
-            snapshot_provider = SnapshotProvider(controller, source_adapter)
-            comparison_service = BaselineComparisonService(controller, snapshot_provider)
-            coordinator = ReactiveQueryCoordinator(
-                controller, source_adapter, snapshot_provider, comparison_service
-            )
-            broker = SubscriptionBroker(
-                source_adapter=source_adapter,
-                snapshot_provider=snapshot_provider,
-                coordinator=coordinator,
-                authorizer=self._authorizer,
-            )
-            setattr(
-                adapter,
-                "_streaming_stack",
-                {
-                    "source_adapter": source_adapter,
-                    "snapshot_provider": snapshot_provider,
-                    "comparison_service": comparison_service,
-                    "coordinator": coordinator,
-                    "broker": broker,
-                },
-            )
-            self._source_adapter = source_adapter
-            self._snapshot_provider = snapshot_provider
-            self._comparison_service = comparison_service
-            self._coordinator = coordinator
-            self._broker = broker
-            self._bound_controller_id = ctrl_id
-            return source_adapter, snapshot_provider, comparison_service, coordinator, broker
+                )}
+            return self._stack
 
     @property
     def broker(self) -> SubscriptionBroker:
-        return self._ensure_stack()[4]
+        return self._ensure_stack()["broker"]
 
     @property
     def source_adapter(self) -> VersionedSourceAdapter:
-        return self._ensure_stack()[0]
+        return self._ensure_stack()["source_adapter"]
 
     @property
-    def snapshot_provider(self) -> SnapshotProvider:
-        return self._ensure_stack()[1]
+    def one_thread(self) -> bool:
+        """Whether its commands have to run in the thread of the host: one of its databases works in no other one."""
+        return any(map(one_thread, connections_of(self._adapter_getter())))
 
     # Actions that address an existing subscription by id (REQ-LIVE-SEC-001).
     _SUBSCRIPTION_ID_ACTIONS = frozenset({
@@ -412,22 +283,12 @@ class RuntimeSubscriptionService:
         "freeze", "unsubscribe", "set_cadence",
     })
 
-    @staticmethod
-    def _principal_key(principal: Any) -> str:
-        for attr in ("id", "subject", "username", "sub"):
-            value = getattr(principal, attr, None)
-            if value is None and isinstance(principal, Mapping):
-                value = principal.get(attr)
-            if value not in (None, ""):
-                return str(value)
-        return ""
-
     def _require_owner(self, broker: Any, sub_id: str, principal: Any, row_scope: Any) -> None:
         """Only the principal + grant that created a subscription may drive it."""
         sub = broker.get_subscription(sub_id) if sub_id else None
         if sub is None:
             return  # the broker reports unknown/expired ids itself
-        same_principal = self._principal_key(sub.principal) == self._principal_key(principal)
+        same_principal = principal_subject(sub.principal) == principal_subject(principal)
         same_scope = (getattr(sub.row_scope, "scope_fingerprint", None) or "global") == (
             getattr(row_scope, "scope_fingerprint", None) or "global"
         )
@@ -445,19 +306,9 @@ class RuntimeSubscriptionService:
         row_scope: Any = None,
     ) -> Dict[str, Any]:
         """Dispatch a command with ownership checks and the grant bound to dataset access."""
-        from ..core.authority.scope import connections_of, is_protecting, scoped_execution
-
-        _, snapshot_provider, _, _, broker = self._ensure_stack()
         act = str(action or "").strip().lower()
         if act in self._SUBSCRIPTION_ID_ACTIONS:
-            self._require_owner(broker, str(payload.get("subscriptionId") or ""), principal, row_scope)
-        if act in {"delete_baseline", "clear_baseline"}:
-            snap_id = str(payload.get("baselineId") or payload.get("snapshotId") or "")
-            if snap_id:
-                # Raises SnapshotAuthorizationError for a foreign scope.
-                snapshot_provider.get_descriptor(
-                    snap_id, principal=principal, row_scope=row_scope, require_unexpired=False
-                )
+            self._require_owner(self.broker, str(payload.get("subscriptionId") or ""), principal, row_scope)
         connections = connections_of(self._adapter_getter()) if is_protecting(row_scope) else ()
         with scoped_execution(row_scope, connections=connections):
             return self._dispatch_command(
@@ -476,21 +327,22 @@ class RuntimeSubscriptionService:
         row_scope: Any = None,
     ) -> Dict[str, Any]:
         """Dispatch a subscription or baseline command and return a JSON-safe payload."""
-        source_adapter, snapshot_provider, _, _, broker = self._ensure_stack()
+        stack = self._ensure_stack()
+        snapshot_provider, coordinator, broker = stack["snapshot_provider"], stack["coordinator"], stack["broker"]
         act = str(action or "").strip().lower()
 
         if act == "subscribe":
             spec = build_pivot_spec_from_subscription_state(table, state)
             viewport = build_viewport_window_from_payload(payload, state)
             baseline_id = payload.get("baselineId") or payload.get("snapshotId")
-            known_rev = payload.get("knownRevision")
+            start = payload.get("startBaseline")
             _, snapshot_frame = broker.subscribe(
                 spec=spec,
                 viewport=viewport,
                 principal=principal,
                 row_scope=row_scope,
                 baseline_id=str(baseline_id) if baseline_id else None,
-                known_revision=int(known_rev) if known_rev is not None else None,
+                start=start if isinstance(start, str) else bool(start),
             )
             return snapshot_frame
 
@@ -551,6 +403,10 @@ class RuntimeSubscriptionService:
             return {"type": "UNSUBSCRIBED", "protocolVersion": PROTOCOL_VERSION_V2, "subscriptionId": sub_id, "closed": closed}
 
         if act in {"capture_baseline", "capture_snapshot"}:
+            if payload.get("externalTable") or payload.get("timeTravelToken"):
+                # The viewer's right is on ``table``. Only the application may name another one.
+                raise ValueError("A baseline from another table or version is captured by server code: keep the "
+                                 "earlier rows in a table and call capture_baseline(..., external_table=...).")
             kind = "freeze_snapshot" if payload.get("kind") == "freeze_snapshot" else "baseline"
             ttl = payload.get("ttlSeconds")
             desc = snapshot_provider.capture_snapshot(
@@ -560,14 +416,13 @@ class RuntimeSubscriptionService:
                 label=payload.get("label"),
                 kind=kind,
                 ttl_seconds=float(ttl) if ttl is not None else None,
-                external_table=payload.get("externalTable"),
-                time_travel_token=payload.get("timeTravelToken"),
             )
             return {"type": "BASELINE_CAPTURED", "protocolVersion": PROTOCOL_VERSION_V2, "snapshot": desc.to_wire_dict()}
 
         if act in {"delete_baseline", "clear_baseline"}:
             snap_id = str(payload.get("baselineId") or payload.get("snapshotId") or "")
-            deleted = snapshot_provider.delete_snapshot(snap_id) if snap_id else False
+            deleted = bool(snap_id) and snapshot_provider.delete_snapshot(
+                snap_id, table=table, principal=principal, row_scope=row_scope)
             return {"type": "BASELINE_DELETED", "protocolVersion": PROTOCOL_VERSION_V2, "snapshotId": snap_id, "deleted": deleted}
 
         if act == "list_baselines":
@@ -579,58 +434,18 @@ class RuntimeSubscriptionService:
                 "snapshots": [s.to_wire_dict() for s in snaps],
             }
 
-        if act == "push_changes":
-            rows = payload.get("rows") or []
-            mode = str(payload.get("mode") or "upsert")
-            key_fields = payload.get("keyFields") or payload.get("key_fields")
-            batch = source_adapter.apply_mutation_batch(
-                table,
-                rows,
-                mode=mode,
-                key_fields=key_fields,
-                source=str(payload.get("source") or "runtime_push"),
-            )
+        if act == "explain":
             return {
-                "type": "CHANGES_COMMITTED",
+                "type": "EXPLANATION",
                 "protocolVersion": PROTOCOL_VERSION_V2,
                 "table": table,
-                "sourceRevision": batch.source_revision,
-                "schemaVersion": batch.schema_version,
-                "serverEpochId": batch.server_epoch_id,
-                "committedAt": batch.committed_at,
-                "changedRows": len(batch.new_rows) + len(batch.old_rows),
-            }
-
-        if act == "capabilities":
-            caps = source_adapter.get_source_capabilities(table)
-            rev, schema_ver = source_adapter.read_coherent_revision(table)
-            return {
-                "type": "CAPABILITIES",
-                "protocolVersion": PROTOCOL_VERSION_V2,
-                "serverEpochId": source_adapter.server_epoch_id,
-                "sourceRevision": rev,
-                "schemaVersion": schema_ver,
-                "capabilities": caps.to_wire_dict(),
+                **coordinator.explain(build_pivot_spec_from_subscription_state(table, state), row_scope=row_scope),
             }
 
         raise ValueError(f"Unsupported subscription action: '{action}'.")
 
     def close(self) -> None:
+        """End its viewers. The live views and the baselines belong to the adapter."""
         with self._lock:
-            if self._broker is not None:
-                self._broker.close()
-            adapter = self._bound_adapter()
-            stack = getattr(adapter, "_streaming_stack", None)
-            if stack is not None and getattr(adapter, "_owned_streaming_stack", None) is stack:
-                # The application uses this stack too, for its baselines and live pushes.
-                # The adapter closes it when it goes away itself.
-                return
-            if stack is not None and stack["source_adapter"] is self._source_adapter:
-                # The next service must not reuse a closed stack.
-                adapter._streaming_stack = None
-            if self._coordinator is not None:
-                self._coordinator.close()
-            if self._snapshot_provider is not None:
-                self._snapshot_provider.close()
-            if self._source_adapter is not None:
-                self._source_adapter.close()
+            if self._stack:
+                self._stack["broker"].close()

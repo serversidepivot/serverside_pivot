@@ -8,7 +8,7 @@ authoritative DuckDB/Ibis query after EVERY single committed revision.
 
 from __future__ import annotations
 
-import math
+from contextlib import closing
 import random
 from typing import Any, Dict, List
 
@@ -18,10 +18,12 @@ import pytest
 from pivot_engine import create_tanstack_adapter
 from pivot_engine.diff.baseline_comparison_service import BaselineComparisonService
 from pivot_engine.diff.snapshot_provider import SnapshotProvider
-from pivot_engine.streaming.exact_measure_engine import GRAND_TOTAL_CANONICAL_PATH, values_equal
+from pivot_engine.streaming.exact_measure_engine import values_equal
 from pivot_engine.streaming.reactive_query_coordinator import ReactiveQueryCoordinator
 from pivot_engine.streaming.versioned_source_adapter import VersionedSourceAdapter
 from pivot_engine.types.pivot_spec import Measure, PivotSpec
+
+from .live_support import settled
 
 
 def _assert_rows_match(
@@ -38,6 +40,8 @@ def _assert_rows_match(
         for key, auth_val in auth_row.items():
             if not any(key.endswith(suffix) for suffix in measure_prefixes):
                 continue
+            if key in inc_row.get("_syncing", ()):
+                continue  # it says that it is not up to date
             inc_val = inc_row.get(key)
             assert values_equal(inc_val, auth_val, float_tol=1e-6), (
                 f"Parity mismatch at {step_label} path={cpath} col={key}: "
@@ -46,7 +50,7 @@ def _assert_rows_match(
 
 
 @pytest.mark.parametrize("seed", [7, 42, 1337])
-def test_randomized_differential_streaming_parity(seed: int):  # REQ-LIVE-002
+def test_randomized_differential_streaming_parity(seed: int, request):  # REQ-LIVE-002
     rng = random.Random(seed)
     desks = ["Equities", "Rates", "FX"]
     books = ["Alpha", "Beta", "Gamma"]
@@ -84,11 +88,14 @@ def test_randomized_differential_streaming_parity(seed: int):  # REQ-LIVE-002
     )
 
     adapter = create_tanstack_adapter()
+    request.addfinalizer(adapter.controller.close)
     adapter.controller.load_data_from_arrow("fuzz_trades", arrow_tbl)
     source = VersionedSourceAdapter(adapter.controller)
     snapshots = SnapshotProvider(adapter.controller, source)
+    request.addfinalizer(snapshots.close)
     comparison = BaselineComparisonService(adapter.controller, snapshots)
     coordinator = ReactiveQueryCoordinator(adapter.controller, source, snapshots, comparison)
+    request.addfinalizer(coordinator.close)
 
     spec = PivotSpec(
         table="fuzz_trades",
@@ -145,17 +152,13 @@ def test_randomized_differential_streaming_parity(seed: int):  # REQ-LIVE-002
             batch = source.apply_mutation_batch("fuzz_trades", [row], mode=op, key_fields=["id"])
 
         live_q.apply_batch(batch)
-
-        # Fresh authoritative Tier C SQL recomputation from DuckDB
-        fresh_result = live_q._execute_authoritative_full_locked()
-        fresh_coordinator = ReactiveQueryCoordinator(adapter.controller, source, snapshots, comparison)
-        fresh_q = fresh_coordinator.acquire_live_query(spec)
-        fresh_q.install_authoritative_result(fresh_result, partial=False)
-
-        inc_rows, inc_gt = live_q.materialize_hierarchy_rows()
-        auth_rows, auth_gt = fresh_q.materialize_hierarchy_rows()
-
-        _assert_rows_match(inc_rows, auth_rows, measure_suffixes, f"seed={seed} step={step} op={op}")
-        if auth_gt is not None:
-            assert inc_gt is not None
-            _assert_rows_match([inc_gt], [auth_gt], measure_suffixes, f"seed={seed} step={step} GT")
+        # A new view reads the same groups from DuckDB
+        with closing(ReactiveQueryCoordinator(adapter.controller, source, snapshots, comparison)) as fresh:
+            auth_rows, auth_gt = fresh.acquire_live_query(spec).materialize_hierarchy_rows()
+        for complete in False, True:  # at once, then with the minimum or maximum that the database had to tell
+            inc_rows, inc_gt = (settled(live_q) if complete else live_q).materialize_hierarchy_rows()
+            assert not complete or not any(row.get("_syncing") for row in [*inc_rows, *filter(None, [inc_gt])])
+            _assert_rows_match(inc_rows, auth_rows, measure_suffixes, f"seed={seed} step={step} op={op}")
+            if auth_gt is not None:
+                assert inc_gt is not None
+                _assert_rows_match([inc_gt], [auth_gt], measure_suffixes, f"seed={seed} step={step} GT")

@@ -12,6 +12,9 @@ physical strategy, so every strategy sees values the type can hold:
 * a **member** value (a path, a parent, an expanded or collapsed node, a column member, a member sort) names
   a node; one the column cannot hold (out of its range, or not of its type: text for a number, NaN, which is
   NULL (REQ-NULL-005)) names none and is an ``IRValidationError``.
+
+A filter value that no engine compares with the column (a list, or a number for a date) is one too. A text is
+read as bytes for a binary column, and a float as the decimal it prints as for a DECIMAL column.
 """
 
 from __future__ import annotations
@@ -20,11 +23,13 @@ import math
 import struct
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from typing import Any, Dict, Iterator, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 import ibis
+from ibis.common.exceptions import InputTypeError
+from ibis.expr.rules import comparable
 
 from .ir import DetailQuery, DistinctQuery, IRValidationError, PivotQuery, Predicate, PredicateGroup
 
@@ -187,10 +192,58 @@ def _number(value: Any) -> Optional[Decimal]:
     if isinstance(value, int) and not isinstance(value, bool):
         return Decimal(value)
     if isinstance(value, float) and math.isfinite(value):
-        # Keep the exact binary value. Letting SQL choose a common type can round
-        # neighbouring integers to one double, or a double to the nearest FLOAT32.
+        # Keep the exact binary value (an integer or binary float column). Letting SQL choose a common type can
+        # round neighbouring integers to one double, or a double to the nearest FLOAT32.
         return Decimal.from_float(value)
     return None  # explicit infinities and non-numeric values need no finite bounds
+
+
+def _comparable(dtype: Any, value: Any) -> bool:
+    """Whether an engine compares a column of ``dtype`` with ``value``, before the statement is built or run."""
+    if value is None:
+        return True
+    if dtype.is_string():
+        same: Any = isinstance(value, str)
+    elif dtype.is_boolean():
+        same = isinstance(value, bool)
+    elif dtype.is_numeric():
+        same = isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+    elif dtype.is_date() or dtype.is_timestamp():
+        same = isinstance(value, date)  # a datetime is one
+    else:
+        same = False
+    if same:
+        return True
+    try:
+        if dtype.is_time() and isinstance(value, str):
+            time.fromisoformat(value)
+        return bool(comparable(ibis.table({"c": dtype})["c"].op(), ibis.literal(value).op()))
+    except (TypeError, ValueError, InputTypeError):
+        return False
+
+
+def _of_the_column(f: Any, schema: Any) -> Any:
+    """``f`` with values that its column can be compared with. A text becomes its bytes for a binary column. A float
+    becomes the decimal it prints as for a DECIMAL column: 1.1 was written so, and no such column holds the binary
+    value next to it. A value no engine compares with the column (a list, a number for a date) is refused."""
+    if isinstance(f, PredicateGroup):
+        return replace(f, items=tuple(_of_the_column(i, schema) for i in f.items))
+    if not isinstance(f, Predicate) or f.field not in schema:
+        return f
+    dtype = schema[f.field]
+
+    def one(value: Any) -> Any:
+        if dtype.is_binary() and isinstance(value, str):
+            return value.encode()
+        if dtype.is_decimal() and isinstance(value, float) and math.isfinite(value):
+            return Decimal(repr(float(value)))
+        if not _comparable(dtype, value):
+            raise IRValidationError(f"filter on {f.field!r}: {value!r} cannot be compared with a value of {dtype}.")
+        return value
+
+    if f.op in {"in", "not_in", "between"}:
+        return replace(f, value=tuple(one(v) for v in f.value))
+    return replace(f, value=one(f.value))
 
 
 def _never(field: str) -> Predicate:
@@ -305,13 +358,16 @@ def fit_literals(query: Q, schema: Any) -> Q:
         domain: Optional[Domain] = _Domain.of(dtype) or _FloatDomain.of(dtype)
         if domain is not None:
             domains[name] = domain
+
+    def fit(f: Any) -> Any:
+        return _filter(_of_the_column(f, schema), domains)
+
     out: Any = query
-    if domains and query.filters:
-        out = replace(out, filters=tuple(_filter(f, domains) for f in query.filters))
-    if domains and query.categories:
+    if query.filters:
+        out = replace(out, filters=tuple(fit(f) for f in query.filters))
+    if query.categories:
         out = replace(out, categories=tuple(
-            replace(c, rules=tuple(replace(r, when=_filter(r.when, domains)) for r in c.rules))
-            for c in query.categories))
+            replace(c, rules=tuple(replace(r, when=fit(r.when)) for r in c.rules)) for c in query.categories))
     if isinstance(query, DetailQuery):
         _members(query.path_fields, query.path, schema, domains, "path")
     if isinstance(query, PivotQuery):

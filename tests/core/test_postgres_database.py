@@ -46,8 +46,15 @@ def test_ordered_distinct_members_keep_filter_columns_out_of_the_distinct(dialec
     ("SELECT set_config('app.user', '7', false)", True), ("CREATE TEMP TABLE t (a int)", True),
     ("DO $$ BEGIN END $$", True), ("-- as reader\nSET ROLE reader", True), ("/* x */ SET ROLE reader", True),
     ("SELECT '--'; SET ROLE reader", True), ("SET LOCAL statement_timeout = 5", False), ("BEGIN TRANSACTION", False),
+    ("SELECT E'\\''; SET ROLE reader; SELECT ''", True), ("SELECT $a$ ' $a$; SET ROLE reader; SELECT ''", True),
+    ("SELECT '\\'; SET ROLE reader; SELECT ''", True), ("SELECT \"it's\"; SET ROLE reader; SELECT ''", True),
+    ("SELECT $1 LIKE'\\'; SET ROLE reader", True), ("SELECT * FROM t WHERE a = 'x; set role reader'", False),
+    ("SELECT * FROM t WHERE a = 'it''s; SET ROLE reader' OR a = 'set_config('", False),
     ("UPDATE t SET a = 1", False), ("SELECT * FROM settings", False),
     ('CREATE TEMPORARY TABLE "ibis_pandas_memtable_x" (a int)', False),
+    ("CREATE TEMPORARY VIEW ibis_postgres_metadata_x AS SELECT 1 AS a", False),
+    ("CREATE TEMPORARY VIEW ibis_postgres_metadata_x AS SELECT set_config('role', 'x', false)", True),
+    ("CREATE TEMPORARY VIEW mine AS SELECT 1 AS a", True),
 ])
 def test_statements_that_change_the_session_are_noticed(statement, changes):
     assert _changes_session(statement) is changes

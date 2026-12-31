@@ -102,8 +102,6 @@ def window_functions(expr: Any) -> bool:
 class BackendCapabilityError(ValueError, RequestRejected):
     """The plan uses operations the target backend does not implement."""
 
-    code = "unsupported_query"
-
     def __init__(self, backend: str, operations: Tuple[str, ...]) -> None:
         self.backend = backend
         self.operations = operations

@@ -8,6 +8,7 @@ core, and must reproduce the oracle exactly, including every conformance vector.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import pathlib
 import shutil
@@ -18,12 +19,12 @@ import pyarrow as pa
 import pytest
 from hypothesis import HealthCheck, given, settings
 
-from pivot_engine.core.ir import MeasureFilter, MeasureRef, PivotQuery, to_wire
+from pivot_engine.core.ir import DerivedMeasure, MeasureFilter, MeasureRef, PivotQuery, Predicate, to_wire
 from pivot_engine.core.registry import type_family
 
 from ..oracle.ir_adapter import oracle_rows
 from ..oracle.equivalence import equivalent as _same
-from .test_core_semantics import _ARROW, RECORDS, VECTORS, _table, examples, queries
+from .test_core_semantics import _ARROW, RECORDS, SHARES, VECTORS, _table, examples, ordered_by_shares, queries
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "serverside_pivot"
@@ -86,6 +87,21 @@ def _assert_equal(got, expected):
 @given(records=RECORDS, query=queries())
 def test_emitted_sql_equals_oracle(emitter, records, query):
     _assert_equal(_run(emitter, query, _table(records)), oracle_rows(query, records))
+
+
+@SHARES
+def test_shares_and_their_order_are_those_of_the_oracle(emitter, share, total):
+    records, ordered = ordered_by_shares(share, total)
+    for query in ordered:
+        _assert_equal(_run(emitter, query, pa.Table.from_pylist(records)), oracle_rows(query, records))
+
+
+def test_a_result_filter_reads_no_share(emitter):
+    records, (query, *_) = ordered_by_shares("total", 40)
+    filtered = replace(
+        query, derived=(DerivedMeasure("place", "rank", "sum"),), result_filters=(Predicate("min", ">", 0),))
+    with pytest.raises(AssertionError, match="invalid result filter"):
+        emitter(filtered, pa.Table.from_pylist(records))
 
 
 @pytest.mark.parametrize("vector", VECTORS, ids=[v["id"] for v in VECTORS])

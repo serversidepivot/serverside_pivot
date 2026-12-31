@@ -49,7 +49,7 @@ function mount(body) {
     return {get result() { return result; }, render, unmount: () => slots.forEach(slot => slot.cleanup?.())};
 }
 
-const entry = ['../components/Charts/useIsNewDrawing.js', 'useLiveCharts.ts', 'useLiveTableRows.ts', 'useViewportSubscriptionStore.ts', 'useRuntimeChartRequestDispatch.js', 'useRuntimeResponsePostCommit.js', 'useRuntimeChartModels.js']
+const entry = ['../components/Charts/useIsNewDrawing.js', 'useLiveCharts.ts', 'useViewportSubscriptionStore.ts', 'useRuntimeChartRequestDispatch.js', 'useRuntimeResponsePostCommit.js', 'useRuntimeChartModels.js']
     .map(file => `export * from ${JSON.stringify(path.join(frontend, 'src/lib/runtime', file).replaceAll('\\', '/'))};`).join('');
 const bundle = buildSync({
     stdin: {contents: entry, resolveDir: frontend}, bundle: true, write: false, format: 'cjs', platform: 'node', external: ['react'], loader: {'.js': 'jsx'},
@@ -225,26 +225,6 @@ test('ECharts draws a chart from nothing only when more than its figures changed
     assert.equal(draw(chart([5, 6, 7])), false);
     assert.equal(draw(chart([5, 6], {backgroundColor: '#000'})), true);
     assert.equal(draw(chart([5, 6], {backgroundColor: '#000', series: []})), true);
-});
-
-timed('the table reads its rows again when the stream adds one, and not for cells or during a hold', () => {
-    const {store, send, tick} = scene([]);
-    let reads = 0;
-    mount(() => live.useLiveTableRows(store, true, () => { reads += 1; }));
-    const after = (ms = 5000) => { mock.timers.tick(ms); return reads; };
-    tick(2, 5);
-    assert.equal(after(), 0, 'cells are patched in place');
-    const insert = {rowOps: [{op: 'insert'}], cellPatches: []};
-    for (let revision = 3; revision < 43; revision += 1) { send('PATCH', revision, insert); mock.timers.tick(100); }
-    assert.ok(reads >= 2 && reads <= 3, `four seconds of new rows make ${reads} reads`);
-    const before = after();
-    send('HEARTBEAT', 43, {paused: true, pauseMode: 'pause_live'});
-    send('SNAPSHOT', 44, {paused: true, pauseMode: 'pause_live', rowCount: 9, structureRevision: 44, rows: []});
-    assert.equal(after(), before, 'a held table keeps its rows');
-    send('SNAPSHOT', 45, {paused: false, pauseMode: 'active', rowCount: 10, structureRevision: 45, rows: []});
-    assert.equal(after(), before + 1);
-    send('SNAPSHOT', 46, {rowCount: 14, structureRevision: 45, rows: []});
-    assert.equal(after(), before + 1, 'the user expanded a group');
 });
 
 test('the rows of earlier redraws are released', async () => {

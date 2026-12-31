@@ -256,7 +256,7 @@ export function createCellRenderers(
         if (!canShowDetailButton || !row || !row.original) return null;
 
         const rowPath = row.original._path || row.id;
-        const canDetail = row.original._can_detail !== false;
+        const canDetail = row.original._can_detail !== false && !row.original._isOther;
         if (!canDetail) return null;
 
         const isOpen = typeof isDetailOpenForRow === 'function' ? isDetailOpenForRow(rowPath, row.id) : false;

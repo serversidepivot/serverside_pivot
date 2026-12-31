@@ -203,18 +203,6 @@ class PivotFlightServer(fl.FlightServerBase):
         except RuntimeDatasetAuthorizationError as exc:
             raise fl.FlightUnauthorizedError("Flight dataset access is not authorized.") from exc
 
-    @staticmethod
-    def _filter_references_fields(filter_spec: Any, protected_fields: set[str]) -> bool:
-        if not isinstance(filter_spec, dict):
-            return False
-        if str(filter_spec.get("field") or "") in protected_fields:
-            return True
-        return any(
-            isinstance(condition, dict)
-            and str(condition.get("field") or "") in protected_fields
-            for condition in (filter_spec.get("conditions") or [])
-        )
-
     def _scope_pivot_spec(self, spec: Any, row_scope: Any) -> tuple[str, dict[str, Any]]:
         if not isinstance(spec, Mapping):
             raise ValueError("Flight pivot action requires an object spec.")
@@ -230,21 +218,16 @@ class PivotFlightServer(fl.FlightServerBase):
         field_values = getattr(row_scope, "field_values", None)
         if not isinstance(field_values, Mapping):
             raise fl.FlightUnauthorizedError("Flight row scope is invalid.")
-        protected_fields = {str(field) for field in field_values}
-        scoped_spec["filters"] = [
-            filter_spec
-            for filter_spec in filters
-            if not self._filter_references_fields(filter_spec, protected_fields)
+        rights = [
+            {
+                "field": str(field),
+                "op": "in" if len(values) > 1 else "=",
+                "value": list(values) if len(values) > 1 else values[0],
+                "caseSensitive": True,
+            }
+            for field, values in field_values.items()
         ]
-        for field, values in field_values.items():
-            values = list(values)
-            scoped_spec["filters"].append(
-                {
-                    "field": str(field),
-                    "op": "in" if len(values) > 1 else "=",
-                    "value": values if len(values) > 1 else values[0],
-                }
-            )
+        scoped_spec["filters"] = [*filters, *rights]  # a record must satisfy the view's filters and the right
         return table_name, scoped_spec
 
     def _store_result(

@@ -1,5 +1,4 @@
 import type { InteropValue } from '../interop';
-import { formatDisplayLabel } from '../../utils/helpers';
 
 export const normalizeReportTopN = (value: InteropValue) => (
     Number.isFinite(Number(value)) && Number(value) > 0
@@ -139,6 +138,51 @@ export const normalizeReportDefValue = (value: InteropValue) => {
     };
 };
 
+export interface ReportCondition {
+    op?: string;
+    clauses?: Array<{ field: string; operator?: string; value?: unknown; values?: unknown[] }>;
+}
+
+/**
+ * Whether a text in the definition of a report stands for a value, however it writes a number or a flag. An empty text
+ * stands for the group without a name and for a figure without a value.
+ */
+export const reportTextMeans = (text: string, value: unknown): boolean => {
+    if (value === null || value === undefined) return text === '';
+    if (typeof value === 'number' || typeof value === 'bigint') return text.trim() !== '' && Number(text) === Number(value);
+    return typeof value === 'boolean' ? text.trim().toLowerCase() === String(value) : text === String(value);
+};
+
+/** Whether a condition of a report holds (REQ-RPT-002), as the server reads it. `valueOf`: what a row has for a field. */
+export const reportConditionHolds = (
+    condition: ReportCondition | null | undefined,
+    valueOf: (field: string) => unknown
+): boolean => {
+    const textOf = (value: unknown) => (value === null || value === undefined ? '' : String(value));
+    const numberOf = (text: string) => (text.trim() ? Number(text) : NaN);
+    const holds = ({ field, operator, value, values }: NonNullable<ReportCondition['clauses']>[number]) => {
+        const text = textOf(valueOf(field));
+        const wanted = textOf(value);
+        const isOneOf = (texts: unknown[]) => texts.some((one) => reportTextMeans(textOf(one), valueOf(field)));
+        switch (operator || 'eq') {
+        case 'eq': return isOneOf([wanted]);
+        case 'not_eq': return !isOneOf([wanted]);
+        case 'in': return isOneOf(values || []);
+        case 'not_in': return !isOneOf(values || []);
+        case 'contains': return text.toLowerCase().includes(wanted.toLowerCase());
+        case 'not_contains': return !text.toLowerCase().includes(wanted.toLowerCase());
+        case 'gt': return numberOf(text) > numberOf(wanted);
+        case 'gte': return numberOf(text) >= numberOf(wanted);
+        case 'lt': return numberOf(text) < numberOf(wanted);
+        case 'lte': return numberOf(text) <= numberOf(wanted);
+        default: return false;
+        }
+    };
+    const clauses = (condition?.clauses || []).filter((clause) => clause && clause.field);
+    if (clauses.length === 0) return true;
+    return condition?.op === 'OR' ? clauses.some(holds) : clauses.every(holds);
+};
+
 export const collectReportFields = (reportDef: InteropValue) => {
     const ordered: InteropValue[] = [];
     const seen = new Set();
@@ -180,14 +224,6 @@ export const countReportNodes = (reportDef: InteropValue) => {
     };
     if (reportDef && typeof reportDef === 'object') visit(reportDef.root);
     return count;
-};
-
-export const getReportHeaderLabel = (reportDef: InteropValue) => {
-    const root = reportDef && typeof reportDef === 'object' ? reportDef.root : null;
-    if (!root || typeof root !== 'object') return 'Lines';
-    if (root.label && root.label.trim()) return root.label.trim();
-    if (root.field && root.field.trim()) return formatDisplayLabel(root.field);
-    return 'Lines';
 };
 
 export const normalizeSavedReportsValue = (value: InteropValue) => (

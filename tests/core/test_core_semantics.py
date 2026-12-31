@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import dataclasses
+import math
 import os
 import pathlib
 
@@ -66,7 +67,7 @@ def _oracle(records, query: PivotQuery):
         filters=[_to_oracle_filter(f) for f in query.filters],
         rows=list(query.rows),
         measures=[OMeasure(m.alias, m.agg, m.field, m.weight, m.q, getattr(m, "order_by", None),
-                          getattr(m, "expr", None)) for m in query.measures],
+                          getattr(m, "expr", None), m.share) for m in query.measures],
         measure_filters=[OMeasureFilter(f.level, f.measure, f.op, f.value, getattr(f, "cells", False))
                         for f in query.measure_filters],
         totals=query.totals,
@@ -133,6 +134,7 @@ RECORDS = st.lists(
 )
 AGG = st.sampled_from(["sum", "avg", "min", "max", "count", "count_distinct", "median",
                        "stddev", "variance", "percentile", "weighted_avg", "first", "last", "array_agg"])
+SHARE = st.sampled_from([None, "total", "column", "row"])
 
 
 def formula_exprs(refs, depth=3):
@@ -283,6 +285,8 @@ def queries(draw):
     if columns and not series and draw(st.booleans()):  # REQ-DIM-006: a cell-grain filter (zero suppression)
         mfs = mfs + (MeasureFilter(draw(st.integers(1, len(rows))), alias, draw(st.sampled_from(["!=", ">"])),
                                    draw(st.integers(-1, 2)), cells=True),)
+    if not series and draw(st.booleans()):  # REQ-AGG-011, REQ-SORT-007: shown and sorted as shares
+        measures = tuple(dataclasses.replace(m, share=draw(SHARE)) for m in measures)
     return PivotQuery(dataset="t", rows=rows, measures=measures, measure_filters=mfs, sort=sort, filters=filters,
                       totals=draw(st.sampled_from(["visible", "all_data"])),
                       subtotals=draw(st.sampled_from(["before", "after"] if ragged is not None else ["before", "after", "none"])),
@@ -331,6 +335,29 @@ def _table(records):
         "v": pa.array([x["v"] for x in records], pa.int64()),
         "w": pa.array([x.get("w") for x in records], pa.int64()),
     })
+
+
+# The second pivot column has a total of its own: 58 less.
+SHARES = pytest.mark.parametrize(("share", "total"), [
+    ("total", 40), ("total", -40), ("total", 0), ("total", math.inf), ("column", 40), ("column", -40),
+    ("column", math.inf), ("row", 40), ("row", math.inf)])
+
+
+def ordered_by_shares(share, total):
+    """Records that add up to ``total``, and queries that show them as a ``share``: one for each order that a column
+    can give, if the total has shares (REQ-AGG-011, REQ-SORT-007). Some have a page without the grand total.
+    AA has no value: how many are in a column is no share of its own. D has none in K1, which is 0 % of its own."""
+    records = [{"r": r, "c": c, "k": k, "v": None if v is None else float(v)} for r, c, k, v in [
+        ("A", "x", "K1", 30), ("A", "y", "K2", -10), ("AA", "x", "K1", None), ("B", "x", "K1", 5), ("B", "y", "K1", 15),
+        ("B", "y", "K2", -20), ("C", "z", "K1", 8), ("C", "z", "K2", -8), ("D", "z", "K2", total - 20)]]
+    query = PivotQuery(dataset="t", rows=("r", "c"), columns=("k",), column_members=(("K1",), ("K2",)),
+                       measures=tuple(MeasureRef(agg, agg, "v", share=share) for agg in ("sum", "min", "count")))
+    return records, [query] if math.isinf(total) else [
+        dataclasses.replace(query, subtotals=layout, window=window,
+                            sort=(SortKey(by, desc=desc, absolute=absolute, member=member),))
+        for by in ("sum", "count") for member in (None, ("K1",), ("K2",)) for layout, window, desc, absolute in (
+            ("before", Window(), by == "count", False), ("none", Window(1, 5), True, False),
+            ("after", Window(1, 5), True, True))]
 
 
 @settings(max_examples=examples(150), deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -407,6 +434,10 @@ def test_core_pages_concatenate_to_unpaged(records, query, page):  # REQ-PAGE-00
     dict(measures=(MeasureRef("x", "avg", "r"),)),
     dict(measure_filters=(MeasureFilter(3, "m", ">", 1),)),
     dict(totals="everything"),
+    dict(measures=(MeasureRef("x", "sum", "v", share="parent"),)),  # REQ-AGG-011
+    dict(measures=(MeasureRef("x", "max", "r", share="total"),)),  # a text
+    dict(measures=(MeasureRef("x", "sum", "v", share="total"),), derived=(DerivedMeasure("place", "rank", "x"),),
+         result_filters=(Predicate("x", ">", 0),)),
 ])
 def test_invalid_queries_are_typed_errors(bad):  # REQ-AGG-001
     base = dict(dataset="t", rows=("r",), measures=(MeasureRef("m", "sum", "v"),))

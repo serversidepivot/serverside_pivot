@@ -1097,7 +1097,7 @@ class DatabaseMutationExecutor:
             inverse_transaction = self._new_history_transaction()
             redo_transaction = self._new_history_transaction()
             scope_value_changes: List[Dict[str, Any]] = []
-            with self.controller.mutation_transaction():
+            with self.controller.mutation_transaction(table_name):
                 for operation in remove_operations:
                     key_columns = self._sanitize_column_mapping(operation.get("key_columns"), allowed_columns=table_columns)
                     if not key_columns:
@@ -1471,7 +1471,8 @@ class DatabaseMutationExecutor:
         loop = asyncio.get_running_loop()
 
         def execute_update():
-            self.execute_parameterized_mutation(sql, [value, row_id])
+            with self.controller.mutation_statement(table_name):
+                self.execute_parameterized_mutation(sql, [value, row_id])
 
         await run_in_executor_scoped(loop, None, execute_update)
         self.controller.invalidate_mutation_caches(table_name)

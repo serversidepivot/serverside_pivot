@@ -23,7 +23,7 @@ def test_runtime_service_is_a_compatibility_facade():
     assert "csv.writer" not in source
     assert "async def fetch_node_rows" not in source
     assert "RuntimeExportService._build_export_payload" in compatibility
-    assert "RuntimeReportService._apply_report_annotations" in compatibility
+    assert "RuntimeReportService._normalize_branching_report_node" in compatibility
 
 
 def test_runtime_capability_modules_do_not_import_service_facade():
@@ -35,6 +35,7 @@ def test_runtime_capability_modules_do_not_import_service_facade():
         "export_style_helpers.py",
         "bounded_export.py",
         "report_service.py",
+        "report_rows.py",
         "drill_service.py",
         "router.py",
         "compatibility.py",
@@ -64,6 +65,7 @@ def test_runtime_capabilities_stay_below_god_object_limit():
         "export_style_helpers.py",
         "bounded_export.py",
         "report_service.py",
+        "report_rows.py",
         "drill_service.py",
         "compatibility.py",
     ]:

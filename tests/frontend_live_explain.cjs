@@ -46,4 +46,32 @@ assert.deepStrictEqual(total.varianceDrivers.map((driver) => [driver.label, driv
 store.ingestFrame(totalPatch(4, 495, -5, undefined));
 assert.deepStrictEqual(store.getCellMeta('__grand_total__', 'pnl_sum').varianceDrivers.map((driver) => driver.delta), [-40, 30]);
 
+// A list without drivers says why it is empty. It has none without a baseline, whatever is below the row.
+const React = frontendRequire('react');
+const { renderToStaticMarkup } = frontendRequire('react-dom/server');
+const { LiveExplainSidePanel } = load('../components/LiveExplainSidePanel.tsx');
+const shown = (rowKey, status) => {
+    store.patchStatus({ mode: null, paused: false, activeBaselineId: 'snap_1', ...status });
+    store.openExplainPanel({ rowKey, colId: 'pnl_sum', rowLabel: rowKey, colLabel: 'PnL' });
+    return renderToStaticMarkup(React.createElement(LiveExplainSidePanel, { store }));
+};
+const compared = (seq, change, syncing = false) => {
+    const frame = totalPatch(seq, 500 + change, change, []);
+    frame.grandTotalPatch.pnl_sum.syncing = syncing;
+    return frame;
+};
+assert.match(shown('__grand_total__', {}), /Rates/);
+assert.match(shown('Equities', { activeBaselineId: null, chosenBaseline: null }), /Choose a baseline/);
+assert.match(shown('Equities', { activeBaselineId: null, chosenBaseline: 'start' }), /Choose a baseline/, 'the server kept none');
+assert.match(shown('Equities', { activeBaselineId: null, chosenBaseline: 'start', start: { id: 's', label: 'Start 09:05' } }), /is being compared/);
+assert.match(shown('Equities', { activeBaselineId: null, chosenBaseline: 'start', paused: true }), /Resume live/);
+assert.match(shown('Equities', { activeBaselineId: null, mode: 'visible_reload', paused: false }), /has no drivers/);
+store.ingestFrame(compared(5, 0));
+assert.match(shown('__grand_total__', {}), /Nothing has changed since the baseline/);
+store.ingestFrame(compared(6, 7));
+assert.match(shown('__grand_total__', {}), /No row below this one explains the change/);
+store.ingestFrame(compared(7, 7, true));
+assert.match(shown('__grand_total__', {}), /being computed/);
+assert.match(shown('Unknown', {}), /no difference from the baseline/);
+
 console.log('frontend_live_explain: ok');

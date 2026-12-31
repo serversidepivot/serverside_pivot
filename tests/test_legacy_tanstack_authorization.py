@@ -11,15 +11,15 @@ from pivot_engine.security import User, get_current_user
 
 
 @pytest.mark.parametrize(
-    "client_filters",
+    "client_filters, regions",
     [
-        {},
-        {"tenant": {"type": "eq", "value": "B"}},
+        ({}, ["North"]),
+        ({"tenant": {"type": "eq", "value": "B"}}, []),
     ],
-    ids=["no-client-tenant-filter", "forged-client-tenant-filter"],
+    ids=["no-client-tenant-filter", "client-filter-outside-the-right"],
 )
 def test_legacy_tanstack_unique_values_are_scoped_to_the_authenticated_tenant(
-    client_filters,
+    client_filters, regions,
 ):
     """Distinct filter options must obey server-owned RLS, not request filters."""
     controller = ScalablePivotController(backend_uri=":memory:")
@@ -66,8 +66,7 @@ def test_legacy_tanstack_unique_values_are_scoped_to_the_authenticated_tenant(
             "operation": "get_unique_values",
             "table": "tenant_sales",
             "columns": [],
-            # A hostile client must not be able to replace the principal's
-            # tenant predicate with its own value.
+            # A client's filter holds beside the principal's tenant predicate.
             "filters": client_filters,
             "sorting": [],
             "grouping": [],
@@ -78,5 +77,5 @@ def test_legacy_tanstack_unique_values_are_scoped_to_the_authenticated_tenant(
 
     assert response.status_code == 200, response.text
     result = response.json()["data"]
-    assert result["data"] == [{"value": "North"}]
-    assert result["pagination"]["totalRows"] == 1
+    assert result["data"] == [{"value": region} for region in regions]
+    assert result["pagination"]["totalRows"] == len(regions)

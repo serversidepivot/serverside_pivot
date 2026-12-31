@@ -1,7 +1,7 @@
 """Visual Review Suite 4: Themes, Formatting Dialogs, Conditional Scales, Data Bars, Selection & Menus.
 
 Covers 3-phase visual verification (`01_before` -> `02_transition` -> `03_after`) for:
-- VR-401: All Built-In Themes Visual & Contrast Sweep (`flash`, `dark`, `bloomberg_black`, `bloomberg`,
+- VR-401: All Built-In Themes Visual & Contrast Sweep (`flash`, `dark`, `red`, `bloomberg_black`, `bloomberg`,
           `light`, `material`, `balham`, `strata`, `crystal`, `alabaster`, `satin`)
 - VR-402: `ThemeEditorPopover` Open (viewport-clamped) -> Live Token Override -> Reset/Close
 - VR-403: Rectangular Cell Range Drag-Selection -> `StatusBar` Live Summary Panels (`Sum`, `Avg`, `Median`, `StdDev`)
@@ -49,6 +49,7 @@ def _select_numeric_cell_range(s: VisualReviewSession, count: int = 3) -> None:
 def test_vr401_all_themes_visual_and_contrast_sweep(vr_session: VisualReviewSession) -> None:
     themes_to_verify = [
         "dark",
+        "red",
         "bloomberg_black",
         "bloomberg",
         "light",
@@ -96,7 +97,7 @@ def test_vr401_all_themes_visual_and_contrast_sweep(vr_session: VisualReviewSess
 
     vr_session.record_transition(
         "VR_401_all_themes_sweep",
-        "Open Theme selector -> audit contrast & save screenshots across all 11 built-in themes",
+        "Open Theme selector -> audit contrast & save screenshots across all 12 built-in themes",
         route="/pivot",
         setup_fn=lambda s: s.open_toolbar_section("theme"),
         action_to_transition_fn=open_theme_dropdown,
@@ -278,7 +279,7 @@ def test_vr407_data_bars_underbar_and_bounds_dialog(vr_session: VisualReviewSess
 
     def apply_bounds_and_switch_underbar(s: VisualReviewSession) -> None:
         inp = s.find_visible('[aria-label="Maximum bar magnitude"]')[0]
-        inp.clear()
+        inp.send_keys(Keys.CONTROL, "a")
         inp.send_keys("250000")
         s.click_button(text="Apply bounds")
         s.wait_until(

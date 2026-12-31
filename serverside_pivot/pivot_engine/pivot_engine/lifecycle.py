@@ -1,12 +1,35 @@
 """
-lifecycle.py - Robust lifecycle management for background tasks
+lifecycle.py - Robust lifecycle management for background tasks, and the end of what nobody uses any more
 """
 import asyncio
 import logging
+import threading
 import traceback
+from contextlib import ExitStack
 from typing import Dict, Set, Any, Coroutine, Optional, Callable
 
 logger = logging.getLogger(__name__)
+
+
+def close_all(*resources: Any) -> None:
+    """Close them one after the other, also when one of them fails."""
+    with ExitStack() as closing:
+        for resource in reversed(resources):
+            closing.callback(resource.close)
+
+
+def close_dropped(*resources: Any) -> None:
+    """Close what belonged to an object that nobody holds any more: a callback for ``weakref.finalize``.
+
+    Python calls it in the middle of whatever a thread is doing: maybe while that thread holds a lock that the closing
+    needs, or serves requests that must not wait for it. So another thread closes. When the process ends it is done at
+    once, because no thread can start any more.
+    """
+    if threading.main_thread().is_alive():
+        threading.Thread(target=close_all, args=resources, name="pivot-close", daemon=True).start()
+    else:
+        close_all(*resources)
+
 
 class TaskManager:
     """

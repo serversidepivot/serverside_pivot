@@ -12,6 +12,7 @@ from typing import Any, AsyncGenerator, AsyncIterator, Optional, Protocol
 import pyarrow as pa
 
 from .export_limits import ExportLimits
+from .export_text import spreadsheet_text
 from .resource_governor import ResourceExhaustedError, ResourceKind
 
 
@@ -54,6 +55,15 @@ def iter_bounded_record_batches(
         midpoint = rows // 2
         pending.insert(0, current.slice(midpoint))
         pending.insert(0, current.slice(0, midpoint))
+
+
+def _csv(table: pa.Table, *, header: bool) -> bytes:
+    import pyarrow.csv as csv
+
+    sink = io.BytesIO()
+    named = table.rename_columns([spreadsheet_text(name) for name in table.column_names])
+    csv.write_csv(named, sink, csv.WriteOptions(include_header=header))
+    return sink.getvalue()
 
 
 class _PivotExportController(Protocol):
@@ -104,12 +114,8 @@ class PivotExportExecutor:
     ) -> tuple[bytes, int, int]:
         """Encode one bounded CSV batch without retaining prior output."""
         self.limits.ensure_rows(emitted_rows + len(rows))
-        import pyarrow.csv as csv
-
-        batch_table = pa.Table.from_pylist(rows)
-        sink = io.BytesIO()
-        csv.write_csv(batch_table, sink, csv.WriteOptions(include_header=not header_written))
-        payload = sink.getvalue()
+        texts = [{name: spreadsheet_text(value) for name, value in row.items()} for row in rows]
+        payload = _csv(pa.Table.from_pylist(texts), header=not header_written)
         self.limits.ensure_bytes(emitted_bytes + len(payload))
         return payload, emitted_rows + len(rows), emitted_bytes + len(payload)
 
@@ -118,6 +124,7 @@ class PivotExportExecutor:
 
         Pages follow the core's total row order, so consecutive windows
         partition the result; ``spec.offset``/``spec.limit`` bound the export.
+        The first page comes even without rows: it names the columns.
         """
         start = max(0, int(getattr(spec, "offset", 0) or 0))
         wanted = getattr(spec, "limit", None) or None
@@ -130,7 +137,7 @@ class PivotExportExecutor:
             table = await self._controller.run_pivot_async(page_spec, return_format="arrow")
             if not isinstance(table, pa.Table):
                 raise ResourceExhaustedError(ResourceKind.EXPORT, reason="bounded_arrow_unavailable")
-            if table.num_rows:
+            if table.num_rows or not emitted:
                 yield table
             emitted += table.num_rows
             if table.num_rows < size:
@@ -146,9 +153,12 @@ class PivotExportExecutor:
             # rejected instead of materializing a full table behind a formatter.
             raise ResourceExhaustedError(ResourceKind.EXPORT, reason="bounded_format_unavailable")
         batch_bytes = max(1, min(self.limits.max_bytes, 32 * 1024 * 1024))
+        schema = pa.schema([])
 
         async def batches() -> AsyncIterator[pa.RecordBatch]:
+            nonlocal schema
             async for table in self._pages(normalized_spec):
+                schema = table.schema
                 for batch in iter_bounded_record_batches(table, max_batch_bytes=batch_bytes,
                                                          max_batch_rows=self.batch_size):
                     yield batch
@@ -170,6 +180,8 @@ class PivotExportExecutor:
                 header_written = True
                 yield payload
                 await asyncio.sleep(0)
+            if not header_written:  # no rows: the file still names its columns
+                yield _csv(pa.table([pa.array([], pa.string())] * len(schema), names=schema.names), header=True)
             return
 
         if normalized_format == "parquet":
@@ -187,9 +199,8 @@ class PivotExportExecutor:
                         writer = parquet.ParquetWriter(temporary_path, bounded_batch.schema)
                     writer.write_batch(bounded_batch)
                     await asyncio.sleep(0)
-                if writer:
-                    writer.close()
-                    writer = None
+                (writer or parquet.ParquetWriter(temporary_path, schema)).close()
+                writer = None
                 self.limits.ensure_bytes(os.path.getsize(temporary_path))
                 with open(temporary_path, "rb") as export_file:
                     while chunk := export_file.read(64 * 1024):

@@ -223,13 +223,13 @@ def test_unsupported_filter_models_are_typed_errors(model, code):
     assert error.value.code == code
 
 
-def test_row_security_is_added_and_protected_client_filters_are_dropped():
+def test_row_security_is_added_to_the_filters_of_the_grid():
     request = {"rowGroupCols": _cols("t"), "groupKeys": [], "valueCols": _cols("x", agg="sum"),
                "filterModel": {"n": {"filterType": "set", "values": ["7"]},
                                "t": {"filterType": "set", "values": ["a"]}}}
     server = (Predicate("n", "=", 1),)
-    plan = plan_request(request, dataset="d", families=FAMILIES, server_filters=server, protected_fields=("n",))
-    assert plan.query.filters == (Predicate("t", "in", ("a",)), Predicate("n", "=", 1))
+    plan = plan_request(request, dataset="d", families=FAMILIES, server_filters=server)
+    assert plan.query.filters == (Predicate("n", "in", (7,)), Predicate("t", "in", ("a",)), Predicate("n", "=", 1))
 
 
 def test_requests_map_to_children_windows():
@@ -401,7 +401,7 @@ def _tenant_app(monkeypatch=None, *, no_predicates=False):
     service = PivotRuntimeService(adapter_getter=lambda: adapter)
     if no_predicates:  # leave only the scoped grant on dataset access
         monkeypatch.setattr(SsrmRuntimeService, "_security_of",
-                            staticmethod(lambda principal, grant: lambda families: ((), ())))
+                            staticmethod(lambda principal, grant: lambda families: ()))
 
     class User:
         id, attributes, role = "user-a", {"tenant": "A"}, "viewer"
@@ -425,9 +425,8 @@ def test_row_security_layer_predicates():
     policy = RuntimeDatasetAuthorizer({"sales": {"roles": {"viewer"},
                                                  "rowSecurity": {"mode": "claims", "claims": {"tenant": "tenant"}}}})
     grant = policy.authorize(principal=User(), table="sales", operation="read")
-    predicates, protected = SsrmRuntimeService._security_of(User(), grant)({"tenant": "string", "sales": "integer"})
-    assert protected == ("tenant",)
-    assert [(p.field, p.op, p.value) for p in predicates] in ([("tenant", "=", "A")], [("tenant", "in", ("A",))])
+    predicates = SsrmRuntimeService._security_of(User(), grant)({"tenant": "string", "sales": "integer"})
+    assert predicates == (Predicate("tenant", "=", "A", True),)
 
 
 def test_row_security_layer_scope(monkeypatch):
@@ -965,7 +964,9 @@ def test_values_beyond_the_column_type_are_results_or_typed(edge):
     below = _edge_rows(edge, {"rowGroupCols": [], "filterModel": {"amount": {"filterType": "number",
                                                                              "type": "lessThan", "filter": "1e30"}}})
     assert below["rowCount"] == 5
-    for request, code in (({"rowGroupCols": [], "startRow": 0, "endRow": 2**63}, "ssrm_invalid_query"),
+    # A block that ends beyond every row is answered with the rows there are; one that starts there is refused.
+    assert _edge_rows(edge, {"rowGroupCols": [], "startRow": 0, "endRow": 2**63}) == _edge_rows(edge, {"rowGroupCols": []})
+    for request, code in (({"rowGroupCols": [], "startRow": 2**63, "endRow": 2**63 + 1}, "ssrm_invalid_query"),
                           ({"rowGroupCols": _cols("amount"), "groupKeys": ["1e30"]}, "ssrm_invalid_query")):
         with pytest.raises(SsrmRequestError) as error:
             _edge_rows(edge, request)

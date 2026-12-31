@@ -88,7 +88,7 @@ def _create_backend_for_connection_dict(data: dict) -> Tuple[Any, Any]:
             f"Install the required ibis backend: pip install ibis-framework[{scheme}]"
         ) from exc
 
-    catalog = IbisTableCatalog(backend.con)
+    catalog = IbisTableCatalog(backend.con, any_name=True)
     if database or schema:
         qualified = ".".join(part for part in (database, schema, table_name) if part)
         try:

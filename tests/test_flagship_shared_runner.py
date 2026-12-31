@@ -1,5 +1,7 @@
 """Fail-closed contracts for the installed-release shared assertion runner."""
 
+import ast
+from importlib.util import resolve_name
 from pathlib import Path
 import json
 
@@ -112,6 +114,35 @@ def test_every_shared_mapping_collects_exact_node_ids():
     assert completed.returncode == 0, completed.stdout + "\n" + completed.stderr
     collected = [line.strip() for line in completed.stdout.splitlines() if line.strip().startswith("tests/") and "::" in line]
     assert sorted(collected) == unique_nodes
+
+
+def _imported_test_modules(source):
+    """The files under tests/ that a test module imports while it is loaded, so not inside its functions."""
+    repo_root = Path(__file__).resolve().parents[1]
+    names, nodes = [], [ast.parse((repo_root / source).read_text(encoding="utf-8"))]
+    while nodes:
+        node = nodes.pop()
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            nodes += ast.iter_child_nodes(node)
+        if isinstance(node, ast.ImportFrom):
+            module = resolve_name("." * node.level + (node.module or ""), ".".join(Path(source).parent.parts))
+            names += [module, *(f"{module}.{alias.name}" for alias in node.names)]
+        elif isinstance(node, ast.Import):
+            names += [alias.name for alias in node.names]
+    paths = {name.replace(".", "/") + ".py" for name in names if name.startswith("tests.")}
+    return {path for path in paths if (repo_root / path).is_file()}
+
+
+def test_every_shared_mapping_lists_what_its_test_modules_import():
+    """The gate puts only the listed files beside the installed release."""
+    missing = {
+        (test_id, source): lacking
+        for test_id, assertions in SHARED_ASSERTIONS.items()
+        for assertion in assertions
+        for source in assertion.sources if source.endswith(".py")
+        if (lacking := _imported_test_modules(source) - set(assertion.sources))
+    }
+    assert missing == {}
 
 
 def test_run_rejects_evidence_outside_current_run(tmp_path):

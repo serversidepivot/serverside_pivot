@@ -9,8 +9,6 @@ import pytest
 from pivot_engine.export_executor import PivotExportExecutor
 from pivot_engine.export_limits import ExportLimitError
 from pivot_engine.resource_governor import ResourceExhaustedError
-from pivot_engine.runtime.export_service import RuntimeExportService
-from pivot_engine.runtime.models import PivotViewState
 from pivot_engine.types.pivot_spec import PivotSpec
 
 ROWS = [{"region": "North", "sales": 4}, {"region": "South", "sales": 7}, {"region": "West", "sales": 9}]
@@ -95,49 +93,15 @@ def test_a_non_arrow_page_is_rejected():
         _stream(_PagedController(result={"rows": []}))
 
 
-def test_runtime_streamed_export_writes_batches_and_bounds_output(tmp_path):
-    service = RuntimeExportService(max_rows=10, max_bytes=1024)
-    state = PivotViewState()
-    batches = [
-        pa.RecordBatch.from_pylist([{"region": "A", "sales": 1}]),
-        pa.RecordBatch.from_pylist([{"region": "B", "sales": 2}]),
-    ]
+def test_a_text_that_a_spreadsheet_would_run_is_marked_as_a_text():
+    """In a cell and in the name of a column, which can be a value of the data. Numbers keep their sign."""
+    rows = [{"=1+1": "=1+1", "amount": -5.5, "-1 day": "-1"}, {"=1+1": "@x", "amount": 3.0, "-1 day": "+1"},
+            {"=1+1": "\t=1", "amount": -0.5, "-1 day": "a-b"}, {"=1+1": None, "amount": None, "-1 day": ""}]
 
-    payload = asyncio.run(
-        service.build_streamed_export(
-            batches,
-            state,
-            {"format": "csv", "filename": "stream.csv"},
-        )
-    )
-    try:
-        assert payload["rows"] == 2
-        assert payload["contentLength"] <= 1024
-        with open(payload["contentPath"], encoding="utf-8-sig") as exported:
-            lines = exported.read().splitlines()
-        assert lines == [
-            "Region,Sales",
-            "A,1",
-            "B,2",
-        ]
-    finally:
-        import os
-        if os.path.exists(payload["contentPath"]):
-            os.remove(payload["contentPath"])
+    class Controller(_PagedController):
+        def __init__(self):
+            super().__init__(result=pa.Table.from_pylist(rows))
 
-
-def test_runtime_streamed_xlsx_rejects_before_consuming_batches():
-    consumed = False
-
-    def batches():
-        nonlocal consumed
-        consumed = True
-        yield pa.RecordBatch.from_pylist([{"value": 1}])
-
-    with pytest.raises(ResourceExhaustedError, match="resource_exhausted"):
-        asyncio.run(
-            RuntimeExportService().build_streamed_export(
-                batches(), PivotViewState(), {"format": "xlsx"},
-            )
-        )
-    assert consumed is False
+    text = b"".join(_stream(Controller())).decode()
+    assert text.splitlines() == [
+        '"\'=1+1","amount","\'-1 day"', '"\'=1+1",-5.5,"\'-1"', '"\'@x",3,"\'+1"', '"\'\t=1",-0.5,"a-b"', ',,""']

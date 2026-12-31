@@ -22,11 +22,7 @@ import pyarrow as pa
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "serverside_pivot" / "pivot_engine"))
 
-from pivot_engine.diff.baseline_comparison_service import BaselineComparisonService
-from pivot_engine.diff.snapshot_provider import SnapshotProvider
-from pivot_engine.streaming.reactive_query_coordinator import ReactiveQueryCoordinator
-from pivot_engine.streaming.subscription_broker import SubscriptionBroker, ViewportWindow
-from pivot_engine.streaming.versioned_source_adapter import VersionedSourceAdapter
+from pivot_engine.streaming.subscription_broker import ViewportWindow
 from pivot_engine.tanstack_adapter import create_tanstack_adapter
 from pivot_engine.types.pivot_spec import Measure, PivotSpec
 
@@ -179,7 +175,6 @@ def run_benchmark(num_rows: int = 20_000, iterations: int = 40) -> dict:
     for sub in subs:
         broker.unsubscribe(sub.subscription_id)
     snapshots.close()
-    source.close()
     adapter.controller.close()
 
     report = {

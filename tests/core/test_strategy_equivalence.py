@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
+from dataclasses import replace
+
 import pyarrow as pa
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from pivot_engine.core.exec import execute
+from pivot_engine.core.exec import execute, execute_async
 from pivot_engine.core.ir import MeasureFilter, MeasureRef, PivotQuery, SortKey, Window
 from pivot_engine.core.logical import plan as logical_plan
 from pivot_engine.core.physical import choose, leaf_partials
 
-from .test_core_semantics import DIM, _assert_equal, _con, _table, examples
+from .test_core_semantics import DIM, SHARES, _assert_equal, _con, _oracle, _table, examples, ordered_by_shares
 
 RECORDS = st.lists(
     st.fixed_dictionaries({"r": DIM, "c": DIM, "v": st.one_of(st.none(), st.integers(-20, 20))}),
@@ -99,7 +102,6 @@ def test_chooser_leaves_pivot_columns_to_union_all():
 @pytest.mark.parametrize("totals", ["visible", "all_data"])
 @pytest.mark.parametrize("subtotals", ["before", "none"])
 def test_pivot_cells_sorts_and_filters_merge_from_the_partials(backend, totals, subtotals):
-    from .test_core_semantics import _oracle
     from .test_cross_backend import _connect
 
     records = [
@@ -128,9 +130,7 @@ def test_pivot_cells_sorts_and_filters_merge_from_the_partials(backend, totals, 
 @st.composite
 def cube_queries(draw):
     """Only mergeable queries, with pivot columns, cell/member sorts, cell filters and expansion."""
-    from dataclasses import replace
-
-    from .test_core_semantics import FILTERS
+    from .test_core_semantics import FILTERS, SHARE
 
     q = draw(algebraic_queries())
     members = tuple((member,) for member in draw(st.lists(DIM, max_size=3, unique=True)))
@@ -152,13 +152,13 @@ def cube_queries(draw):
     if len(q.rows) == 2 and draw(st.booleans()):
         expanded = frozenset((member,) for member in draw(st.sets(DIM, max_size=3)))
     return replace(q, columns=("k",), column_members=members, sort=sort, measure_filters=mfs,
+                   measures=tuple(replace(m, share=draw(SHARE)) for m in q.measures),
                    expanded=expanded, filters=tuple(draw(st.lists(FILTERS, max_size=2))))
 
 
 @pytest.mark.parametrize("backend", ["duckdb", "sqlite", "polars"])
 def test_leaf_partials_equal_the_oracle_property_on_every_backend(backend):
     from .test_core_semantics import RECORDS as FULL_RECORDS
-    from .test_core_semantics import _oracle
     from .test_cross_backend import _connect
 
     @settings(max_examples=examples(40), deadline=None, suppress_health_check=[HealthCheck.too_slow])
@@ -173,13 +173,33 @@ def test_leaf_partials_equal_the_oracle_property_on_every_backend(backend):
     check()
 
 
+@SHARES
+@pytest.mark.parametrize(("backend", "strategy"), [
+    ("duckdb", None), ("sqlite", None), ("sqlite", "union_all"), ("sqlite", "leaf_partials"), ("polars", None)])
+def test_shares_and_their_order_are_those_of_the_oracle(backend, strategy, share, total):
+    from .test_cross_backend import _connect
+
+    records, queries = ordered_by_shares(share, total)
+    con = _connect(backend, pa.Table.from_pylist(records))
+    for query in queries:
+        _assert_equal(_run(con, query, strategy), _oracle(records, query))
+
+
+def test_an_asynchronous_read_has_the_total_of_its_shares():
+    records, queries = ordered_by_shares("total", 40)
+    con, page = _con(pa.Table.from_pylist(records)), queries[1]
+    read = asyncio.run(execute_async(page, con.table, strategy="union_all"))
+    assert read.grand_total is None  # nobody asked for it
+    _assert_equal([(row["path"], row["values"]) for row in read.records()], _oracle(records, page))
+
+
 @pytest.mark.parametrize("backend", ["duckdb", "sqlite", "polars"])
 def test_leaf_partials_full_query_property_on_every_backend(backend):
     """The full query generator, restricted to mergeable IR; a backend refusal must match the reference's."""
     from pivot_engine.core.physical import BackendCapabilityError
 
     from .test_core_semantics import RECORDS as FULL_RECORDS
-    from .test_core_semantics import _oracle, queries
+    from .test_core_semantics import queries
     from .test_cross_backend import _connect
 
     supported_queries = queries().filter(

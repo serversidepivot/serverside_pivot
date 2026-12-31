@@ -6,6 +6,7 @@ from dataclasses import replace
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..answer_limits import row_count
 from ..export_limits import EXPORT_ROW_LIMIT_CODE, ExportLimitError
 from ..types.tanstack import TanStackOperation, TanStackRequest
 from .contracts import RuntimeContractError
@@ -147,6 +148,8 @@ class RuntimeRequestFactory:
                     "windowFn": measure.get("windowFn"),
                     "weightField": measure.get("weightField"),
                     "orderBy": measure.get("orderBy"),
+                    "percentile": measure.get("percentile"),
+                    "filterCondition": measure.get("filterCondition"),  # live views only
                 }
             )
 
@@ -250,7 +253,7 @@ class RuntimeRequestFactory:
                 "startRow": context.start_row,
                 "endRow": context.end_row,
             }
-        return {"pageIndex": 0, "pageSize": 1000}
+        return {"pageIndex": 0, "pageSize": row_count(1000)}
 
     @staticmethod
     def build_export_pagination(
@@ -332,24 +335,22 @@ class RuntimeRequestFactory:
             if export
             else cls.build_pagination(context)
         )
+        filters = state.filters if isinstance(state.filters, dict) else {}
+        global_filter = filters.get("global")
         return TanStackRequest(
             operation=TanStackOperation.GET_DATA,
             table=context.table,
             columns=cls.build_columns(
                 state.row_fields, state.col_fields, state.val_configs
             ),
-            filters=state.filters or {},
+            filters=filters,
             custom_dimensions=state.custom_dimensions or [],
             measure_axis=state.measure_axis or None,
             sorting=sorting,
             grouping=state.row_fields or [],
             aggregations=[],
             pagination=pagination,
-            global_filter=(
-                (state.filters or {}).get("global")
-                if isinstance(state.filters, dict)
-                else None
-            ),
+            global_filter=global_filter if isinstance(global_filter, str) else None,
             totals=state.show_col_totals,
             row_totals=state.show_row_totals,
             include_subtotals=state.show_subtotals,

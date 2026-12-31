@@ -14,7 +14,9 @@ from types import MappingProxyType
 from typing import Any, Dict, FrozenSet, Mapping, Optional
 
 from ..security import MutationAuthorizationError
+from ..security_events import principal_subject
 from .contracts import RuntimeContractError
+from .table_rules import TableRules
 
 
 class RuntimeMutationAuthorizationError(
@@ -140,15 +142,7 @@ class RuntimeMutationAuthorizer:
     """
 
     def __init__(self, table_permissions: Optional[Mapping[str, Any]] = None) -> None:
-        self._table_permissions = {
-            str(table).strip(): MutationTableAccess.from_value(access)
-            for table, access in (table_permissions or {}).items()
-            if str(table).strip()
-        }
-
-    @staticmethod
-    def _subject(principal: Any) -> str:
-        return str(getattr(principal, "id", None) or "anonymous")
+        self._rules = TableRules(table_permissions, MutationTableAccess.from_value)
 
     @staticmethod
     def _role(principal: Any) -> str:
@@ -191,7 +185,7 @@ class RuntimeMutationAuthorizer:
         payload: Mapping[str, Any],
         row_scope: Any,
     ) -> MutationGrant:
-        access = self._table_permissions.get(table) or self._table_permissions.get("*")
+        access = self._rules.of(table)
         if access is None:
             raise RuntimeMutationAuthorizationError(
                 "Mutations are disabled for this dataset."
@@ -207,7 +201,7 @@ class RuntimeMutationAuthorizer:
         scope_values = getattr(row_scope, "field_values", None)
         if (
             scope_table != str(table).strip()
-            or scope_subject != self._subject(principal)
+            or scope_subject != principal_subject(principal)
             or not isinstance(scope_values, Mapping)
         ):
             raise RuntimeMutationAuthorizationError()
@@ -225,7 +219,7 @@ class RuntimeMutationAuthorizer:
             raise RuntimeMutationAuthorizationError() from exc
         return MutationGrant(
             table=table,
-            subject=self._subject(principal),
+            subject=principal_subject(principal),
             row_constraints=constraints,
             allowed_columns=access.columns,
             allowed_operations=access.operations,

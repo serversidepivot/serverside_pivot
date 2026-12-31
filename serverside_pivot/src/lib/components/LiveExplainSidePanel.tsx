@@ -13,11 +13,13 @@ import {
 } from '../runtime/useViewportSubscriptionStore';
 import {
     decodeWireNumeric,
+    START,
     formatWireDecimalString,
     isWireDecimal,
     type CellLiveMeta,
     type DiffDisplayMode,
     type ExplainPosition,
+    type SubscriptionStatusSnapshot,
 } from '../runtime/streamingTypes';
 
 export interface LiveExplainSidePanelProps {
@@ -182,6 +184,20 @@ function renderDetailedTrajectoryChart(
             </div>
         </div>
     );
+}
+
+/** Why the list of drivers is empty. They compare a figure with the baseline, so without one there are none. */
+function whyNoDrivers(status: SubscriptionStatusSnapshot, meta: CellLiveMeta | null): string {
+    if (!status.activeBaselineId) {
+        if (status.mode === 'visible_reload') return 'This pivot has no drivers: its rows are read again after each change.';
+        if (status.paused) return 'Resume live to see which rows below this one move the figure most.';
+        if (status.chosenBaseline === START ? status.start : status.chosenBaseline) return 'This figure is being compared with the baseline.';
+        return 'Choose a baseline to see which rows below this one move the figure most.';
+    }
+    if (meta?.softStale) return 'This figure is being computed.';
+    const change = decodeWireNumeric(meta?.baselineDelta);
+    if (change === null) return 'This figure has no difference from the baseline to explain.';
+    return change === 0 ? 'Nothing has changed since the baseline.' : 'No row below this one explains the change.';
 }
 
 export const LiveExplainSidePanel: React.FC<LiveExplainSidePanelProps> = React.memo(({
@@ -469,7 +485,7 @@ export const LiveExplainSidePanel: React.FC<LiveExplainSidePanelProps> = React.m
                         </div>
                     ) : (
                         <div style={{ fontSize: '11px', color: textSec, padding: '8px 10px', borderRadius: '7px', background: cardBg, border: `1px solid ${border}` }}>
-                            Leaf node or no child variance drivers recorded yet for this cell.
+                            {whyNoDrivers(status, meta)}
                         </div>
                     )}
                 </div>
@@ -509,6 +525,8 @@ export const LiveExplainSidePanel: React.FC<LiveExplainSidePanelProps> = React.m
                             const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
                             store.captureBaseline(`T₀ ${hhmm}`);
                         }}
+                        disabled={Boolean(status.noCopy)}
+                        title={status.noCopy || undefined}
                         style={{
                             height: '24px',
                             padding: '0 8px',
@@ -518,7 +536,8 @@ export const LiveExplainSidePanel: React.FC<LiveExplainSidePanelProps> = React.m
                             color: isDark ? '#93c5fd' : primary,
                             fontSize: '11px',
                             fontWeight: 600,
-                            cursor: 'pointer',
+                            cursor: status.noCopy ? 'not-allowed' : 'pointer',
+                            opacity: status.noCopy ? 0.4 : 1,
                         }}
                     >
                         📸 Pin T₀

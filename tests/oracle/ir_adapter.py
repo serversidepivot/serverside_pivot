@@ -20,7 +20,7 @@ def to_oracle(query: Any) -> Query:
     return Query(
         rows=list(query.rows),
         measures=[Measure(m.alias, m.agg, m.field, m.weight, m.q, getattr(m, "order_by", None),
-                          getattr(m, "expr", None)) for m in query.measures],
+                          getattr(m, "expr", None), getattr(m, "share", None)) for m in query.measures],
         filters=[_filter(f) for f in query.filters],
         result_filters=[_filter(f) for f in query.result_filters],
         measure_filters=[MeasureFilter(f.level, f.measure, f.op, f.value, getattr(f, "cells", False))

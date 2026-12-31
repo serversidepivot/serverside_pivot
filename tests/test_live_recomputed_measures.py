@@ -1,7 +1,6 @@
 """Live values that row deltas cannot maintain: medians, distinct counts, deviations, ranks, ratios over them.
 
-They used to be empty from the first live frame on. SQL recomputes them beside the sums, which keep their
-in-memory path.
+SQL recomputes them beside the sums, which are kept in memory.
 """
 
 from __future__ import annotations
@@ -11,7 +10,9 @@ import itertools
 import random
 import threading
 import time
+import uuid
 from types import SimpleNamespace
+from typing import Optional
 
 import pyarrow as pa
 import pytest
@@ -23,6 +24,7 @@ from pivot_engine.streaming.reactive_query_coordinator import SharedLiveQuery
 from pivot_engine.streaming.subscription_broker import ViewportWindow
 from pivot_engine.types.pivot_spec import Measure, PivotSpec
 
+from .live_support import around_next_read, caught_up, settled
 from .test_streaming_diff_correctness import _make_stack
 
 SYNCING = "_syncing"
@@ -44,16 +46,25 @@ def _trade(key: int, pick: random.Random) -> dict:
     }
 
 
-class Desk:
-    """One dataset, its HTTP gateway and the live views opened on it."""
+def _with_its_layout(state: dict) -> tuple[dict, dict]:
+    """The state of an interface as its requests have it, and the part of it that travels beside."""
+    beside = {name: state[name] for name in ("layoutMode",) if name in state}
+    return {name: value for name, value in state.items() if name not in beside}, beside
 
-    def __init__(self, rows: list[dict]) -> None:
-        self.adapter = create_tanstack_adapter(backend_uri=":memory:")
-        self.adapter.controller.load_data_from_arrow("trades", pa.Table.from_pylist(rows))
+
+class Desk:
+    """One dataset, its HTTP gateway and the live views opened on it. An ``adapter`` that is given has the table
+    already."""
+
+    def __init__(self, rows: list[dict], security: Optional[dict] = None, adapter=None) -> None:
+        self.address = f":memory:{uuid.uuid4().hex}"
+        self.adapter = adapter or create_tanstack_adapter(backend_uri=self.address)
+        if adapter is None:
+            self.adapter.controller.load_data_from_arrow("trades", pa.Table.from_pylist(rows))
         service = PivotRuntimeService(adapter_getter=lambda: self.adapter)
         self.authorizer = RuntimeDatasetAuthorizer({"trades": {
             "roles": {"trader"}, "operations": {"read"},
-            "rowSecurity": {"mode": "claims", "claims": {"books": "book"}},
+            "rowSecurity": security or {"mode": "claims", "claims": {"books": "book"}},
         }})
         self.gateway = RuntimeHttpGateway(lambda: service, dataset_authorizer=self.authorizer)
         self.live = self.gateway.subscription_service
@@ -62,15 +73,28 @@ class Desk:
     def user(self, *books: str):
         return SimpleNamespace(id="user-" + "-".join(books), role="trader", attributes={"books": list(books)})
 
-    def table(self, user, state: dict) -> dict:
-        number = next(self.sequence)
+    def answer(self, user, state: dict, start: int = 0, stop: int = 200, client: str = "", **more) -> dict:
+        """What the table answers now to ``client`` for its rows ``start`` to ``stop``, as a browser asks for them.
+        ``more``: of its request."""
+        number, (state, layout) = next(self.sequence), _with_its_layout(state)
         response = asyncio.run(self.gateway.process({
             "schemaVersion": 1, "kind": "data", "requestId": str(number), "table": "trades", "sessionId": "s",
-            "clientInstance": user.id, "stateEpoch": 1, "windowSeq": number, "abortGeneration": 1, "state": state,
-            "payload": {"table": "trades", "start": 0, "end": 200, "needs_col_schema": True, "intent": "viewport"},
+            "clientInstance": client or user.id, "stateEpoch": 1, "windowSeq": number, "abortGeneration": 1,
+            "state": state, "payload": {"table": "trades", "start": start, "end": stop, "needs_col_schema": True,
+                                        "intent": "viewport", **layout, **more},
         }, principal=user))
         assert response["status"] == "data", response
-        return {row["_path"]: row for row in response["payload"]["data"]}
+        return response["payload"]
+
+    def command(self, user, state: dict, action: str, payload: dict, row_scope) -> dict:
+        """What the server answers to a live command."""
+        state, layout = _with_its_layout(state)
+        return self.live.handle_command(
+            table="trades", action=action, payload={**layout, **payload}, state=state, principal=user,
+            row_scope=row_scope)
+
+    def table(self, user, state: dict) -> dict:
+        return {row["_path"]: row for row in self.answer(user, state)["data"]}
 
     def commit(self, rows: list[dict], mode: str) -> None:
         self.live.source_adapter.apply_mutation_batch("trades", rows, mode=mode, key_fields=["id"])
@@ -80,6 +104,7 @@ class Desk:
 
     def close(self) -> None:
         self.live.close()
+        self.adapter.get_streaming_stack()["broker"].close()
         self.adapter.controller.close()
 
 
@@ -94,9 +119,7 @@ class View:
         self.apply(self.send("subscribe", {"startRow": 0, "endRow": 200}))
 
     def send(self, action: str, payload: dict) -> dict:
-        frame = self.desk.live.handle_command(
-            table="trades", action=action, payload=payload, state=self.state,
-            principal=self.user, row_scope=self.scope)
+        frame = self.desk.command(self.user, self.state, action, payload, self.scope)
         self.id = frame.get("subscriptionId", getattr(self, "id", None))
         return frame
 
@@ -106,10 +129,12 @@ class View:
             self.rows = {row["_path"]: dict(row) for row in rows}
             self.syncing = {(row["_path"], column) for row in rows for column in row.get(SYNCING, ())}
         for op in frame.get("rowOps") or ():
+            if op["op"] != "move":  # a row that is added comes with its own marks
+                self.syncing = {(path, column) for path, column in self.syncing if path != op["rowId"]}
+                self.rows.pop(op["rowId"], None)
             if op["op"] == "insert":
                 self.rows[op["rowId"]] = dict(op["rowData"])
-            elif op["op"] == "remove":
-                self.rows.pop(op["rowId"], None)
+                self.syncing |= {(op["rowId"], column) for column in op["rowData"].get(SYNCING, ())}
         patches = [(p["rowId"], p["colId"], p) for p in frame.get("cellPatches") or ()]
         patches += [("__grand_total__", column, p) for column, p in (frame.get("grandTotalPatch") or {}).items()]
         for path, column, patch in patches:
@@ -118,6 +143,9 @@ class View:
         return frame
 
     def poll(self) -> dict:
+        viewer = self.desk.live.broker.get_subscription(self.id)
+        if viewer is not None:
+            caught_up(viewer.live_query)
         return self.apply(self.send("poll", {"subscriptionId": self.id}))
 
     def settle(self) -> None:
@@ -202,7 +230,7 @@ def test_every_live_measure_equals_the_table_before_and_after_a_tick(desk, measu
 
 
 def test_a_view_without_any_row_left_stops_recomputing(desk):
-    """The grand total of an empty view was marked as syncing for ever: the recompute has no group for it."""
+    """The grand total of an empty view is up to date once the database confirms it has no rows."""
     view = desk.open(desk.user("Core", "Macro"), state([value("median"), value("sum")], columns=("quarter",)))
     view.settle()
     desk.commit([{"id": key} for key in range(80)], "delete")
@@ -246,7 +274,7 @@ def test_two_viewers_equal_sql_after_random_inserts_updates_and_deletes(desk):
             everything.poll()
         if step % 5 == 0:
             restricted.poll()
-    cursor = desk.live.source_adapter._raw_duckdb().cursor()
+    cursor = desk.adapter.controller.con.con.cursor()
 
     def sql(select: str, where: str, group: str) -> list[dict]:
         result = cursor.execute(f"SELECT desk, book, {select} FROM trades WHERE {where} GROUP BY {group}")
@@ -309,7 +337,7 @@ def _until(condition, seconds: float = 10.0) -> None:
 
 
 def test_sums_and_commits_do_not_wait_for_a_slow_median(slow_median):
-    _, source, _, _, _, broker = _make_stack(pa.Table.from_pylist(_trades()))
+    adapter, source, _, _, _, broker = _make_stack(pa.Table.from_pylist(_trades()))
     first, snapshot = broker.subscribe(spec=_mixed_spec(), viewport=ViewportWindow(0, 50))
     # The median is not known yet: it is announced as syncing, never sent as an empty value.
     assert snapshot["grandTotal"][SYNCING] == ["pnl_median"]
@@ -341,7 +369,7 @@ def test_sums_and_commits_do_not_wait_for_a_slow_median(slow_median):
 
     _until(settled)
     assert slow_median.runs == 2, "one more recompute covers all the commits made meanwhile"
-    expected = source._raw_duckdb().cursor().execute("SELECT median(pnl) FROM trades").fetchone()[0]
+    expected = adapter.controller.con.con.cursor().execute("SELECT median(pnl) FROM trades").fetchone()[0]
     broker.poll_updates(first.subscription_id, ack_seq=first.event_seq)
     assert first.last_emitted_grand_total["pnl_median"] == expected
     assert SYNCING not in first.last_emitted_grand_total
@@ -387,6 +415,7 @@ def test_a_failing_recompute_keeps_the_marked_value_and_is_not_repeated_at_once(
 
     monkeypatch.setattr(SharedLiveQuery, "_read_deferred", broken)
     source.apply_mutation_batch("trades", [{"id": 1, "pnl": 1000}], mode="update", key_fields=["id"])
+    _until(lambda: broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq) and calls)
     for _ in range(10):
         broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
         time.sleep(0.01)
@@ -437,20 +466,20 @@ def test_baseline_and_freeze_have_the_median(desk):
 
 
 def test_a_measure_with_its_own_condition_counts_only_matching_rows():
-    _, source, _, _, _, broker = _make_stack(pa.Table.from_pylist(_trades()))
+    adapter, source, _, _, _, broker = _make_stack(pa.Table.from_pylist(_trades()))
     spec = PivotSpec(table="trades", rows=["desk"], measures=[
         Measure(field="pnl", agg="sum", alias="big", filter_condition={"field": "size", "op": ">", "value": 3})])
     sub, _ = broker.subscribe(spec=spec, viewport=ViewportWindow(0, 50))
     source.apply_mutation_batch("trades", [{"id": 900, "desk": "Bonds", "book": "Core", "quarter": "Q1", "pnl": 500,
                                             "size": 1}], mode="insert", key_fields=["id"])
-    expected = source._raw_duckdb().cursor().execute("SELECT sum(pnl) FROM trades WHERE size > 3").fetchone()[0]
+    expected = adapter.controller.con.con.cursor().execute("SELECT sum(pnl) FROM trades WHERE size > 3").fetchone()[0]
     _until(lambda: broker.poll_updates(sub.subscription_id)["type"] == "HEARTBEAT"
            and sub.live_query.deferred_revision == sub.live_query.last_applied_revision)
     assert sub.last_emitted_grand_total["big"] == expected
 
 
 def test_percentiles_with_different_parameters_are_different_live_values():
-    _, source, _, _, _, broker = _make_stack(pa.Table.from_pylist(_trades()))
+    adapter, source, _, _, _, broker = _make_stack(pa.Table.from_pylist(_trades()))
     subs = {}
     for level in (0.1, 0.9):
         spec = PivotSpec(table="trades", rows=["desk"], measures=[
@@ -459,13 +488,14 @@ def test_percentiles_with_different_parameters_are_different_live_values():
     for level, sub in subs.items():
         _until(lambda sub=sub: broker.poll_updates(sub.subscription_id)["type"] == "HEARTBEAT"
                and sub.live_query.deferred_revision > 0)
-        expected = source._raw_duckdb().cursor().execute(
+        expected = adapter.controller.con.con.cursor().execute(
             f"SELECT quantile_cont(pnl, {level}) FROM trades").fetchone()[0]
         assert sub.last_emitted_grand_total["p"] == pytest.approx(expected)
 
 
-def test_a_commit_made_during_a_partial_reread_still_reaches_the_other_groups():
-    """Deleting a group's minimum rereads that group; a commit made meanwhile was then skipped everywhere."""
+@pytest.mark.parametrize("moment", ["before", "after"])
+def test_a_commit_made_during_a_partial_reread_still_reaches_the_other_groups(monkeypatch, moment):
+    """Every group includes the commits made during the read of a new minimum."""
     _, source, _, _, coordinator, _ = _make_stack(pa.Table.from_pylist([
         {"id": 1, "desk": "Bonds", "pnl": 1.0}, {"id": 2, "desk": "Bonds", "pnl": 5.0},
         {"id": 3, "desk": "Metals", "pnl": 7.0}]))
@@ -473,16 +503,19 @@ def test_a_commit_made_during_a_partial_reread_still_reaches_the_other_groups():
         Measure(field="pnl", agg="min", alias="low"), Measure(field="pnl", agg="sum", alias="total")]))
     later = []
     delete = source.apply_mutation_batch("trades", [{"id": 1}], mode="delete", key_fields=["id"])
-    live.apply_batch(delete, on_before_tier_b_sql=lambda: later.append(source.apply_mutation_batch(
-        "trades", [{"id": 4, "desk": "Metals", "pnl": 100.0}], mode="insert", key_fields=["id"])))
+    around_next_read(monkeypatch, live, **{moment: lambda: later.append(source.apply_mutation_batch(
+        "trades", [{"id": 4, "desk": "Metals", "pnl": 100.0}], mode="insert", key_fields=["id"]))})
+    live.apply_batch(delete)
+    settled(live)
     live.apply_batch(later[0])
     rows, total = live.materialize_hierarchy_rows()
     assert {row["desk"]: row["total"] for row in rows} == {"Bonds": 5.0, "Metals": 107.0}
+    assert {row["desk"]: row["low"] for row in rows} == {"Bonds": 5.0, "Metals": 7.0}
     assert total["total"] == 112.0
 
 
 def test_a_column_keeps_its_place_while_it_still_has_rows():
-    """A pivot column was dropped after one delete when the view had only values that need SQL."""
+    """A pivot column with rows stays visible while SQL computes its measures."""
     _, source, _, _, coordinator, _ = _make_stack(pa.Table.from_pylist([
         {"id": i, "desk": "Bonds", "quarter": "Q1", "pnl": float(i)} for i in range(5)]))
     live = coordinator.acquire_live_query(PivotSpec(table="trades", rows=["desk"], columns=["quarter"], measures=[

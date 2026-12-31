@@ -158,8 +158,8 @@ def test_viewport_cache_keys_include_the_server_owned_row_scope():
         secured_b, 0, 50, [], 0, None, True, True, None
     )
 
-    assert secured_a.filters["tenant"] == {"type": "eq", "value": "A"}
-    assert secured_b.filters["tenant"] == {"type": "eq", "value": "B"}
+    assert secured_a.filters["tenant"] == {"type": "eq", "value": "A", "caseSensitive": True}
+    assert secured_b.filters["tenant"] == {"type": "eq", "value": "B", "caseSensitive": True}
     assert key_a != key_b
 
 

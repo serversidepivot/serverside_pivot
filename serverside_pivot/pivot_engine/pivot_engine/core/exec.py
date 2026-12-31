@@ -71,8 +71,8 @@ def materialize(expr: Any) -> Any:
     with refusing_untranslatable(expr), exact_decimals():
         if runner is not None:
             return runner(expr)
-        from .physical.fetch import to_pyarrow
-        return to_pyarrow(expr)
+        from .connection import read
+        return read(expr)
 
 
 @contextmanager
@@ -98,7 +98,8 @@ def canonical(query: PivotQuery) -> str:
         "dataset": query.dataset,
         "rows": list(query.rows),
         "measures": [[m.alias, m.agg, m.field, m.weight, m.q, *([m.order_by] if m.order_by is not None else []),
-                      *([expr_to_wire(m.expr)] if m.expr is not None else [])]
+                      *([expr_to_wire(m.expr)] if m.expr is not None else []),
+                      *([{"share": m.share}] if m.share is not None else [])]
                      for m in query.measures],
         "filters": [_canonical_filter(f, scalar) for f in query.filters],
         "measureFilters": [[f.level, f.measure, f.op, scalar(f.value), *([True] if f.cells else [])]
@@ -236,7 +237,7 @@ def _tree(query: PivotQuery, resolve: Resolver, strategy: Optional[str]) -> Any:
     from .physical.union_all import prepared
 
     relation = source_relation(resolve, query.dataset)
-    query = _checked(query, relation.schema())
+    query = fitted(query, relation.schema())
     whole = replace(query, window=Window())
     source = relation.op()
     backends, _ = relation._find_backends()
@@ -279,7 +280,7 @@ def source_relation(resolve: Resolver, dataset: str) -> Any:
 Q = TypeVar("Q", PivotQuery, DetailQuery, DistinctQuery)
 
 
-def _checked(query: Q, schema: Any) -> Q:
+def fitted(query: Q, schema: Any) -> Q:
     """``query`` validated against the resolved relation's schema, its literals fitted to the column types
     (REQ-TOT-009): what every physical strategy reads."""
     from .literals import fit_literals
@@ -327,20 +328,21 @@ def _execute_resolved(query: PivotQuery, relation: Any, strategy: Optional[str],
                       grand_total: bool, prune_total: bool, _need_arrow: bool, level_store: Any) -> ResultFrame:
     from .physical.union_all import windowed
 
+    read_total = grand_total or query.needs_total
     if strategy is None:
         from .physical.capabilities import level_tables
         from .physical.level_tables import store_for
 
-        query = _checked(query, relation.schema())
+        query = fitted(query, relation.schema())
         backend = relation._find_backend()
         if level_store is None and level_tables(backend):
             level_store = store_for(backend)
         if level_store is not None:
             if query.window.parent is not None:
-                table, col_data = level_store.children(query, relation, grand_total, build_table=_need_arrow)
+                table, col_data = level_store.children(query, relation, read_total, build_table=_need_arrow)
             else:
                 table, col_data = level_store.read(
-                    query, relation, grand_total, prune_total=prune_total, build_table=_need_arrow
+                    query, relation, read_total, prune_total=prune_total, build_table=_need_arrow
                 )
             return _frame([table], query, grand_total, col_data=col_data, build_table=_need_arrow)
         if query.window.parent is not None:
@@ -348,12 +350,12 @@ def _execute_resolved(query: PivotQuery, relation: Any, strategy: Optional[str],
         if query.columns:
             from .physical.long_form import read
 
-            return _frame([read(query, relation, grand_total, prune_total=prune_total)], query, grand_total)
+            return _frame([read(query, relation, read_total, prune_total=prune_total)], query, grand_total)
 
     if query.window.parent is not None:
         return _children_reference(query, relation, strategy, grand_total)
     tree = _tree(query, lambda _: relation, strategy)
-    statements = _statements(tree, windowed(tree, query.window, grand_total=grand_total), query, grand_total)
+    statements = _statements(tree, windowed(tree, query.window, grand_total=read_total), query, read_total)
     return _frame([materialize(s) for s in statements], query, grand_total)
 
 
@@ -386,15 +388,23 @@ def _children_reference(query: PivotQuery, relation: Any, strategy: Optional[str
     end = None if query.window.limit is None else query.window.offset + query.window.limit
     window = hits[query.window.offset:end]
     grand = [i for i, d in enumerate(depths) if d == 0]
-    return ResultFrame(
+    return _answer(query, ResultFrame(
         table=table.take(pa.array(window, type=pa.int64())),
         rows=tuple(query.rows),
         measures=tuple(query.value_columns()),
         fingerprint=fingerprint(query),
         window=(query.window.offset, query.window.limit),
         total=len(hits),
-        grand_total=table.take(pa.array(grand, type=pa.int64())) if grand_total else None,
-    )
+        grand_total=table.take(pa.array(grand, type=pa.int64())),
+    ), grand_total)
+
+
+def _answer(query: PivotQuery, frame: ResultFrame, grand_total: bool) -> ResultFrame:
+    """The frame of a read as its caller sees it: values as shares (REQ-AGG-011), and the grand total if asked for."""
+    from .shares import in_shares
+
+    shown = in_shares(query, frame)
+    return shown if grand_total else replace(shown, grand_total=None, _gt_data=None)
 
 
 def _same_member(value: Any, member: Any) -> bool:
@@ -424,8 +434,9 @@ async def execute_async(query: PivotQuery, resolve: Resolver, *, strategy: Optio
             query, resolve, strategy=strategy, grand_total=grand_total, prune_total=prune_total))
         return result
 
+    read_total = grand_total or query.needs_total
     tree = _tree(query, resolve, strategy)  # resolve + verify on the caller's context
-    statements = _statements(tree, windowed(tree, query.window, grand_total=grand_total), query, grand_total)
+    statements = _statements(tree, windowed(tree, query.window, grand_total=read_total), query, read_total)
     loop = asyncio.get_running_loop()
     return _frame([await run_in_executor_scoped(loop, None, materialize, s) for s in statements], query, grand_total)
 
@@ -463,17 +474,17 @@ def _frame(
         body, total = results[0], int(results[1].as_py())
         grand = results[2] if len(results) > 2 else grand
         body_data, gt_data = None, None
-    return ResultFrame(
+    return _answer(query, ResultFrame(
         table=body,
         rows=tuple(query.rows),
         measures=tuple(query.value_columns()),
         fingerprint=fingerprint(query),
         window=window,
         total=total,
-        grand_total=grand if grand_total else None,
+        grand_total=grand,
         _data=body_data,
-        _gt_data=gt_data if grand_total else None,
-    )
+        _gt_data=gt_data,
+    ), grand_total)
 
 
 class CatalogTooLarge(RequestRejected):
@@ -497,7 +508,7 @@ def column_members(query: PivotQuery, resolve: Resolver, *, limit: Optional[int]
     from .physical.level_tables import store_for as level_store_for
 
     relation = source_relation(resolve, query.dataset)
-    query = _checked(query, relation.schema())
+    query = fitted(query, relation.schema())
     if not query.columns:
         return ()
     backend = relation._find_backend()
@@ -536,7 +547,7 @@ def _column_members(query: PivotQuery, resolve: Resolver, *, limit: Optional[int
 
     relation = source_relation(resolve, query.dataset)
     schema = relation.schema()
-    query = _checked(query, schema)
+    query = fitted(query, schema)
     if not query.columns:
         return ()
     axis = query.unpivot
@@ -602,7 +613,7 @@ def detail(query: DetailQuery, resolve: Resolver) -> Tuple[Any, int]:
 
     relation = source_relation(resolve, query.dataset)
     schema = relation.schema()
-    query = _checked(query, schema)
+    query = fitted(query, schema)
     page, count = lower_detail(query, relation)
     verify_scoped(page)
     verify_scoped(count)
@@ -615,15 +626,23 @@ def records(query: DetailQuery, resolve: Resolver) -> Any:
     from .physical.detail import lower_records
 
     relation = source_relation(resolve, query.dataset)
-    query = _checked(query, relation.schema())
+    query = fitted(query, relation.schema())
     out = lower_records(query, relation)
     verify_scoped(out)
     return out
 
 
-def record_predicates(query: DetailQuery, schema: Any) -> Tuple[Any, ...]:
-    """The row filters :func:`records` applies, fitted to ``schema``."""
-    return tuple(_checked(query, schema).filters)
+def pivot_records(query: PivotQuery, resolve: Resolver) -> Any:
+    """The (unmaterialized) relation of the records that a pivot's groups are made of, for a consumer that
+    groups them itself (live views): the row filters, then the measure filters (REQ-TOT-001, REQ-TOT-007)."""
+    from .logical import plan
+    from .physical.union_all import _eligible, filtered
+
+    relation = source_relation(resolve, query.dataset)
+    query = fitted(query, relation.schema())
+    out = _eligible(filtered(relation, query), plan(query))
+    verify_scoped(out)
+    return out
 
 
 def record_predicate(relation: Any, f: Any) -> Any:
@@ -646,7 +665,7 @@ def distinct_values(query: DistinctQuery, resolve: Resolver) -> Tuple[List[Any],
 
     relation = source_relation(resolve, query.dataset)
     schema = relation.schema()
-    query = _checked(query, schema)
+    query = fitted(query, schema)
     page, count = lower_distinct(query, relation)
     verify_scoped(page)
     verify_scoped(count)

@@ -37,7 +37,6 @@ import { useColumnVirtualizer } from '../hooks/useColumnVirtualizer';
 import { formatDisplayLabel, formatValue, getAllLeafIdsFromColumn, isGroupColumn, resolveColumnDecimalPlaces, stripAggLabelSuffix } from '../utils/helpers';
 import { useColumnDefs } from '../hooks/useColumnDefs';
 import { findSortSpecifier, isAbsoluteSortSpecifier, normalizeSortingState, resolveColumnSortOptions, updateSortingForColumn } from '../utils/sorting';
-import { useLiveTableRows } from '../runtime/useLiveTableRows';
 import { useLiveChartClock, useLiveChartPaneData } from '../runtime/useLiveCharts';
 import { useRuntimeChartModels } from '../runtime/useRuntimeChartModels';
 import { useRuntimeColumnAutoSizing } from '../runtime/useRuntimeColumnAutoSizing';
@@ -789,7 +788,7 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
     });
   }, [stage.columns, stage.serverSide]);
   stage.parentRef = useRef(null);
-  // Set once the live subscription store exists; keeps frozen/paused rows held across viewport fetches.
+  // Set once the live subscription store exists: the figures to show for the rows that a viewport fetch brings.
   stage.liveRowOverlayRef = useRef(null);
   stage.expansionScrollRestoreRef = useRef(null);
   stage.expansionScrollRestoreRafRef = useRef(null);
@@ -993,8 +992,11 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
       stage.latestLayoutSentManifestRef.current = stage.pivotLayoutOrder;
       stage.layoutScopeCacheKeyRef.current = stage.serverSideCacheKey;
       if (scopeChanged) stage.layoutRevisionRef.current = null;
-      // A manifest sent again after `layout_required` may return its known revision.
-      if (fields.layoutManifest !== undefined && stage.layoutAcknowledgedManifestRef.current !== '__layout_retry__') {
+      // An order that the server has confirmed for this view keeps its revision when it is sent again,
+      // and a manifest sent again after `layout_required` may return its known revision.
+      const confirmed = !scopeChanged
+        && stage.layoutAcknowledgedManifestRef.current === fields.layoutManifest?.join('\u001f');
+      if (fields.layoutManifest !== undefined && !confirmed && stage.layoutAcknowledgedManifestRef.current !== '__layout_retry__') {
         stage.layoutAcknowledgedManifestRef.current = '__layout_pending__';
       }
     }
@@ -1024,6 +1026,7 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
     patchRowsByKey: stage.patchRowsByKey,
     grandTotalRow: stage.grandTotalRow,
     loadedRows: stage.loadedRows,
+    screenRows: stage.screenRows,
     requestUrgentColumnViewport: stage.requestUrgentColumnViewport,
     requestVisibleViewportRefresh: stage.requestVisibleViewportRefresh,
     refreshLoadedRows: stage.refreshLoadedRows,
@@ -1069,24 +1072,31 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
   }));
   stage.requestUrgentColumnViewportRef.current = stage.requestUrgentColumnViewport;
   const liveSubscriptionCallbacks = useMemo(() => ({
-    onPatchRows: (patchesByRowKey, sourceRevision, visibleRowKeys) => {
+    onPatchRows: patchesByRowKey => {
       if (typeof stage.patchRowsByKey === 'function') {
-        stage.patchRowsByKey(patchesByRowKey, sourceRevision, visibleRowKeys, undefined,
+        stage.patchRowsByKey(patchesByRowKey,
           stage.clientRuntimeActive ? stage.liveSubscriptionStore?.getRowKey.bind(stage.liveSubscriptionStore) : undefined);
       }
     },
+    // Under column fields a new row may come with a new column.
+    onReadRows: () => typeof stage.requestVisibleViewportRefresh === 'function'
+      && stage.requestVisibleViewportRefresh(undefined, undefined, { withSchema: (stage.colFields || []).length > 0 }),
     onTriggerViewportRefresh: () => {
       if (typeof stage.requestVisibleViewportRefresh === 'function') {
         stage.requestVisibleViewportRefresh();
       }
     },
-  }), [stage.patchRowsByKey, stage.requestVisibleViewportRefresh]);
+  }), [stage.patchRowsByKey, stage.requestVisibleViewportRefresh, stage.colFields]);
+  const liveState = useMemo(() => stage.buildRuntimeRequestStateOverride(), [stage.buildRuntimeRequestStateOverride]);
+  const liveScreen = useMemo(() => stage.screenRows && { ...stage.screenRows, rowCount: stage.rowCount },
+    [stage.screenRows, stage.rowCount]);
   const liveTransitionInFlight = Boolean(
     stage.structuralInFlight
     || (stage.pendingExpansionRef && stage.pendingExpansionRef.current)
     || (stage.structuralPendingVersionRef && stage.structuralPendingVersionRef.current)
   );
   stage.liveSubscriptionStore = useViewportSubscriptionStore({
+    pivotId: stage.id,
     streamingConfig: stage.streamingConfig,
     diffConfig: stage.diffConfig,
     streamUpdates: stage.streamUpdates,
@@ -1109,10 +1119,14 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
       expanded: stage.expanded || {},
       viewportStart: stage.latestViewportRef?.current?.start ?? 0,
       viewportEnd: stage.latestViewportRef?.current?.end ?? 100,
+      state: liveState,
+      layoutMode: stage.layoutMode,
+      screen: stage.serverSide && !stage.clientRuntimeActive ? liveScreen : undefined,
     },
     callbacks: liveSubscriptionCallbacks,
   });
-  stage.liveRowOverlayRef.current = stage.liveSubscriptionStore ? stage.liveSubscriptionStore.overlayHeldRow : null;
+  stage.liveRowOverlayRef.current = stage.liveSubscriptionStore ? stage.liveSubscriptionStore.overlayGridRow : null;
+  stage.noteLiveReadRef.current = stage.liveSubscriptionStore ? stage.liveSubscriptionStore.noteRead : null;
   ({ retryRuntimeData: stage.retryRuntimeData, runtimeDataError: stage.runtimeDataError } = useRuntimeDataRetry({
     runtimeDataError: stage.runtimeDataError,
     setRuntimeDataError: stage.setRuntimeDataError,
@@ -1131,7 +1145,6 @@ export function useViewportRuntimeStage(input, transport, rowEvents?: PivotRowOp
       stage.requestVisibleViewportRefresh();
     }, 0);
   }, [stage.requestVisibleViewportRefresh, stage.serverSide]);
-  useLiveTableRows(stage.liveSubscriptionStore, stage.serverSide, stage.scheduleSilentViewportRefresh);
   useEffect(() => () => {
     if (stage.deferredViewportRefreshTimeoutRef.current !== null) {
       clearTimeout(stage.deferredViewportRefreshTimeoutRef.current);

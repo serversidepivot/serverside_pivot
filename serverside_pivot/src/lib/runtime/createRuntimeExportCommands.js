@@ -7,8 +7,8 @@ const exportFailureReasons = {
   PIVOT_EXPORT_MAX_ROWS: 'Export limit exceeded (row count). Narrow the selection and export again.',
   PIVOT_EXPORT_MAX_BYTES: 'Export limit exceeded (file size). Narrow the selection and export again.',
   export_too_many_columns: 'This pivot has too many columns to export. Filter the field in columns, or move it to rows, then export again.',
-  export_unsupported_calculation: 'Formulas and calculated values, such as a percentage of the total, cannot be exported yet. Remove them, then export again.',
-  export_unsupported_layout: 'This layout cannot be exported in full. If the value fields are on rows or in a report, use the standard pivot layout, then export again.',
+  export_unsupported_calculation: 'Formulas cannot be exported yet. Remove them, then export again.',
+  export_unsupported_layout: 'This layout cannot be exported in full. If the value fields are on rows, use the standard pivot layout, then export again.',
   export_layout_changed: 'The pivot changed during the export. Export again.',
 };
 /** The same request can only succeed again for these. @type {any} */

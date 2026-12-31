@@ -14,7 +14,8 @@ import time
 import threading
 import weakref
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Optional, Set
+from functools import partial
+from typing import Any, Callable, Dict, Iterable, Optional, Set
 
 try:
     import dash
@@ -38,45 +39,62 @@ from .contracts import (
     build_runtime_response,
     normalize_runtime_request,
 )
-from .dataset_authorization import (
-    RuntimeDatasetAuthorizationError,
-    RuntimeDatasetAuthorizer,
-)
+from .dash_layout import id_covers, normalize_id as _normalize_id
+from .dataset_authorization import RuntimeDatasetAuthorizationError, RuntimeDatasetAuthorizer
+from .development_access import DevelopmentAccess, NoTableGiven, development_access, named_tables
 from .distributed import (
     DistributedRuntimeConfigurationError,
     DistributedRuntimeSettings,
 )
 from .payload_store import RuntimePayloadStore, runtime_payload_store_from_env
 from .service import PivotRuntimeService
+from ..core.rejection import RequestRejected
+from ..lifecycle import close_all, close_dropped
 from ..resource_governor import (
     ResourceExhaustedError, ResourceKind, SYSTEM_ACCOUNT, WorkloadAccount,
     account_for_principal, current_workload_account, get_worker_resource_governor,
 )
 from ..production_security import resolve_runtime_environment
-from ..security_events import log_authorization_denied
+from ..security_events import log_authorization_denied, principal_subject
 
 
 _PAYLOAD_SESSION_SUBJECT_KEY = "_serverside_pivot_payload_subject"
 _DASH_RESOURCE_LOCK = threading.RLock()
 
 
-class _DashExportRegistration:
-    """Keep a pivot's service and authorization together for its whole lifetime."""
+class _DashPivotRegistration:
+    """Keep a pivot's service and authorization together for its whole lifetime: for exports and live updates, which
+    reach the server beside its Dash callback.
 
-    def __init__(self, key, service_getter, dataset_authorizer, principal_getter):
+    ``development_access`` is the rule of a pivot that is registered for development, without a dataset policy."""
+
+    def __init__(self, key, pivot_id, service_getter, dataset_authorizer, principal_getter, development_access):
         self.key = key
+        self.pivot_id = pivot_id
         self.service_getter = service_getter
         self.dataset_authorizer = dataset_authorizer
         self.principal_getter = principal_getter
+        self.development_access = development_access
         self._lock = threading.RLock()
         self._gateway = None
         self._closed = False
+
+    def covers(self, pivot_id):
+        """True for this pivot's id, and for one that fits its pattern, such as ``{"type": "pivot", "index": MATCH}``."""
+        return id_covers(self.pivot_id, pivot_id)
+
+    def authorize(self, table, operation):
+        """Who sends the current request, and the rows of ``table`` that this pivot answers them with."""
+        return _resolve_dash_principal(
+            dataset_authorizer=self.dataset_authorizer, principal_getter=self.principal_getter,
+            table=table, operation=operation, development_access=self.development_access,
+        )
 
     def gateway(self, app):
         with self._lock:
             if self._gateway is None:
                 if self._closed:
-                    raise RuntimeError("Dash export registration is closed.")
+                    raise RuntimeError("Dash pivot registration is closed.")
                 from .http_transport import RuntimeHttpGateway
                 service = self.service_getter()
                 with _DASH_RESOURCE_LOCK:
@@ -85,7 +103,7 @@ class _DashExportRegistration:
                 self._gateway = RuntimeHttpGateway(
                     self.service_getter, payload_store=store,
                     payload_url_prefix="/_serverside_pivot/payload",
-                    dataset_authorizer=self.dataset_authorizer,
+                    dataset_authorizer=self.dataset_authorizer or self.development_access,
                     export_payload_metadata={"dashRegistration": self.key},
                 )
             return self._gateway
@@ -97,12 +115,22 @@ class _DashExportRegistration:
                 self._gateway.close()
 
 
-def _close_dash_export_registrations(registrations):
-    for registration in tuple(registrations.values()):
-        registration.close()
+class _DashRegistrations(dict):
+    """The pivots of one Dash app, by their key."""
+
+    def close(self):
+        close_all(*self.values())
 
 
-def _register_dash_export_shutdown(cleanup):
+def _close_dash_app(dropped):
+    """Called by the host, or when the process ends: the work of the app has stopped when this returns. ``dropped`` is
+    what would close it once nobody holds the app any more."""
+    app = dropped.detach()
+    if app is not None:
+        close_all(*app[2])
+
+
+def _register_dash_shutdown(cleanup):
     # ThreadPoolExecutor joins workers before ordinary atexit callbacks. Use
     # the same pre-join facility when Python provides it, so cancellation can
     # unblock those workers. Other runtimes require explicit host close while
@@ -113,30 +141,21 @@ def _register_dash_export_shutdown(cleanup):
     atexit.register(cleanup)
 
 
-def _dash_export_registrations(app):
+def _dash_registrations(app):
     with _DASH_RESOURCE_LOCK:
-        registrations = getattr(app, "_pivot_runtime_export_registrations", None)
+        registrations = getattr(app, "_pivot_runtime_registrations", None)
         if registrations is None:
-            registrations = {}
-            setattr(app, "_pivot_runtime_export_registrations", registrations)
+            registrations = _DashRegistrations()
+            setattr(app, "_pivot_runtime_registrations", registrations)
             # Flask teardown runs per request, not at application shutdown.
             # Hosts can invoke this callable on graceful shutdown. Normal
             # interpreter exit and collection of the Dash app also close work.
-            cleanup = weakref.finalize(app, _close_dash_export_registrations, registrations)
-            cleanup.atexit = False
+            dropped = weakref.finalize(app, close_dropped, registrations)
+            dropped.atexit = False
+            cleanup = partial(_close_dash_app, dropped)
             setattr(app, "_pivot_runtime_close_export_jobs", cleanup)
-            _register_dash_export_shutdown(cleanup)
+            _register_dash_shutdown(cleanup)
         return registrations
-
-
-def _normalize_id(value: Any) -> str:
-    """Create a stable string key for string/dict Dash ids."""
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return str(value)
-    try:
-        return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
-    except TypeError:  # pragma: no cover - defensive fallback
-        return repr(value)
 
 
 def _get_callback_registry(app: Any) -> Set[str]:
@@ -279,18 +298,19 @@ async def _resolve_dash_principal(
     principal_getter: Optional[Callable[[Any], Any]],
     table: str,
     operation: str,
-    require_authorization: bool,
+    development_access: Optional[DevelopmentAccess] = None,
 ) -> _DashRuntimeAuthorization:
     """Resolve the host principal and enforce a server-owned Dash dataset policy.
 
     Dash callback values are browser-controlled, so neither a component table
-    prop nor an anonymous Flask request can grant access. Development apps may
-    deliberately omit both hooks for backwards compatibility; production
-    registration sets ``require_authorization`` and therefore fails closed.
+    prop nor an anonymous Flask request can grant access. A pivot that is
+    registered for development omits both hooks and answers under its
+    ``development_access``; without one, as in production, it fails closed.
     """
     if dataset_authorizer is None and principal_getter is None:
-        if not require_authorization:
-            return _DashRuntimeAuthorization(principal=None, row_scope=None)
+        if development_access is not None:
+            return _DashRuntimeAuthorization(
+                principal=None, row_scope=development_access.authorize(principal=None, table=table, operation=operation))
         log_authorization_denied(
             principal=None,
             table=table,
@@ -338,6 +358,11 @@ async def _resolve_dash_principal(
     return _DashRuntimeAuthorization(principal=principal, row_scope=row_scope)
 
 
+def _refusal(exc: RuntimeDatasetAuthorizationError) -> str:
+    """What the browser is told. A pivot that has no table tells its developer how to give it one."""
+    return str(exc) if isinstance(exc, NoTableGiven) else "Dataset access is not authorized."
+
+
 def _runtime_dataset_operation(kind: str) -> str:
     if kind == "export":
         return "export"
@@ -347,10 +372,7 @@ def _runtime_dataset_operation(kind: str) -> str:
 
 
 def _principal_session_id(principal: Any) -> Optional[str]:
-    if principal is None:
-        return None
-    identifier = str(getattr(principal, "id", "") or "").strip()
-    return f"principal:{identifier or 'authenticated'}"
+    return None if principal is None else f"principal:{principal_subject(principal)}"
 
 
 def _normalize_request_layout_mode(value: Any) -> str:
@@ -632,6 +654,25 @@ def resolve_dash_authorization_requirement(
     return True
 
 
+def _development_access_of(
+    app: Any,
+    pivot_id: Any,
+    tables: Optional[Iterable[str]],
+    *,
+    dataset_authorizer: Optional[RuntimeDatasetAuthorizer],
+    principal_getter: Optional[Callable[[Any], Any]],
+    require_authorization: bool,
+) -> Optional[DevelopmentAccess]:
+    """The development rule of a pivot, with ``tables`` among those that it answers for. A pivot has one when
+    its registration is for development and gives it neither a dataset policy nor a principal resolver.
+
+    Every registration names its ``tables`` one by one, whichever rule its pivot has."""
+    tables = named_tables(tables)
+    if require_authorization or dataset_authorizer is not None or principal_getter is not None:
+        return None
+    return development_access(app, pivot_id, tables)
+
+
 def _get_runtime_payload_store(app: Any) -> RuntimePayloadStore:
     with _DASH_RESOURCE_LOCK:
         return _get_runtime_payload_store_locked(app)
@@ -675,12 +716,23 @@ def _ensure_dash_payload_session_support(app: Any) -> None:
     app.server.secret_key = secrets.token_urlsafe(32)
 
 
+def _dash_payload_subject_of_request() -> Optional[str]:
+    """The subject that the browser sent in its signed session with the current request, and None without one.
+
+    The rows of an answer are kept for the payload route with this subject only: the browser that sent it fetches
+    with it. A request that came without it gets its rows in the answer itself."""
+    from flask import session
+
+    subject = session.get(_PAYLOAD_SESSION_SUBJECT_KEY)
+    return subject if isinstance(subject, str) and subject else None
+
+
 def _dash_payload_subject() -> str:
     """Return the opaque, signed-session subject for the current Dash browser."""
     from flask import session
 
-    subject = session.get(_PAYLOAD_SESSION_SUBJECT_KEY)
-    if isinstance(subject, str) and subject:
+    subject = _dash_payload_subject_of_request()
+    if subject is not None:
         return subject
     subject = secrets.token_urlsafe(32)
     session[_PAYLOAD_SESSION_SUBJECT_KEY] = subject
@@ -691,6 +743,19 @@ def _register_runtime_payload_endpoint(app: Any) -> None:
     _ensure_dash_payload_session_support(app)
     if "_serverside_pivot_runtime_payload" in getattr(app.server, "view_functions", {}):
         return
+
+    @app.server.after_request
+    def _serverside_pivot_payload_subject_with_page(response):
+        """A browser receives its payload subject with the page, and with the layout and the list of callbacks that
+        the page loads first: every pivot of the page sends its first request with the same subject."""
+        from flask import request as flask_request
+
+        prefix = app.config.routes_pathname_prefix
+        if response.status_code == 200 and flask_request.endpoint in (
+            prefix, f"{prefix}<path:path>", f"{prefix}_dash-layout", f"{prefix}_dash-dependencies",
+        ):
+            _dash_payload_subject()
+        return response
 
     @app.server.route("/_serverside_pivot/payload/<token>", methods=["GET"], endpoint="_serverside_pivot_runtime_payload")
     def _serverside_pivot_runtime_payload(token: str):
@@ -715,21 +780,13 @@ def _register_runtime_payload_endpoint(app: Any) -> None:
             return Response("payload expired or not found", status=404, content_type="text/plain")
 
         if metadata.get("dashSessionSubject") is not None:
-            from flask import request as flask_request
-            registration = getattr(app, "_pivot_runtime_export_registrations", {}).get(metadata.get("dashRegistration"))
-            principal_getter = registration.principal_getter if registration is not None else None
-            authorizer = registration.dataset_authorizer if registration is not None else None
-            if principal_getter is None or authorizer is None:
-                return Response("payload expired or not found", status=404, content_type="text/plain")
+            registration = getattr(app, "_pivot_runtime_registrations", {}).get(metadata.get("dashRegistration"))
             try:
-                principal = principal_getter(flask_request)
-                if inspect.isawaitable(principal):
-                    principal = run_awaitable_sync(principal)
-                authorizer.authorize(principal=principal, table=metadata.get("table"), operation="export")
-                if (str(getattr(principal, "id", "")) != metadata.get("subject")
-                        or (account_for_principal(principal).tenant_id or "system") != metadata.get("accountingAccountId")):
-                    raise RuntimeDatasetAuthorizationError("Export payload owner mismatch.")
+                authorization = run_awaitable_sync(registration.authorize(metadata.get("table"), "export"))
+                allowed = registration.gateway(app).may_receive(item, authorization.principal)
             except Exception:
+                allowed = False
+            if not allowed:
                 return Response("payload expired or not found", status=404, content_type="text/plain")
 
         owner = metadata.get("_accountingTenant")
@@ -790,6 +847,14 @@ def _register_runtime_payload_endpoint(app: Any) -> None:
         return response
 
 
+def _registration_of(app: Any, pivot_id: Any) -> Optional[_DashPivotRegistration]:
+    """The pivot that sent a live request. It names itself; the only pivot of an application need not."""
+    registrations = tuple(_dash_registrations(app).values())
+    if pivot_id is None:
+        return registrations[0] if len(registrations) == 1 else None
+    return next((registration for registration in registrations if registration.covers(pivot_id)), None)
+
+
 def _register_runtime_subscription_endpoint(app: Any) -> None:
     """Mount the same-origin Dash subscription & baseline fast-lane route.
 
@@ -808,7 +873,7 @@ def _register_runtime_subscription_endpoint(app: Any) -> None:
     )
     def _serverside_pivot_runtime_subscription():
         from flask import Response, request as flask_request
-        from ..diff.snapshot_provider import SnapshotAuthorizationError, SnapshotExpiredError
+        from .subscription_service import subscription_failure
 
         body = flask_request.get_json(silent=True)
         if not isinstance(body, dict):
@@ -818,24 +883,16 @@ def _register_runtime_subscription_endpoint(app: Any) -> None:
                 content_type="application/json",
             )
 
-        registrations = _dash_export_registrations(app)
-        if not registrations:
+        registration = _registration_of(app, body.get("pivotId"))
+        if registration is None:
             return Response(
-                json.dumps({"type": "ERROR", "code": "no_registered_runtime"}),
+                json.dumps({"type": "ERROR", "code": "unknown_pivot",
+                            "message": "No pivot of this application is registered under this pivotId. Send the id "
+                                       "of the pivot component as pivotId; the only pivot of an application needs "
+                                       "none."}),
                 status=404,
                 content_type="application/json",
             )
-
-        pivot_id_hint = body.get("pivotId")
-        registration = None
-        if pivot_id_hint is not None:
-            target_prefix = f"pivot::{_normalize_id(pivot_id_hint)}::"
-            for reg_key, reg in registrations.items():
-                if reg_key.startswith(target_prefix):
-                    registration = reg
-                    break
-        if registration is None:
-            registration = next(iter(registrations.values()))
 
         table = str(body.get("table") or "").strip()
         action = str(body.get("action") or "poll").strip().lower()
@@ -856,26 +913,10 @@ def _register_runtime_subscription_endpoint(app: Any) -> None:
                 content_type="application/json",
             )
 
-        # Reject mutations over the read-only Dash fast-lane unless explicitly authorized.
-        if action == "push_changes":
-            return Response(
-                json.dumps({"type": "AUTH_REVOKED", "code": "mutation_not_allowed_on_fastlane"}),
-                status=403,
-                content_type="application/json",
-            )
-
         principal = None
         row_scope = None
         try:
-            auth_result = run_awaitable_sync(
-                _resolve_dash_principal(
-                    dataset_authorizer=registration.dataset_authorizer,
-                    principal_getter=registration.principal_getter,
-                    table=table,
-                    operation="read",
-                    require_authorization=resolve_dash_authorization_requirement(),
-                )
-            )
+            auth_result = run_awaitable_sync(registration.authorize(table, "read"))
             principal = auth_result.principal
             row_scope = auth_result.row_scope
             result = sub_service.handle_command(
@@ -892,37 +933,14 @@ def _register_runtime_subscription_endpoint(app: Any) -> None:
                 content_type="application/json",
                 headers={"Cache-Control": "no-store"},
             )
-        except (RuntimeDatasetAuthorizationError, SnapshotAuthorizationError):
-            return Response(
-                json.dumps({"type": "AUTH_REVOKED", "code": "authorization_denied"}),
-                status=403,
-                content_type="application/json",
-            )
-        except SnapshotExpiredError:
-            return Response(
-                json.dumps({"type": "ERROR", "code": SnapshotExpiredError.code}),
-                status=410,
-                content_type="application/json",
-            )
-        except ResourceExhaustedError:
-            return Response(
-                json.dumps({"type": "ERROR", "code": ResourceExhaustedError.code}),
-                status=503,
-                content_type="application/json",
-            )
-        except ValueError as exc:
-            return Response(
-                json.dumps({"type": "ERROR", "code": "invalid_subscription_request", "message": str(exc)}),
-                status=422,
-                content_type="application/json",
-            )
-        except Exception as exc:
-            logging.getLogger(__name__).exception("Unhandled error in /_serverside_pivot/subscription")
-            return Response(
-                json.dumps({"type": "ERROR", "code": "subscription_internal_error", "message": str(exc)}),
-                status=500,
-                content_type="application/json",
-            )
+        except Exception as exc:  # noqa: BLE001 - every failure has to reach the browser as JSON
+            failure = subscription_failure(exc)
+            if failure is None:
+                logging.getLogger(__name__).exception("Unhandled error in /_serverside_pivot/subscription")
+                failure = 500, {"type": "ERROR", "code": "subscription_internal_error",
+                                "message": "The live update failed on the server."}
+            status, content = failure
+            return Response(json.dumps(content), status=status, content_type="application/json")
 
 
 def _externalize_data_payload_if_needed(
@@ -931,10 +949,10 @@ def _externalize_data_payload_if_needed(
     *,
     request_id: Optional[str],
     context: PivotRequestContext,
-    payload_subject: str,
+    payload_subject: Optional[str],
     profile_sink: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    if not _runtime_payload_refs_enabled() or not isinstance(payload, dict):
+    if not payload_subject or not _runtime_payload_refs_enabled() or not isinstance(payload, dict):
         return payload
     rows = payload.get("data")
     if not isinstance(rows, list) or not rows:
@@ -1080,13 +1098,18 @@ def _externalize_export_payload(
 
 @dataclass
 class DashPivotInstanceConfig:
-    """IDs that define one pivot instance wiring in a Dash app."""
+    """IDs that define one pivot instance wiring in a Dash app.
+
+    ``tables`` names tables that the pivot answers for when it is registered for development, without a dataset
+    policy, beside the ``table`` of its component in the layout of the application.
+    """
 
     pivot_id: Any
     drill_store_id: Optional[Any] = None
     drill_modal_id: Optional[Any] = None
     drill_table_id: Optional[Any] = None
     close_drill_id: Optional[Any] = None
+    tables: Optional[Iterable[str]] = None
 
 
 def register_dash_pivot_transport_callback(
@@ -1100,9 +1123,13 @@ def register_dash_pivot_transport_callback(
     dataset_authorizer: Optional[RuntimeDatasetAuthorizer] = None,
     principal_getter: Optional[Callable[[Any], Any]] = None,
     require_dataset_authorization: Optional[bool] = None,
+    tables: Optional[Iterable[str]] = None,
 ) -> bool:
     """
     Register the main Dash -> runtime transport callback for one pivot component.
+
+    ``tables`` names tables that the pivot answers for when it is registered for development, without a dataset
+    policy, beside the ``table`` of its component in the layout of the application.
 
     Returns True when the callback is newly registered, False when it already existed.
     """
@@ -1119,10 +1146,14 @@ def register_dash_pivot_transport_callback(
     _require_dash()
     _register_runtime_payload_endpoint(app)
     _register_runtime_subscription_endpoint(app)
-    export_registration = _DashExportRegistration(
-        callback_key, runtime_service_getter, dataset_authorizer, principal_getter,
+    registration = _DashPivotRegistration(
+        callback_key, pivot_id, runtime_service_getter, dataset_authorizer, principal_getter,
+        _development_access_of(
+            app, pivot_id, tables, dataset_authorizer=dataset_authorizer, principal_getter=principal_getter,
+            require_authorization=require_dataset_authorization,
+        ),
     )
-    _dash_export_registrations(app)[callback_key] = export_registration
+    _dash_registrations(app)[callback_key] = registration
 
     outputs = [Output(pivot_id, "runtimeResponse")]
     if include_drill_store:
@@ -1190,6 +1221,10 @@ def register_dash_pivot_transport_callback(
     ):
         """Main transport adapter callback for one pivot instance."""
         callback_started_at = time.perf_counter()
+        # Rows are kept for the payload route only with the subject that came with the request. A file is always
+        # fetched from that route: a browser that sent no subject receives one with the answer, and its file is kept
+        # with it.
+        payload_subject_of_request = _dash_payload_subject_of_request()
         payload_subject = _dash_payload_subject()
         ctx = dash.callback_context
         triggered_props = _get_triggered_props(ctx)
@@ -1268,24 +1303,20 @@ def register_dash_pivot_transport_callback(
         if request_kind == "export" and request_payload.get("action") in {"start", "status", "cancel"}:
             resolved_table = table_name or transport_request.get("table") or request_payload.get("table")
             try:
-                authorization = await _resolve_dash_principal(
-                    dataset_authorizer=dataset_authorizer, principal_getter=principal_getter,
-                    table=resolved_table, operation="export",
-                    require_authorization=require_dataset_authorization,
-                )
+                authorization = await registration.authorize(resolved_table, "export")
                 envelope = dict(runtime_request) if isinstance(runtime_request, dict) else {}
                 envelope["table"] = resolved_table
                 envelope["payload"] = request_payload
-                export_gateway = export_registration.gateway(app)
+                export_gateway = registration.gateway(app)
                 response = await export_gateway.process(
                     envelope, principal=authorization.principal,
                     payload_session_subject=payload_subject,
                 )
                 return _response_tuple(response)
-            except RuntimeDatasetAuthorizationError:
+            except RuntimeDatasetAuthorizationError as exc:
                 return _response_tuple(_build_runtime_response(
                     kind="export", request_id=request_id, status="error", payload={},
-                    table=resolved_table, message="Dataset access is not authorized.",
+                    table=resolved_table, message=_refusal(exc),
                 ))
             except RuntimeContractError as exc:
                 return _response_tuple(_build_runtime_response(
@@ -1342,14 +1373,8 @@ def register_dash_pivot_transport_callback(
             _debug_print(debug, "[filter-request]", {"columnId": column_id, "table": resolved_table, "search": search, "offset": offset, "limit": limit})
 
             try:
-                authorization = await _resolve_dash_principal(
-                    dataset_authorizer=dataset_authorizer,
-                    principal_getter=principal_getter,
-                    table=resolved_table,
-                    operation="read",
-                    require_authorization=require_dataset_authorization,
-                )
-            except RuntimeDatasetAuthorizationError:
+                authorization = await registration.authorize(resolved_table, "read")
+            except RuntimeDatasetAuthorizationError as exc:
                 callback_finished_at = time.perf_counter()
                 return _response_tuple(
                     _build_runtime_response(
@@ -1358,7 +1383,7 @@ def register_dash_pivot_transport_callback(
                         status="error",
                         payload={"columnId": column_id, "options": []},
                         table=resolved_table,
-                        message="Dataset access is not authorized.",
+                        message=_refusal(exc),
                         profile={
                             "callback": {
                                 "totalMs": round((callback_finished_at - callback_started_at) * 1000, 3),
@@ -1429,13 +1454,25 @@ def register_dash_pivot_transport_callback(
                 pagination={"pageIndex": offset // limit if limit else 0, "pageSize": limit, "offset": offset, "search": search},
                 global_filter=column_id,
             )
-            response = await _await_if_needed(
-                adapter.handle_request(
-                    request,
-                    user=authorization.principal,
-                    row_scope=row_scope,
+            try:
+                response = await _await_if_needed(
+                    adapter.handle_request(
+                        request,
+                        user=authorization.principal,
+                        row_scope=row_scope,
+                    )
                 )
-            )
+            except RequestRejected as exc:
+                return _response_tuple(
+                    _build_runtime_response(
+                        kind="filter_options",
+                        request_id=request_id,
+                        status="error",
+                        payload={"columnId": column_id, "options": []},
+                        table=resolved_table,
+                        message=exc.code,
+                    )
+                )
             next_filter_options = [d.get("value") for d in (response.data or [])]
             pagination = response.pagination if isinstance(response.pagination, dict) else {}
             total_options = pagination.get("totalRows", len(next_filter_options))
@@ -1505,14 +1542,8 @@ def register_dash_pivot_transport_callback(
             )
 
         try:
-            authorization = await _resolve_dash_principal(
-                dataset_authorizer=dataset_authorizer,
-                principal_getter=principal_getter,
-                table=resolved_table,
-                operation=_runtime_dataset_operation(request_kind),
-                require_authorization=require_dataset_authorization,
-            )
-        except RuntimeDatasetAuthorizationError:
+            authorization = await registration.authorize(resolved_table, _runtime_dataset_operation(request_kind))
+        except RuntimeDatasetAuthorizationError as exc:
             return _response_tuple(
                 _build_runtime_response(
                     kind=request_kind,
@@ -1520,7 +1551,7 @@ def register_dash_pivot_transport_callback(
                     status="error",
                     payload={},
                     table=resolved_table,
-                    message="Dataset access is not authorized.",
+                    message=_refusal(exc),
                 )
             )
 
@@ -1989,7 +2020,7 @@ def register_dash_pivot_transport_callback(
                     data_payload,
                     request_id=request_id,
                     context=context,
-                    payload_subject=payload_subject,
+                    payload_subject=payload_subject_of_request,
                     profile_sink=payload_profile,
                 )
             finally:
@@ -2194,6 +2225,7 @@ def register_dash_callbacks_for_instances(
             pivot_id=instance.pivot_id,
             drill_store_id=instance.drill_store_id,
             debug=debug,
+            tables=instance.tables,
         )
         status[_normalize_id(instance.pivot_id)] = registered
 

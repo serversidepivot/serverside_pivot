@@ -14,10 +14,11 @@ from typing import Dict, Any, List, Mapping, Optional, Set
 from fastapi import FastAPI, HTTPException, Depends, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
+from pivot_engine.answer_limits import AnswerTooLong, answer_max_rows, last_row, row_count
 from pivot_engine.scalable_pivot_controller import ScalablePivotController
 from pivot_engine.export_limits import ExportLimitError
 from pivot_engine.types.pivot_spec import PivotSpec
-from pivot_engine.transport.core_bridge import CoreUnsupported
+from pivot_engine.core.rejection import RequestRejected
 from pivot_engine.config import get_config
 from pivot_engine.security import (
     authenticate_user_credentials,
@@ -28,7 +29,8 @@ from pivot_engine.security import (
 from pivot_engine.admin_api import admin_router, require_admin
 
 from pivot_engine.tanstack_adapter import TanStackPivotAdapter
-from pivot_engine.types.tanstack import TanStackOperation, TanStackRequest
+from pivot_engine.transport.request_mapper import page_size
+from pivot_engine.types.tanstack import TanStackOperation, TanStackRequest, TanStackResponse
 from pivot_engine.observability import setup_logging, setup_metrics
 from pivot_engine.production_security import ProductionSecuritySettings, install_asgi_security
 from pivot_engine.runtime import (
@@ -47,6 +49,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # Pydantic models for API requests/responses
 class MeasureRequest(BaseModel):
+    """A measure. It has no field for a share of a total: a column of ``/pivot/tanstack`` has one, ``windowFn``."""
+
     field: Optional[str]
     agg: str
     alias: str
@@ -257,6 +261,35 @@ class CompletePivotAPI:
         """Apply the route's already-authorized immutable row grant."""
         return apply_rls_to_spec(pivot_spec, user, row_scope=row_scope)
 
+    @classmethod
+    def _page_spec(cls, request: "PivotSpecRequest", user: User, row_scope: Any) -> PivotSpec:
+        """The scoped spec of a request that is answered with rows: at most those of one answer.
+        A ``limit`` of 0 or null asks for every row."""
+        spec = cls._apply_row_scope(PivotSpec.from_dict(request.model_dump()), user, row_scope)
+        spec.limit = row_count(spec.limit or None)
+        return spec
+
+    async def _tanstack_page(self, request: TanStackRequest, user: User, row_scope: Any) -> TanStackResponse:
+        """The rows of a TanStack request, from the first one on.
+
+        :raises AnswerTooLong: it asks for more rows than one answer carries, and there are more."""
+        asked, most = request.pagination, answer_max_rows()
+        try:
+            rows = int(page_size(asked)) or None
+        except (TypeError, ValueError, OverflowError):
+            rows = None
+        if rows is not None and rows <= most:
+            return await self.tanstack_adapter.handle_request(request, user=user, row_scope=row_scope)
+        request.pagination = {**(asked or {}), "pageSize": most + 1}  # the last one tells that there are more
+        result = await self.tanstack_adapter.handle_request(request, user=user, row_scope=row_scope)
+        if len(result.data) > most and not result.data[-1].get("_isTotal"):
+            raise AnswerTooLong()
+        if asked is None:
+            result.pagination = None
+        elif result.pagination is not None:
+            result.pagination["pageSize"] = rows or len(result.data)
+        return result
+
     @staticmethod
     def _cdc_change_matches_row_scope(row_scope: Any, change: Mapping[str, Any]) -> bool:
         """Require every supplied CDC row image to satisfy the writer's grant.
@@ -313,12 +346,7 @@ class CompletePivotAPI:
                 # Check for Arrow IPC request
                 accept_header = request_obj.headers.get("Accept", "")
                 
-                # Convert Pydantic model to dict for controller
-                spec_dict = request.model_dump()
-                pivot_spec = PivotSpec.from_dict(spec_dict)
-                
-                # Apply RLS
-                pivot_spec = self._apply_row_scope(pivot_spec, user, row_scope)
+                pivot_spec = self._page_spec(request, user, row_scope)
 
                 if "application/vnd.apache.arrow.stream" in accept_header or "application/octet-stream" in accept_header:
                      # Return Arrow IPC stream
@@ -344,8 +372,8 @@ class CompletePivotAPI:
                 )
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
 
@@ -367,20 +395,21 @@ class CompletePivotAPI:
                 if export_limits is not None:
                     export_limits.ensure_rows(int(pivot_spec.limit))
                 
-                # The body is read after the 200: refuse now a grant that cannot be applied to this dataset.
-                resolve_table = getattr(self.controller, "resolve_table", None)
-                if callable(resolve_table):
-                    resolve_table(pivot_spec.table)
-
-                # Async generators are already valid StreamingResponse bodies and
-                # must not be awaited before Starlette iterates them.
+                # The status is sent before the file: read its first part now, so that a request that cannot be
+                # answered says so.
                 stream = self.controller.run_pivot_export(pivot_spec, format=export_format)
-                
+                first = await anext(stream, b"")
+
+                async def file():
+                    yield first
+                    async for part in stream:
+                        yield part
+
                 media_type = "text/csv" if export_format == "csv" else "application/vnd.apache.parquet"
                 filename = f"export.{export_format}"
-                
+
                 return StreamingResponse(
-                    stream, 
+                    file(),
                     media_type=media_type,
                     headers={"Content-Disposition": f"attachment; filename={filename}"}
                 )
@@ -390,8 +419,8 @@ class CompletePivotAPI:
                 raise HTTPException(status_code=413, detail="Export exceeds the configured limit.") from exc
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
 
@@ -413,12 +442,11 @@ class CompletePivotAPI:
                     measure_axis=request.measure_axis
                 )
                 
-                result = await self.tanstack_adapter.handle_request(
-                    ts_request,
-                    user=user,
-                    row_scope=row_scope,
-                )
-                
+                if ts_request.operation is TanStackOperation.GET_UNIQUE_VALUES:  # they have a page of their own
+                    result = await self.tanstack_adapter.handle_request(ts_request, user=user, row_scope=row_scope)
+                else:
+                    result = await self._tanstack_page(ts_request, user, row_scope)
+
                 # Convert result object to dict/json compatible format
                 return APIResponse(
                     status="success",
@@ -426,8 +454,8 @@ class CompletePivotAPI:
                 )
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
         
@@ -461,13 +489,13 @@ class CompletePivotAPI:
             """The aggregate of the spec (same answer as /pivot)."""
             row_scope = self._authorize_dataset(user, request.table)
             try:
-                pivot_spec = self._apply_row_scope(PivotSpec.from_dict(request.model_dump()), user, row_scope)
+                pivot_spec = self._page_spec(request, user, row_scope)
                 result = await self.controller.run_pivot_async(pivot_spec, return_format="dict")
                 return APIResponse(status="success", data=result)
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
 
@@ -503,8 +531,8 @@ class CompletePivotAPI:
                 )
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
 
@@ -530,8 +558,8 @@ class CompletePivotAPI:
                 )
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
 
@@ -550,8 +578,8 @@ class CompletePivotAPI:
                 )
             except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
                 raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-            except CoreUnsupported as e:  # a request the semantic core does not express
-                raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+            except RequestRejected as e:  # this request cannot be answered
+                raise HTTPException(status_code=422, detail=e.answer()) from e
             except Exception as e:
                 raise HTTPException(status_code=500, detail="Internal server error.") from e
         
@@ -593,24 +621,26 @@ class CompletePivotAPI:
 
         ``rows`` is the inclusive [start_row, end_row] window of the visible
         tree (pre-order, grand total first when ``totals``), ``total_rows``
-        its full length.
+        its full length. The window has at most the rows of one answer; with
+        no ``end_row`` it is the first of them.
         """
         row_scope = self._authorize_dataset(user, spec_model.table)
         try:
             pivot_spec = self._apply_row_scope(PivotSpec.from_dict(spec_model.model_dump()), user, row_scope)
+            last = last_row(start_row, end_row)
             view = await self.tanstack_adapter.hierarchy_view(
-                pivot_spec, expanded_paths or [], start_row, end_row,
+                pivot_spec, expanded_paths or [], start_row, last,
                 include_grand_total=bool(pivot_spec.totals),
             )
             data = {"rows": view.get("rows", []), "total_rows": view.get("total_rows"),
                     "grand_total_row": view.get("grand_total_row")}
             metadata = None if end_row is None else {
-                "start_row": start_row, "end_row": end_row, "range_size": end_row - start_row}
+                "start_row": start_row, "end_row": last, "range_size": last - start_row}
             return APIResponse(status="success", data=data, metadata=metadata)
         except PermissionError as e:  # scope / unproven-path denial (REQ-SEC-005)
             raise HTTPException(status_code=403, detail="Dataset access is not authorized.") from e
-        except CoreUnsupported as e:  # a request the semantic core does not express
-            raise HTTPException(status_code=422, detail={"code": e.code, "reasons": list(e.reasons)}) from e
+        except RequestRejected as e:  # this request cannot be answered
+            raise HTTPException(status_code=422, detail=e.answer()) from e
         except Exception as e:
             raise HTTPException(status_code=500, detail="Internal server error.") from e
 

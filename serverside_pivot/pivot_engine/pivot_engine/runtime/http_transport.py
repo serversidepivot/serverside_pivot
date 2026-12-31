@@ -14,12 +14,13 @@ import threading
 import time
 from dataclasses import replace
 from decimal import Decimal
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from ..core.authority.scope import ScopeError
+from ..core.rejection import RequestRejected
 from ..types.tanstack import TanStackOperation, TanStackRequest
 from ..security import MutationAuthorizationError
-from ..security_events import log_authorization_denied
+from ..security_events import log_authorization_denied, principal_subject
 from ..resource_governor import ResourceExhaustedError, ResourceGovernor, ResourceKind, account_for_principal, current_workload_account
 from .lifecycle import RuntimeRequestLifecycle
 from .contracts import (
@@ -43,7 +44,7 @@ from .dataset_authorization import (
     RuntimeDatasetAuthorizationError,
     RuntimeDatasetAuthorizer,
 )
-from .payload_store import RuntimePayloadStore, runtime_payload_store_from_env
+from .payload_store import RuntimePayloadStore, no_figure, runtime_payload_store_from_env
 from .distributed import RedisRuntimeState, DistributedRuntimeUnavailable, distributed_runtime_from_env
 from .distributed import export_job_store_for_runtime
 from .export_jobs import EXPORT_JOB_LIMIT_CODES, ExportJobSnapshot
@@ -81,8 +82,8 @@ def _inline_limit_bytes() -> int:
 
 
 def _json_safe(value: Any) -> Any:
-    """Return a JSON-native copy before schema validation or HTTP encoding."""
-    return json.loads(json.dumps(value, default=str, separators=(",", ":")))
+    """Return a JSON-native copy before schema validation or HTTP encoding. A figure that JSON cannot write is null."""
+    return json.loads(json.dumps(value, default=str, separators=(",", ":")), parse_constant=no_figure)
 
 
 def _number(value: Decimal) -> Optional[float]:
@@ -256,13 +257,15 @@ class RuntimeHttpGateway:
         payload = _object(request.get("payload"))
         action = payload.get("action")
         store = self.export_job_store
-        subject = self._principal_id(context.principal)
+        subject = principal_subject(context.principal)
         account = context.accounting_account.tenant_id or "system"
         if action == "start":
             # A replay of the same V1 Start is the same logical job, even if
             # its first HTTP acknowledgement was lost. Identity comes from
-            # the authenticated server context, never a client-supplied job ID.
-            identity = json.dumps([subject, account, context.table, request["requestId"]],
+            # the authenticated server context, never a client-supplied job ID,
+            # and a file holds the rows of one right.
+            right = getattr(context.row_scope, "scope_fingerprint", None)
+            identity = json.dumps([subject, account, context.table, right, request["requestId"]],
                                   ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             job_id = hashlib.blake2b(identity, digest_size=16).hexdigest()
             snapshot = store.create(ExportJobSnapshot(job_id, subject, account, context.table))
@@ -286,11 +289,6 @@ class RuntimeHttpGateway:
             if self._export_job_runner is not None:
                 self._export_job_runner.signal_cancel(job_id)
         return self._export_job_response(request, snapshot)
-
-    @staticmethod
-    def _principal_id(principal: Any) -> str:
-        value = getattr(principal, "id", None)
-        return str(value or "anonymous")
 
     def _state_from_request(
         self,
@@ -316,52 +314,23 @@ class RuntimeHttpGateway:
         filters = row_scope.apply_to_filters(filters)
 
         kind = str(request["kind"])
-        transaction_request = payload if kind == "transaction" else None
         updates = _list(payload.get("updates") or payload.get("cellUpdates"))
-        return PivotViewState(
-            row_fields=[str(item) for item in _list(snapshot.get("rowFields"))],
-            col_fields=[str(item) for item in _list(snapshot.get("colFields"))],
-            val_configs=[item for item in _list(snapshot.get("valConfigs")) if isinstance(item, dict)],
+        layout_mode = payload.get("layoutMode") or payload.get("layout_mode")
+        return PivotViewState.from_snapshot(
+            {**snapshot, "layoutMode": layout_mode or snapshot.get("layoutMode")},
             filters=filters,
-            custom_dimensions=[item for item in _list(snapshot.get("customDimensions")) if isinstance(item, dict)],
-            measure_axis=_object(snapshot.get("measureAxis")),
-            sorting=[item for item in _list(snapshot.get("sorting")) if isinstance(item, dict)],
-            sort_options=_object(snapshot.get("sortOptions")),
-            expanded=snapshot.get("expanded", {}),
-            immersive_mode=bool(snapshot.get("immersiveMode", False)),
-            show_row_totals=bool(snapshot.get("showRowTotals", False)),
-            show_col_totals=bool(snapshot.get("showColTotals", True)),
-            show_subtotals=bool(snapshot.get("showSubtotals", True)),
-            group_allow_unbalanced=bool(snapshot.get("groupAllowUnbalanced", False)),
-            unbalanced_values=(
-                snapshot.get("unbalancedValues")
-                if isinstance(snapshot.get("unbalancedValues"), list)
-                else None
-            ),
-            show_grand_total=(
-                bool(snapshot["showGrandTotal"])
-                if snapshot.get("showGrandTotal") is not None
-                else None
-            ),
-            layout_mode=str(payload.get("layoutMode") or payload.get("layout_mode")
-                            or snapshot.get("layoutMode") or "hierarchy"),
             cell_update=(
                 _object(payload.get("update"))
                 if kind == "update" and isinstance(payload.get("update"), dict)
                 else (payload if kind == "update" and payload.get("rowId") is not None else None)
             ),
             cell_updates=[item for item in updates if isinstance(item, dict)],
-            transaction_request=transaction_request,
+            transaction_request=payload if kind == "transaction" else None,
             drill_through=payload if kind == "drill" else None,
             detail_request=payload if kind == "detail" else None,
             export_request=payload if kind == "export" else {},
             viewport=payload,
             chart_request=payload if kind == "chart" else {},
-            view_mode=str(snapshot.get("viewMode") or "pivot"),
-            detail_mode=str(snapshot.get("detailMode") or "none"),
-            tree_config=(snapshot.get("treeConfig") if isinstance(snapshot.get("treeConfig"), dict) else None),
-            detail_config=(snapshot.get("detailConfig") if isinstance(snapshot.get("detailConfig"), dict) else None),
-            report_def=(snapshot.get("reportDef") if isinstance(snapshot.get("reportDef"), dict) else None),
         )
 
     def _context_from_request(
@@ -393,7 +362,7 @@ class RuntimeHttpGateway:
         return replace(
             context,
             # Do not trust the browser-provided session namespace.
-            session_id=f"principal:{self._principal_id(principal)}",
+            session_id=f"principal:{principal_subject(principal)}",
             client_instance=str(request.get("clientInstance") or "default"),
             principal=principal,
             accounting_account=account_for_principal(principal),
@@ -458,6 +427,23 @@ class RuntimeHttpGateway:
             },
         )
 
+    def may_receive(self, item: Any, principal: Any) -> bool:
+        """Whether a stored payload was made for ``principal``, who still has the right that its rows were read under."""
+        made = item.metadata if isinstance(item.metadata, dict) else {}
+        account = made.get("accountingAccountId")
+        if (made.get("subject") != principal_subject(principal)
+                or account not in (None, account_for_principal(principal).tenant_id or "system")):
+            return False
+        if made.get("table") is None:
+            return True
+        try:
+            grant = self.dataset_authorizer.authorize(
+                principal=principal, table=made["table"], operation=made.get("operation", "read"),
+            )
+        except RuntimeDatasetAuthorizationError:
+            return False
+        return made.get("right") == getattr(grant, "right", None)
+
     def _externalize_payload(
         self,
         payload: Dict[str, Any],
@@ -477,7 +463,9 @@ class RuntimeHttpGateway:
                 "requestId": request_id,
                 "clientInstance": context.client_instance,
                 "stateEpoch": context.state_epoch,
-                "subject": self._principal_id(context.principal),
+                "subject": principal_subject(context.principal),
+                "table": context.table,
+                "right": getattr(context.row_scope, "right", None),
                 "dataVersion": context.window_seq,
             },
         )
@@ -505,7 +493,10 @@ class RuntimeHttpGateway:
             "clientInstance": context.client_instance,
             "stateEpoch": context.state_epoch,
             "windowSeq": context.window_seq,
-            "subject": self._principal_id(context.principal),
+            "subject": principal_subject(context.principal),
+            "table": context.table,
+            "operation": "export",
+            "right": getattr(context.row_scope, "right", None),
             "filename": payload.get("filename"),
             "exportFormat": payload.get("format"),
             "rowCount": payload.get("rows"),
@@ -731,6 +722,8 @@ class RuntimeHttpGateway:
                 )
             except ScopeError as exc:
                 raise RowScopeAuthorizationError() from exc
+            except RequestRejected as exc:
+                result = PivotServiceResponse(status="error", message=exc.code)
         else:
             process_async = getattr(service, "process_async", None)
             if callable(process_async):
@@ -906,9 +899,7 @@ def register_runtime_http_transport(
 
     async def payload_response(token, request, user, lease):
         item = gateway.payload_store.get(token)
-        if (item is None or item.metadata.get("subject") != gateway._principal_id(user)
-                or (item.metadata.get("accountingAccountId") is not None
-                    and item.metadata["accountingAccountId"] != (account_for_principal(user).tenant_id or "system"))):
+        if item is None or not gateway.may_receive(item, user):
             raise HTTPException(status_code=404, detail="Runtime payload was not found.")
         etag = f'W/"{item.token}-{item.size}"'
         if request.headers.get("if-none-match") == etag:
@@ -952,79 +943,54 @@ def register_runtime_http_transport(
             headers["Content-Disposition"] = f'attachment; filename="{safe_filename}"'
         return Response(content=item.body, media_type=item.content_type, headers=headers)
 
-    def _row_scope_denied(user: Any, table: str, operation: str) -> Any:
-        """The grant cannot be applied to the dataset. The reason stays on the server."""
-        log_authorization_denied(principal=user, table=table, operation=operation, reason="row_scope_denied")
-        return JSONResponse(status_code=403, content={
-            "type": "AUTH_REVOKED", "code": "authorization_denied", "message": str(RowScopeAuthorizationError()),
-        })
+    def _live_failure(exc: Exception, user: Any, table: str) -> Tuple[int, Dict[str, Any]]:
+        """The HTTP status and the answer that tell a viewer why. An error that is not for them is raised again."""
+        from .subscription_service import subscription_failure
+
+        if isinstance(exc, ScopeError):  # the grant cannot be applied to the dataset
+            log_authorization_denied(principal=user, table=table, operation="read", reason="row_scope_denied")
+        failure = subscription_failure(exc)
+        if failure is None:
+            raise exc
+        return failure
+
+    def _live_answer(body: Any, user: Any, action: str = "") -> Tuple[int, Dict[str, Any]]:
+        """The HTTP status of a live command, and its answer. ``action``: in place of the one that ``body`` names."""
+        envelope, live = _object(body), gateway.subscription_service
+        payload = _object(envelope.get("payload"))
+        table = str(envelope.get("table") or "").strip()
+        if not table:
+            table = getattr(live.broker.get_subscription(str(payload.get("subscriptionId") or "")), "table", "")
+        if not table:
+            return 422, {"status": "error", "code": "missing_table"}
+        try:
+            return 200, _json_safe(live.handle_command(
+                table=table,
+                action=action or str(envelope.get("action") or "poll"),
+                payload=payload,
+                state=_object(envelope.get("state")),
+                principal=user,
+                row_scope=gateway.dataset_authorizer.authorize(principal=user, table=table, operation="read"),
+            ))
+        except Exception as exc:  # noqa: BLE001 - re-raised unless a viewer can be told why
+            return _live_failure(exc, user, table)
+
+    async def _beside_the_loop(command: Callable[..., Any], *args: Any) -> Any:
+        """A live command can wait for the database, so it runs in a worker thread: other requests are answered in the
+        event loop meanwhile."""
+        from starlette.concurrency import run_in_threadpool
+
+        if gateway.subscription_service.one_thread:
+            return command(*args)
+        return await run_in_threadpool(command, *args)
 
     @router.post("/subscription")
     async def runtime_subscription_command(
         body: Any = Body(...),
         user: Any = Depends(current_user_dependency),
     ):
-        from ..diff.snapshot_provider import SnapshotAuthorizationError, SnapshotExpiredError
-
-        envelope = body if isinstance(body, dict) else {}
-        table = str(envelope.get("table") or "").strip()
-        action = str(envelope.get("action") or "poll").strip().lower()
-        payload = _object(envelope.get("payload"))
-        state = _object(envelope.get("state"))
-        if not table:
-            sub_id = str(payload.get("subscriptionId") or "")
-            existing_sub = gateway.subscription_service.broker.get_subscription(sub_id) if sub_id else None
-            if existing_sub is not None:
-                table = existing_sub.table
-        if not table:
-            return JSONResponse(status_code=422, content={"status": "error", "code": "missing_table"})
-
-        dataset_op = "mutate" if action == "push_changes" else "read"
-        try:
-            row_scope = gateway.dataset_authorizer.authorize(
-                principal=user,
-                table=table,
-                operation=dataset_op,
-            )
-            if action == "push_changes":
-                gateway.mutation_authorizer.authorize(
-                    principal=user,
-                    table=table,
-                    kind="update",
-                    payload=payload,
-                    row_scope=row_scope,
-                )
-            result = gateway.subscription_service.handle_command(
-                table=table,
-                action=action,
-                payload=payload,
-                state=state,
-                principal=user,
-                row_scope=row_scope,
-            )
-            return JSONResponse(status_code=200, content=_json_safe(result))
-        except (MutationAuthorizationError, RuntimeDatasetAuthorizationError, SnapshotAuthorizationError) as exc:
-            return JSONResponse(
-                status_code=403,
-                content={"type": "AUTH_REVOKED", "code": "authorization_denied", "message": str(exc)},
-            )
-        except ScopeError:
-            return _row_scope_denied(user, table, dataset_op)
-        except SnapshotExpiredError as exc:
-            return JSONResponse(
-                status_code=410,
-                content={"type": "ERROR", "code": SnapshotExpiredError.code, "message": str(exc)},
-            )
-        except ResourceExhaustedError as exc:
-            return JSONResponse(
-                status_code=503,
-                content={"type": "ERROR", "code": ResourceExhaustedError.code, "message": str(exc)},
-            )
-        except ValueError as exc:
-            return JSONResponse(
-                status_code=422,
-                content={"type": "ERROR", "code": "invalid_subscription_request", "message": str(exc)},
-            )
+        status, answer = await _beside_the_loop(_live_answer, body, user)
+        return JSONResponse(status_code=status, content=answer)
 
     @router.post("/stream")
     async def runtime_subscription_stream(
@@ -1033,67 +999,16 @@ def register_runtime_http_transport(
         user: Any = Depends(current_user_dependency),
     ):
         from starlette.responses import StreamingResponse
-        from ..diff.snapshot_provider import SnapshotExpiredError
-        from .subscription_service import (
-            build_pivot_spec_from_subscription_state,
-            build_viewport_window_from_payload,
-            stream_cadence_ms,
-        )
+        from .subscription_service import stream_cadence_ms
 
-        envelope = body if isinstance(body, dict) else {}
-        table = str(envelope.get("table") or "").strip()
-        payload = _object(envelope.get("payload"))
-        state = _object(envelope.get("state"))
-        if not table:
-            return JSONResponse(status_code=422, content={"status": "error", "code": "missing_table"})
-
-        try:
-            row_scope = gateway.dataset_authorizer.authorize(
-                principal=user,
-                table=table,
-                operation="read",
-            )
-        except RuntimeDatasetAuthorizationError as exc:
-            return JSONResponse(
-                status_code=403,
-                content={"type": "AUTH_REVOKED", "code": "authorization_denied", "message": str(exc)},
-            )
-
-        # Bind the grant to dataset access for this request and every frame
-        # the stream generator evaluates (REQ-SEC-001).
-        from ..core.authority.scope import bind_request_scope, connections_of, is_protecting
-
-        if is_protecting(row_scope):
-            bind_request_scope(
-                row_scope,
-                connections=connections_of(gateway.subscription_service._adapter_getter()),
-            )
-        spec = build_pivot_spec_from_subscription_state(table, state)
-        viewport = build_viewport_window_from_payload(payload, state)
-        baseline_id = payload.get("baselineId") or payload.get("snapshotId")
-        known_rev = payload.get("knownRevision")
-
-        try:
-            sub, initial_snapshot = gateway.subscription_service.broker.subscribe(
-                spec=spec,
-                viewport=viewport,
-                principal=user,
-                row_scope=row_scope,
-                baseline_id=str(baseline_id) if baseline_id else None,
-                known_revision=int(known_rev) if known_rev is not None else None,
-            )
-        except ScopeError:
-            return _row_scope_denied(user, table, "read")
-        except SnapshotExpiredError as exc:
-            return JSONResponse(
-                status_code=410,
-                content={"type": "ERROR", "code": SnapshotExpiredError.code, "message": str(exc)},
-            )
-
-        gateway.subscription_service.broker.set_cadence(sub.subscription_id, stream_cadence_ms(payload) / 1000.0)
+        status, opened = await _beside_the_loop(_live_answer, body, user, "subscribe")
+        if status != 200:
+            return JSONResponse(status_code=status, content=opened)
+        broker, viewer = gateway.subscription_service.broker, opened["subscriptionId"]
+        broker.set_cadence(viewer, stream_cadence_ms(_object(_object(body).get("payload"))) / 1000.0)
 
         def _format_sse(frame: Dict[str, Any]) -> str:
-            event_name = "control" if frame.get("type") in {"AUTH_REVOKED", "INVALIDATE", "HEARTBEAT"} else "frame"
+            event_name = "frame" if frame.get("type") in {"SNAPSHOT", "PATCH"} else "control"
             seq_val = frame.get("seq")
             lines = [f"event: {event_name}"]
             if seq_val is not None:
@@ -1102,12 +1017,12 @@ def register_runtime_http_transport(
             return "\n".join(lines) + "\n\n"
 
         async def _sse_generator():
-            yield _format_sse(initial_snapshot)
-            async for frame in gateway.subscription_service.broker.stream_events(
-                sub.subscription_id,
-                is_disconnected=request.is_disconnected,
-            ):
-                yield _format_sse(frame)
+            yield _format_sse(opened)
+            try:
+                async for frame in broker.stream_events(viewer, is_disconnected=request.is_disconnected):
+                    yield _format_sse(frame)
+            except Exception as exc:  # noqa: BLE001 - re-raised unless a viewer can be told why
+                yield _format_sse(_live_failure(exc, user, opened["table"])[1])
 
         return StreamingResponse(
             _sse_generator(),

@@ -85,7 +85,7 @@ def test_data_load_invalidation_reaches_adapter_namespaces_after_registration():
         pa.Table.from_pydict({"region": ["North"], "sales": [1]}),
     )
 
-    assert adapter._local_cache_generation == generation + 1
+    assert adapter._local_cache_generation > generation
     assert adapter._locked_cache_lookup(adapter._response_window_cache, "window") is None
     snapshot = adapter.cache_coordinator.snapshot()
     assert snapshot["namespaces"][CacheNamespaces.ADAPTER_RESPONSE_WINDOW]["metrics"]["invalidations"] >= 1

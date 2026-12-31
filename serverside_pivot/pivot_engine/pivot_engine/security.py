@@ -7,7 +7,7 @@ import logging
 import json
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Optional, List, Dict, Any, Mapping, Set
+from typing import Optional, List, Dict, Any, Mapping
 
 from .production_security import resolve_runtime_environment
 
@@ -371,20 +371,6 @@ from .core.authority.scope import ScopeValueError, names_no_rows
 from .types.pivot_spec import PivotSpec
 
 
-def _filter_references_fields(filter_spec: Any, protected_fields: Set[str]) -> bool:
-    if not isinstance(filter_spec, dict) or not protected_fields:
-        return False
-    field_name = filter_spec.get("field")
-    if field_name is not None and str(field_name) in protected_fields:
-        return True
-    return any(
-        isinstance(condition, dict)
-        and condition.get("field") is not None
-        and str(condition.get("field")) in protected_fields
-        for condition in (filter_spec.get("conditions") or [])
-    )
-
-
 def get_user_with_rls(user: User = (Depends(get_current_user) if _fastapi_available else None)) -> User:
     """
     Dependency to get user with RLS context applied.
@@ -397,63 +383,34 @@ def apply_rls_to_spec(
     *,
     row_scope: Any = None,
 ) -> PivotSpec:
-    """
-    Apply Row-Level Security filters from User attributes to a PivotSpec.
-    Modifies the spec in-place and returns it.
+    """Add the row right of ``row_scope``, or of the user's attributes, to the filters of ``spec``, and return it.
+
+    The view's own filters stay: on a column that has both, a record must satisfy both. A right compares values
+    exactly, letter case included.
     """
     scope_values = getattr(row_scope, "field_values", None)
-    if isinstance(scope_values, dict) or hasattr(scope_values, "items"):
-        protected_fields = {str(field) for field in scope_values.keys()}
-        spec.filters = [
-            filter_spec
-            for filter_spec in list(spec.filters or [])
-            if not _filter_references_fields(filter_spec, protected_fields)
-        ]
-        for field, values in scope_values.items():
-            values = list(values)
-            if len(values) > 1:
-                spec.filters.append({
-                    "field": field,
-                    "op": "in",
-                    "value": values,
-                })
-                continue
-            spec.filters.append({
-                "field": field,
-                "op": "=",
-                "value": values[0] if values else None,
-            })
-        return spec
-    if user.attributes:
-        # Workload accounting is not a dataset column or row-security claim.
-        row_attributes = {
-            field: value for field, value in user.attributes.items()
-            if field != "accounting_tenant"
+    if hasattr(scope_values, "items"):
+        rights = {str(field): list(values) or [None] for field, values in scope_values.items()}
+    else:
+        rights = {
+            field: _attribute_values(value) for field, value in (user.attributes or {}).items()
+            if field != "accounting_tenant"  # who pays for the work: neither a column nor a claim
         }
-        protected_fields = {str(field) for field in row_attributes.keys()}
-        spec.filters = [
-            filter_spec
-            for filter_spec in list(spec.filters or [])
-            if not _filter_references_fields(filter_spec, protected_fields)
-        ]
-        for field, value in row_attributes.items():
-            if isinstance(value, (list, tuple, set, frozenset)):
-                values = list(value)
-                if isinstance(value, (set, frozenset)):
-                    values = sorted(values, key=lambda item: str(item))
-                if not values or any(names_no_rows(item) for item in values):
-                    raise ScopeValueError("Row-level access is not authorized.")
-                spec.filters.append({
-                    "field": field,
-                    "op": "in",
-                    "value": values,
-                })
-                continue
-            if names_no_rows(value):
-                raise ScopeValueError("Row-level access is not authorized.")
-            spec.filters.append({
-                "field": field,
-                "op": "=",
-                "value": value
-            })
+    filters = list(spec.filters or [])
+    for field, values in rights.items():
+        several = len(values) > 1
+        right = {"field": field, "op": "in" if several else "=", "value": values if several else values[0],
+                 "caseSensitive": True}
+        if right not in filters:
+            filters.append(right)
+    spec.filters = filters
     return spec
+
+
+def _attribute_values(value: Any) -> List[Any]:
+    values = list(value) if isinstance(value, (list, tuple, set, frozenset)) else [value]
+    if isinstance(value, (set, frozenset)):
+        values = sorted(values, key=str)
+    if not values or any(names_no_rows(item) for item in values):
+        raise ScopeValueError("Row-level access is not authorized.")
+    return values

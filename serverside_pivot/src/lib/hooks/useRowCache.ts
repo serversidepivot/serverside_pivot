@@ -9,8 +9,8 @@ export interface RowBlock extends BlockContents {
     timestamp: number;
     version: number;
     epoch: number;
-    softStale?: boolean;
-    dataRevision?: number;
+    /** The requests that brought its rows, by number. */
+    answers?: readonly number[];
 }
 
 /**
@@ -207,6 +207,7 @@ export const useRowCache = ({ blockSize = 100, maxBlocks = 500, rowOverlayRef = 
             blockIndex,
             colStart: window.colStart,
             colEnd: window.colEnd,
+            answers: merged.extended ? [...(block?.answers || []), requestVersion] : [requestVersion],
         });
 
         evictOverflow(epoch);
@@ -342,11 +343,8 @@ export const useRowCache = ({ blockSize = 100, maxBlocks = 500, rowOverlayRef = 
         return blocks;
     }, [parseKey]);
 
-    /**
-     * Patch matching rows in-place across loaded blocks (Single Value Truth) and mark
-     * unpatched out-of-viewport blocks with older `dataRevision` as `softStale`.
-     */
-    const patchRowsByKey = useCallback((patchesByRowKey: ReadonlyMap<string, PivotRuntimeRow>, sourceRevision: number | null = null, visibleRowKeys: Set<string> | null = null, epoch = currentEpochRef.current, rowKeyOf = canonicalRowKey) => {
+    /** Patch matching rows in place across loaded blocks (Single Value Truth). A row that has the figures stays the same object. */
+    const patchRowsByKey = useCallback((patchesByRowKey: ReadonlyMap<string, PivotRuntimeRow>, epoch = currentEpochRef.current, rowKeyOf = canonicalRowKey) => {
         if (!patchesByRowKey || typeof patchesByRowKey.get !== 'function' || patchesByRowKey.size === 0) {
             return false;
         }
@@ -356,14 +354,10 @@ export const useRowCache = ({ blockSize = 100, maxBlocks = 500, rowOverlayRef = 
             if (keyEpoch !== epoch || !block || !Array.isArray(block.rows)) continue;
 
             let blockTouched = false;
-            let blockInViewport = false;
             const nextRows = block.rows.map(row => {
                 if (!row || typeof row !== 'object') return row;
                 const canonical = rowKeyOf(row);
                 const candidates = canonical ? [canonical] : [row._path, row._id, row.id].filter(Boolean).map(String);
-                if (visibleRowKeys && candidates.some((c) => visibleRowKeys.has(c))) {
-                    blockInViewport = true;
-                }
                 let patch = null;
                 for (let i = 0; i < candidates.length; i += 1) {
                     const hit = patchesByRowKey.get(candidates[i]);
@@ -372,41 +366,19 @@ export const useRowCache = ({ blockSize = 100, maxBlocks = 500, rowOverlayRef = 
                         break;
                     }
                 }
-                if (!patch) return row;
+                if (!patch || Object.keys(patch).every((name) => Object.is(row[name], patch[name]))) return row;
                 blockTouched = true;
-                return {
-                    ...row,
-                    ...patch,
-                    __softStale: false,
-                    ...(sourceRevision !== null ? { __dataRevision: sourceRevision } : {}),
-                };
+                return { ...row, ...patch };
             });
 
             if (blockTouched) {
-                cacheRef.current.set(key, {
-                    ...block,
-                    rows: nextRows,
-                    softStale: false,
-                    ...(sourceRevision !== null ? { dataRevision: sourceRevision } : {}),
-                });
-                changed = true;
-            } else if (
-                sourceRevision !== null
-                && !blockInViewport
-                && blockDistanceFromPinned(block.blockIndex, keyEpoch) !== 0
-                && (block.dataRevision === undefined || block.dataRevision < sourceRevision)
-                && !block.softStale
-            ) {
-                cacheRef.current.set(key, {
-                    ...block,
-                    softStale: true,
-                });
+                cacheRef.current.set(key, { ...block, rows: nextRows });
                 changed = true;
             }
         }
         if (changed) setCacheVersion(v => v + 1);
         return changed;
-    }, [blockDistanceFromPinned, parseKey]);
+    }, [parseKey]);
 
     return {
         setCurrentEpoch,

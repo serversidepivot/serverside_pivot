@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -93,7 +94,7 @@ def test_verify_published_release_wait_and_commit_check(monkeypatch: pytest.Monk
     calls = {"pypi": 0, "npm": 0}
 
     def fake_fetch(url: str, timeout: float = 15.0):
-        if "pypi.org" in url:
+        if url.startswith("https://pypi.org/"):
             calls["pypi"] += 1
             return {"info": {"version": "0.0.91"}}
         calls["npm"] += 1
@@ -115,23 +116,23 @@ def test_release_and_ci_workflows_enforce_dual_registry_publish_and_verification
     release_text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert "skipping npm publish" not in release_text
 
-    release_wf = yaml.safe_load(release_text)
-    steps = release_wf["jobs"]["validate-and-publish"]["steps"]
-    step_names = [step.get("name", "") for step in steps]
+    jobs = yaml.safe_load(release_text)["jobs"]
+    step_names = {job: [step.get("name", "") for step in jobs[job]["steps"]] for job in jobs}
 
-    assert "Require npm publish credentials before publishing" in step_names
-    assert "Publish to PyPI" in step_names
-    assert "Publish to npm" in step_names
-    assert "Verify published PyPI and npm artifacts in clean environments" in step_names
-    assert "Extract and verify release notes" in step_names
-    assert "Publish GitHub Release notes" in step_names
-
+    assert "Extract and verify release notes" in step_names["validate"]
+    publishing = step_names["publish"]
     assert (
-        step_names.index("Require npm publish credentials before publishing")
-        < step_names.index("Publish to PyPI")
-        < step_names.index("Publish to npm")
-        < step_names.index("Verify published PyPI and npm artifacts in clean environments")
+        publishing.index("Require npm publish credentials before publishing")
+        < publishing.index("Publish to PyPI")
+        < publishing.index("Publish to npm")
     )
+    assert "Verify published PyPI and npm artifacts in clean environments" in step_names["verify-published"]
+    assert "Publish GitHub Release notes" in step_names["release-notes"]
+
+    # Nothing is published before every check passed, and the release notes follow the verified packages.
+    assert set(jobs["publish"]["needs"]) == {"validate", "operator-evidence"}
+    assert jobs["verify-published"]["needs"] == "publish"
+    assert jobs["release-notes"]["needs"] == "verify-published"
 
     ci_wf = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     ci_steps = ci_wf["jobs"]["python-tests"]["steps"]
@@ -141,14 +142,27 @@ def test_release_and_ci_workflows_enforce_dual_registry_publish_and_verification
     )
 
 
+def test_ci_and_release_run_the_same_complete_suite() -> None:
+    commands = []
+    for workflow, job in (("ci.yml", "python-tests"), ("release.yml", "validate")):
+        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+        (step,) = [step for step in jobs[job]["steps"]
+                   if step.get("name") == "Run complete Python and browser-capability suite"]
+        commands.append(step["run"].splitlines())
+    assert commands[0] == commands[1]
+    several, one_by_one = commands[0]
+    left_out = re.findall(r'--ignore-glob="\*/([^"]+)"', several)
+    assert left_out and left_out == [pattern.removeprefix("tests/") for pattern in one_by_one.split()[4:]]
+
+
 def test_ci_and_release_verify_the_public_api_of_the_built_packages_the_same_way() -> None:
     commands = []
-    for workflow, job in (("ci.yml", "package-smoke"), ("release.yml", "validate-and-publish")):
-        steps = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8"))["jobs"][job]["steps"]
-        names = [step.get("name", "") for step in steps]
+    for workflow, job in (("ci.yml", "package-smoke"), ("release.yml", "validate")):
+        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+        steps = jobs[job]["steps"]
         (index,) = [i for i, step in enumerate(steps) if "check_api_compatibility.py" in step.get("run", "")]
-        if "Publish to PyPI" in names:
-            assert index < names.index("Publish to PyPI")
+        if "publish" in jobs:  # the packages are published by a job that waits for this one
+            assert job in jobs["publish"]["needs"]
         commands.append([line for line in steps[index]["run"].splitlines() if "check_api_compatibility.py" in line])
     assert commands[0] == commands[1]
     assert "--wheel" in commands[0][0] and "--npm-package" in commands[0][0]

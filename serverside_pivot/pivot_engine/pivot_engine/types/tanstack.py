@@ -54,6 +54,21 @@ class TanStackRequest:
     pinned_column_ids: tuple[str, ...] = ()
     include_source_rows: bool = False
     locate_path: Optional[tuple[Optional[str], ...]] = None
+    # The request whose pivot columns, in their order, this one shows. None: its own. The parts of one view that are
+    # read by requests of their own, such as the levels of a report, have the same columns with it.
+    columns_of: Optional["TanStackRequest"] = None
+
+    @property
+    def subtotal_position(self) -> str:
+        """Where the row of a group stands: ``before`` the rows below it, ``after`` them, or ``none``, when only the
+        deepest rows are shown (REQ-LAYOUT-001, REQ-LAYOUT-002). It is one rule for a page, for the place of one row
+        and for a live view."""
+        mode = str(self.layout_mode or "").strip().lower()
+        if mode == "tabular" and self.show_subtotal_footers:
+            return "after"
+        if self.grouping and (mode == "tabular" or (not mode and self.include_subtotals is False)):
+            return "none"
+        return "before"
 
 
 @dataclass

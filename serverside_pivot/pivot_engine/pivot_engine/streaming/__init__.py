@@ -19,11 +19,7 @@ from .streaming_processor import StreamAggregationProcessor
 from .versioned_source_adapter import (
     CommittedChangeBatch,
     DuckDBSingleOwnerError,
-    SourceCapabilities,
-    SourceCapabilityTier,
-    SourceChangeProvider,
     SourceMutationError,
-    SubscriptionInbox,
     VersionedSourceAdapter,
 )
 from .exact_measure_engine import (
@@ -34,17 +30,14 @@ from .exact_measure_engine import (
     GroupSufficientStats,
     MeasureAlgebraClass,
     MeasureDiffResult,
+    RunningSum,
     SufficientStatCell,
-    SufficientStatsProjector,
     compute_measure_diff,
     decode_wire_value,
     encode_wire_value,
 )
 
 _LAZY_EXPORTS = {
-    "AuthoritativeQueryResult": (".reactive_query_coordinator", "AuthoritativeQueryResult"),
-    "ComparisonKey": (".reactive_query_coordinator", "ComparisonKey"),
-    "ExecutionStrategy": (".reactive_query_coordinator", "ExecutionStrategy"),
     "LiveQueryDelta": (".reactive_query_coordinator", "LiveQueryDelta"),
     "LiveQueryKey": (".reactive_query_coordinator", "LiveQueryKey"),
     "ReactiveQueryCoordinator": (".reactive_query_coordinator", "ReactiveQueryCoordinator"),
@@ -53,7 +46,6 @@ _LAZY_EXPORTS = {
     "PROTOCOL_VERSION_V2": (".subscription_broker", "PROTOCOL_VERSION_V2"),
     "PauseMode": (".subscription_broker", "PauseMode"),
     "SubscriptionBroker": (".subscription_broker", "SubscriptionBroker"),
-    "SubscriptionState": (".subscription_broker", "SubscriptionState"),
     "ViewportWindow": (".subscription_broker", "ViewportWindow"),
 }
 
@@ -70,14 +62,12 @@ def __getattr__(name: str) -> Any:
 
 
 __all__ = [
-    "AuthoritativeQueryResult",
     "CDCJobSnapshot",
     "CDCStateStore",
     "CanonicalPathCodec",
     "CanonicalScalarCodec",
     "ClientViewportSubscription",
     "CommittedChangeBatch",
-    "ComparisonKey",
     "CrossNodeDependencyGraph",
     "DependencyScope",
     "DuckDBSingleOwnerError",
@@ -85,7 +75,6 @@ __all__ = [
     "ExactGroupState",
     "ExactMeasureAccumulator",
     "ExactMeasureEngine",
-    "ExecutionStrategy",
     "GroupSufficientStats",
     "LiveQueryDelta",
     "LiveQueryKey",
@@ -97,17 +86,12 @@ __all__ = [
     "ReactiveQueryCoordinator",
     "RedisCDCStateStore",
     "SharedLiveQuery",
-    "SourceCapabilities",
-    "SourceCapabilityTier",
-    "SourceChangeProvider",
     "SourceMutationError",
     "StateVersionConflict",
     "StreamAggregationProcessor",
     "SubscriptionBroker",
-    "SubscriptionInbox",
-    "SubscriptionState",
+    "RunningSum",
     "SufficientStatCell",
-    "SufficientStatsProjector",
     "VersionedSourceAdapter",
     "ViewportWindow",
     "compute_measure_diff",

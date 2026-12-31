@@ -67,6 +67,10 @@
           "expr": {
             "description": "REQ-AGG-010: a formula's expression tree {op, args}, evaluated on each node's measures (agg 'formula').",
             "type": "object"
+          },
+          "share": {
+            "description": "REQ-AGG-011: the value is shown and sorted as a share of the grand total, of the total of its pivot column, or of its row over all columns.",
+            "enum": ["total", "column", "row"]
           }
         }
       }

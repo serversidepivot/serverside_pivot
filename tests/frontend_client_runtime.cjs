@@ -333,6 +333,53 @@ if (process.env.PIVOT_CLIENT_BATCH_INPUT && process.env.PIVOT_CLIENT_BATCH_OUTPU
         assert.deepEqual(rows.map((row) => [row.rank, row.dense_rank]), [[1, 1], [1, 1], [3, 2], [null, null]]);
     });
 
+    test('a tree has the shares of its whole data, in their order', async () => {
+        const { ClientPivotTransport } = loadClientModule();
+        const TREES = {
+            adjacency: {
+                config: { sourceType: 'adjacency', idField: 'id', parentIdField: 'parent_id' },
+                rows: (x, y, z) => [['A', null, null], ['x', 'A', x], ['y', 'A', y], ['B', null, null], ['z', 'B', z]]
+                    .map(([id, parent_id, value]) => ({ id, parent_id, value })),
+            },
+            path: {
+                config: { mode: 'path', pathField: 'path', pathSeparator: '/' },
+                rows: (x, y, z) => [['A/x', x], ['A/y', y], ['B/z', z]].map(([path, value]) => ({ path, value })),
+            },
+        };
+        for (const [name, { config, rows }] of Object.entries(TREES)) {
+            const read = async (...values) => {
+                const transport = new ClientPivotTransport({ executionMode: 'client', data: rows(...values), tableName: name });
+                const response = await transport.request({
+                    schemaVersion: 1, requestId: `req-${name}`, kind: 'data', table: name,
+                    state: {
+                        viewMode: 'tree', treeConfig: config, expanded: true, sorting: [{ id: 'share', desc: true }],
+                        valConfigs: [{ field: 'value', agg: 'sum', id: 'share', windowFn: 'percent_of_grand_total' }],
+                    },
+                    payload: { start: 0, end: 47 },
+                });
+                assert.equal(response.status, 'data');
+                return response.data.map((row) => [row._path, row.share]);
+            };
+            // Of a total of -35, the smallest value is the largest share.
+            assert.deepEqual(await read(-50, 10, 5), [
+                ['A', 40 / 35], ['A|||x', 50 / 35], ['A|||y', -10 / 35], ['B', -5 / 35], ['B|||z', -5 / 35]]);
+            // A total of 0 has no shares.
+            assert.deepEqual(await read(-50, 10, 40), [
+                ['A', null], ['A|||x', null], ['A|||y', null], ['B', null], ['B|||z', null]]);
+        }
+    });
+
+    test('a row of the measure axis is a percentage only where its engine gave a share', () => {
+        const { createMeasureConfig } = loadClientModule('src/lib/hooks/columns/createMeasureConfig.ts');
+        const { getMeasureAxisRowValueConfig, getConfigDisplayFormat } = createMeasureConfig({
+            valConfigs: [{ field: 'revenue', agg: 'sum', alias: 'share', label: 'Share', windowFn: 'percent_of_grand_total' }],
+            measureAxis: { placement: 'rows', labelField: 'Measure', valueField: 'Value' },
+        });
+        const format = (row) => getConfigDisplayFormat(getMeasureAxisRowValueConfig(row));
+        assert.equal(format({ Measure: 'Share', Value: 1500 }), null); // of the server
+        assert.equal(format({ Measure: 'Share', Value: 0.25, _measureId: 'share' }), 'percent'); // of the browser engine
+    });
+
     test('ClientPivotTransport supports tree, report, table, filter_options, chart, detail, drill, and export', async () => {
         const { ClientPivotTransport } = loadClientModule();
         const transport = new ClientPivotTransport({
@@ -363,14 +410,15 @@ if (process.env.PIVOT_CLIENT_BATCH_INPUT && process.env.PIVOT_CLIENT_BATCH_OUTPU
         assert.ok(treeRes.data.some((r) => r.hierarchy === 'Global HQ'));
         assert.ok(treeRes.data.some((r) => r.hierarchy === 'US East' && r.depth === 1));
 
-        // 2. Report mode with topN and Other row
+        // 2. Report mode: the first groups, one of them open, and the measures over the records of all others
         const reportRes = await transport.request({
             schemaVersion: 1,
             requestId: 'report-1',
             kind: 'data',
             state: {
                 viewMode: 'report',
-                valConfigs: [{ field: 'revenue', agg: 'sum' }],
+                valConfigs: [{ field: 'revenue', agg: 'sum' }, { field: 'revenue', agg: 'avg' }],
+                expanded: { UK: true },
                 reportDef: {
                     root: {
                         field: 'country',
@@ -378,14 +426,21 @@ if (process.env.PIVOT_CLIENT_BATCH_INPUT && process.env.PIVOT_CLIENT_BATCH_OUTPU
                         topN: 2,
                         sortBy: 'revenue_sum',
                         sortDir: 'desc',
-                        includeOther: true,
+                        defaultChild: { field: 'year' },
                     },
                 },
             },
             payload: { start: 0, end: 47 },
         });
         assert.equal(reportRes.status, 'data');
-        assert.ok(reportRes.data.some((r) => r.__isOther__ === true));
+        assert.deepEqual(reportRes.data.map((r) => [r._path, r.revenue_sum, r.revenue_avg, r._has_children, r._otherCount]), [
+            ['USA', 2500, 1250, true, undefined],
+            ['UK', 2000, 1000, true, undefined],
+            ['UK|||2024', 800, 800, false, undefined],
+            ['UK|||2025', 1200, 1200, false, undefined],
+            ['__other__', 2200, 550, false, 2],
+            ['__grand_total__', 6700, 837.5, false, undefined],
+        ]);
 
         // 3. Filter options
         const filterRes = await transport.request({

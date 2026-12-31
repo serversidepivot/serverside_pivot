@@ -871,7 +871,7 @@ class VisualReviewSession:
                 val = predicate()
                 if val:
                     return val
-            except (StaleElementReferenceException, JavascriptException, WebDriverException) as exc:
+            except (IndexError, StaleElementReferenceException, JavascriptException, WebDriverException) as exc:  # nothing yet
                 last_exc = exc
             time.sleep(0.1)
         raise TimeoutError(f"{message} (last_exc={last_exc})")

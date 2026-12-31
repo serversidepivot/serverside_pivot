@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import pyarrow as pa
 import pytest
 from hypothesis import HealthCheck, given, settings
 from pivot_engine.core.exec import execute
@@ -23,8 +24,18 @@ from pivot_engine.core.ir import (
 )
 from pivot_engine.core.physical.level_tables import store_for
 from pivot_engine.core.physical.sibling_index import SIB, is_flat
+from pivot_engine.core.shares import share_of, whole
 
-from .test_core_semantics import RECORDS, _assert_equal, _con, _table, examples, queries
+from .test_core_semantics import (
+    RECORDS,
+    SHARES,
+    _assert_equal,
+    _con,
+    _table,
+    examples,
+    ordered_by_shares,
+    queries,
+)
 
 
 def _full(query: PivotQuery) -> PivotQuery:
@@ -67,7 +78,14 @@ def _composed(con: Any, query: PivotQuery, store: Any = None) -> list[tuple[tupl
     walk(())
     assert grand is not None
     ordered = out + [grand] if after or query.subtotals == "none" else [grand, *out]
-    return [(n["path"], n["values"]) for n in ordered]
+    return [(n["path"], _shown(query, n["values"], grand["values"])) for n in ordered]
+
+
+def _shown(query: PivotQuery, values: dict, total: dict) -> dict:
+    """A sibling table holds the values, also of a measure that is shown as a share (REQ-AGG-011)."""
+    shares = {m.alias: m.share for m in query.measures if m.share is not None}
+    return {alias: value if alias not in shares else share_of(
+        value, whole(values[alias] if shares[alias] == "row" else total[alias])) for alias, value in values.items()}
 
 
 def _current(con: Any, query: PivotQuery, **options: Any) -> list[tuple[tuple[Any, ...], dict]]:
@@ -97,10 +115,32 @@ BASE = PivotQuery(dataset="t", rows=("r", "c"), measures=(MeasureRef("s", "sum",
     replace(BASE, derived=(DerivedMeasure("pp", "percent_of_parent", "s"), DerivedMeasure("rk", "rank", "s"),
                            DerivedMeasure("cu", "cumulative", "s"), DerivedMeasure("pt", "percent_of_total", "s"))),
     replace(BASE, result_filters=(Predicate("s", ">", 2),), derived=(DerivedMeasure("rk", "rank", "s"),)),
-], ids=["plain", "measure-sort", "dim-desc-after", "flat", "derived", "result-filter"])
+    replace(BASE, measures=(MeasureRef("s", "sum", "v", share="total"),), sort=(SortKey("s", desc=True),)),
+], ids=["plain", "measure-sort", "dim-desc-after", "flat", "derived", "result-filter", "share"])
 def test_sibling_tables_compose_examples(query):  # REQ-PAGE-006
     con = _con(_table(R))
     _assert_equal(_composed(con, query), _current(con, query))
+
+
+@SHARES
+def test_siblings_are_in_the_order_of_a_share_and_of_its_value(share, total):  # REQ-SORT-007
+    """One store has them in both orders, which can be opposite."""
+    records, ordered = ordered_by_shares(share, total)
+    con = _con(pa.Table.from_pylist(records))
+    for query in map(_full, ordered):
+        for shown in replace(query, measures=tuple(replace(m, share=None) for m in query.measures)), query:
+            _assert_equal(_composed(con, shown), _current(con, shown))
+
+
+def test_a_share_that_orders_nothing_is_read_with_its_value():  # REQ-AGG-011
+    con = _con(_table(R))
+    store = store_for(con)
+    for share in None, "total", "row":
+        query = replace(BASE, measures=(MeasureRef("s", "sum", "v", share=share),), sort=(SortKey("c"),))
+        store.sibling_rows(query, con.table("t"), 2)
+        execute(query, con.table)
+    assert len(store.siblings) == 1
+    assert len(store.blocks) == 2  # one for each level
 
 
 def test_parents_are_filled_incrementally_and_reused():  # REQ-PAGE-005
@@ -121,7 +161,6 @@ def test_parents_are_filled_incrementally_and_reused():  # REQ-PAGE-005
 @pytest.mark.parametrize("totals", ["visible", "all_data"])
 def test_oracle_filled_sibling_tables_match_the_reference_strategy(ragged, totals):  # REQ-PAGE-006
     import ibis
-    import pyarrow as pa
     from pivot_engine.core.ir import MeasureFilter, Ragged
     from pivot_engine.core.physical.oracle_levels import OracleLevelStore
 

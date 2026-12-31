@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-import json
-import os
-from pathlib import Path
 import threading
 import time
 from typing import Any, Dict, List
+import uuid
 
 import pyarrow as pa
 import pytest
@@ -23,7 +21,6 @@ from pivot_engine import (
 )
 from pivot_engine.diff.baseline_comparison_service import BaselineComparisonService
 from pivot_engine.diff.snapshot_provider import (
-    SnapshotAuthorizationError,
     SnapshotExpiredError,
     SnapshotProvider,
     SnapshotStrategy,
@@ -35,28 +32,24 @@ from pivot_engine.resource_governor import (
 )
 from pivot_engine.streaming.exact_measure_engine import (
     CanonicalPathCodec,
-    ExactMeasureEngine,
-    GRAND_TOTAL_CANONICAL_PATH,
     compute_measure_diff,
     decode_wire_value,
     encode_wire_value,
 )
 from pivot_engine.streaming.reactive_query_coordinator import (
-    ExecutionStrategy,
     ReactiveQueryCoordinator,
 )
 from pivot_engine.streaming.subscription_broker import (
-    PauseMode,
     SubscriptionBroker,
     ViewportWindow,
 )
 from pivot_engine.streaming.versioned_source_adapter import (
     DuckDBSingleOwnerError,
-    SourceCapabilityTier,
-    SourceChangeProvider,
     VersionedSourceAdapter,
 )
 from pivot_engine.types.pivot_spec import Measure, PivotSpec
+
+from .live_support import around_next_read, caught_up, settled
 
 
 @dataclass
@@ -70,13 +63,13 @@ class _Principal:
             self.attributes = {}
 
 
-def _make_stack(arrow_table: pa.Table, table_name: str = "trades", *, backend_uri: str = ":memory:", resource_governor=None, authorizer=None):
-    adapter = create_tanstack_adapter(backend_uri=backend_uri)
+def _make_stack(arrow_table: pa.Table, table_name: str = "trades", *, backend_uri: str = "", resource_governor=None, authorizer=None):
+    adapter = create_tanstack_adapter(backend_uri=backend_uri or f":memory:{uuid.uuid4().hex}")  # revisions start at 1
     if resource_governor is not None:
         adapter.controller.resource_governor = resource_governor
     adapter.controller.load_data_from_arrow(table_name, arrow_table)
     source = VersionedSourceAdapter(adapter.controller)
-    source.register_immutable_arrow_source(table_name, arrow_table, revision=1)
+    source.register_immutable_arrow_source(table_name, arrow_table)
     snapshots = SnapshotProvider(
         adapter.controller,
         source,
@@ -213,20 +206,22 @@ def test_grouped_min_max_init_and_tied_extrema_tier_b_fallback():
     d2 = live_q.apply_batch(b2)
     assert d2.strategy_used == "tier_b_targeted_sql"
     rows, _ = live_q.materialize_hierarchy_rows()
+    assert rows[0]["_syncing"] == {"px_min"}, "until the database tells the next one"
+    rows, _ = settled(live_q).materialize_hierarchy_rows()
     assert rows[0]["px_min"] == 10.0
 
     # Deleting one tied 10.0 triggers Tier B and keeps 10.0; deleting second restores 25.0
     b3 = source.apply_mutation_batch("extrema_t", [{"id": 1}], mode="delete", key_fields=["id"])
     live_q.apply_batch(b3)
-    assert live_q.materialize_hierarchy_rows()[0][0]["px_min"] == 10.0
+    assert settled(live_q).materialize_hierarchy_rows()[0][0]["px_min"] == 10.0
 
     b4 = source.apply_mutation_batch("extrema_t", [{"id": 2}], mode="delete", key_fields=["id"])
     live_q.apply_batch(b4)
-    assert live_q.materialize_hierarchy_rows()[0][0]["px_min"] == 25.0
+    assert settled(live_q).materialize_hierarchy_rows()[0][0]["px_min"] == 25.0
 
 
-# 4. Blocker 1A: Tier B revision race (rev 102 commits while Tier B for rev 101 runs -> never applied twice!)
-def test_tier_b_revision_race_no_double_apply():
+# A batch that arrives during a read advances the view once.
+def test_tier_b_revision_race_no_double_apply(monkeypatch):
     tbl = pa.table({"id": [1, 2], "book": ["A", "A"], "pnl": [10.0, 50.0]})
     _, source, _, _, coordinator, _ = _make_stack(tbl, "race_t")
     spec = PivotSpec(
@@ -251,11 +246,13 @@ def test_tier_b_revision_race_no_double_apply():
         b_rev3 = source.apply_mutation_batch("race_t", [{"id": 3, "book": "A", "pnl": 100.0}], mode="insert")
         concurrent_batch_holder.append(b_rev3)
 
-    delta2 = live_q.apply_batch(b_rev2, on_before_tier_b_sql=_commit_rev3_before_tier_b_sql)
-    assert delta2.strategy_used == "tier_c_authoritative"  # every group moves to rev 3, not only book A
-    assert delta2.source_revision == 3
+    around_next_read(monkeypatch, live_q, before=_commit_rev3_before_tier_b_sql)
+    delta2 = live_q.apply_batch(b_rev2)
+    assert delta2.strategy_used == "tier_b_targeted_sql"
+    settled(live_q)
+    assert live_q.last_applied_revision == 3  # every group moves to rev 3
 
-    # Now replay rev 3 incrementally: Blocker 1A must skip it so pnl_sum stays 150.0 (not 250.0!)
+    # Replaying a known revision keeps the sum at 150.
     b_rev3 = concurrent_batch_holder[0]
     live_q.apply_batch(b_rev3)
     rows, gt = live_q.materialize_hierarchy_rows()
@@ -277,11 +274,7 @@ def test_bootstrap_race_revision_100_101_102():
     # Commit rev 2 before subscribe finishes (simulating mutation between initial render & subscribe)
     source.apply_mutation_batch("trades", [{"id": 1, "pnl": 150.0}], mode="update", key_fields=["id"])
 
-    sub, snap = broker.subscribe(
-        spec=spec,
-        viewport=ViewportWindow(start_row=0, end_row=10),
-        known_revision=1,
-    )
+    sub, snap = broker.subscribe(spec=spec, viewport=ViewportWindow(start_row=0, end_row=10))
     assert snap["sourceRevision"] == 2
     eq_row = next(r for r in snap["rows"] if r["_id"] == "Equities")
     assert eq_row["pnl_sum"] == pytest.approx(350.0)  # 150 + 200
@@ -328,7 +321,9 @@ def test_bootstrap_under_continuous_writes_lock_free_handoff():
             last_frame = frame
 
     # Final state must equal exact SQL sum after all 25 writes: 100+250=350 for id=1, +200 for id=2 = 550!
-    assert sub.live_query.last_applied_revision == writes_done[-1]
+    caught_up(sub.live_query)
+    # A read takes the last number of the whole database, which can be above the one of the last write.
+    assert sub.live_query.last_applied_revision >= writes_done[-1]
     rows, _ = sub.live_query.materialize_hierarchy_rows()
     eq_row = next(r for r in rows if r["_id"] == "Equities")
     assert eq_row["pnl_sum"] == pytest.approx(550.0)
@@ -400,6 +395,7 @@ def test_delete_last_member_of_visible_hierarchy_group_live_vs_baseline():
 
     # Baseline mode keeps EMEA|||France with _diffStatus="removed", SUM->0/-500, AVG->None/None!
     upd_base = broker.poll_updates(sub_base.subscription_id, ack_seq=snap_base["seq"])
+    assert upd_base["type"] in {"PATCH", "SNAPSHOT"}
     snap_after = broker.modify_viewport(sub_base.subscription_id, ViewportWindow(start_row=0, end_row=10))
     fr_row = next(r for r in snap_after["rows"] if r["_path"] == "EMEA|||France")
     assert fr_row["_diffStatus"] == "removed"
@@ -532,13 +528,32 @@ def test_baseline_snapshot_cross_connection_visibility_and_strategies(tmp_path):
         assert d2.physical_table_name is not None
 
         # Query physical snapshot from a separate DuckDB cursor on the same connection
-        raw_con = source._raw_duckdb()
-        cur2 = raw_con.cursor()
+        cur2 = adapter.controller.con.con.cursor()
         cnt = cur2.execute(f"SELECT COUNT(*) FROM {d2.physical_table_name}").fetchone()[0]
         assert cnt == 4
     finally:
         snapshots.close()
-        source.close()
+        adapter.controller.close()
+
+
+@pytest.mark.parametrize("end", ["deleted", "expired", "closed"])
+def test_the_applications_table_outlives_the_baseline_that_names_it(end):
+    adapter, source, snapshots, *_ = _make_stack(_base_trades_table(), "trades", backend_uri=f":memory:{end}_reference")
+    try:
+        adapter.controller.load_data_from_arrow("closing_prices", _base_trades_table())
+        baseline = snapshots.capture_snapshot(
+            "trades", external_table="closing_prices", ttl_seconds=0.1 if end == "expired" else 60
+        )
+        if end == "deleted":
+            assert snapshots.delete_snapshot(baseline.snapshot_id)
+        elif end == "expired":
+            time.sleep(0.15)
+            assert snapshots.list_snapshots("trades") == []
+        else:
+            snapshots.close()
+        assert adapter.controller.con.con.cursor().execute("SELECT count(*) FROM closing_prices").fetchone() == (4,)
+    finally:
+        snapshots.close()
         adapter.controller.close()
 
 
@@ -748,6 +763,206 @@ def test_midstream_sse_security_revocation_and_403_reconnect():
     assert broker.get_subscription(sub.subscription_id) is None
 
 
+@pytest.fixture
+def live_stack(request):
+    def build(table, **options):
+        stack = _make_stack(table, **options)
+        adapter, _, snapshots, _, coordinator, broker = stack
+        request.addfinalizer(adapter.controller.close)
+        request.addfinalizer(snapshots.close)
+        request.addfinalizer(coordinator.close)
+        request.addfinalizer(broker.close)
+        return stack
+
+    return build
+
+
+@pytest.mark.parametrize("mode", ["active", "freeze_snapshot", "pause_live"])
+def test_changing_pause_mode_requires_a_current_grant(live_stack, mode):
+    allowed = True
+
+    def authorize(principal, table):
+        if not allowed:
+            raise PermissionError
+
+    _, _, _, _, coordinator, broker = live_stack(_base_trades_table(), authorizer=authorize)
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("pnl", "sum", "pnl_sum")])
+    sub, _ = broker.subscribe(spec=spec, viewport=ViewportWindow())
+    if mode == "active":
+        broker.set_pause_mode(sub.subscription_id, "pause_live")
+    allowed = False
+    frame = broker.set_pause_mode(sub.subscription_id, mode)
+    assert frame["type"] == "AUTH_REVOKED"
+    assert "rows" not in frame and "grandTotal" not in frame
+    assert broker.get_subscription(sub.subscription_id) is None
+    assert coordinator.active_live_query_count() == 0
+
+
+def test_a_new_median_advances_the_view_even_when_the_sum_stays_the_same(live_stack):
+    table = pa.table({"id": [1, 2, 3], "desk": ["A"] * 3, "pnl": [1, 2, 9]})
+    adapter, source, _, _, _, broker = live_stack(table)
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("pnl", "sum", "s"), Measure("pnl", "median", "m")])
+    sub, _ = broker.subscribe(spec=spec, viewport=ViewportWindow())
+
+    def poll():
+        return broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
+
+    settled(sub.live_query)
+    first = poll()["changedRevision"]
+    assert sub.last_emitted_grand_total["m"] == 2
+    with adapter.controller.con.con.cursor() as cursor:
+        cursor.execute("UPDATE trades SET pnl = 6 - id")
+        expected = cursor.execute("SELECT sum(pnl), median(pnl) FROM trades").fetchone()
+    assert expected == (12, 4)
+    change = source.notify_changed("trades")
+    poll()
+    settled(sub.live_query)
+    frame = poll()
+    total = sub.last_emitted_grand_total
+    assert (total["s"], total["m"]) == expected
+    assert frame["changedRevision"] == change.source_revision > first
+    source.notify_changed("trades")
+    poll()
+    settled(sub.live_query)
+    assert poll()["changedRevision"] == change.source_revision
+
+
+@pytest.mark.parametrize("group", ["Equities", "Grand Total"])
+def test_a_total_reports_offsetting_changes_and_their_return_to_baseline(live_stack, group):
+    _, source, snapshots, _, _, broker = live_stack(_base_trades_table())
+    baseline = snapshots.capture_snapshot("trades")
+    spec = PivotSpec("trades", rows=["desk", "book"], measures=[Measure("pnl", "sum", "s")])
+    sub, _ = broker.subscribe(spec=spec, viewport=ViewportWindow(), baseline_id=baseline.snapshot_id)
+    other, previous = (2, 200) if group == "Equities" else (3, 50)
+
+    def drivers(amount):
+        source.apply_mutation_batch("trades", [{"id": 1, "pnl": 100 + amount}, {"id": other, "pnl": previous - amount}],
+                                    mode="update", key_fields=["id"])
+        frame = broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
+        if group == "Grand Total":
+            patch = frame["grandTotalPatch"]["s"]
+        else:
+            patch = next(p for p in frame["cellPatches"] if p["rowId"] == group)
+        assert patch["value"] == patch["prevValue"] == patch["baselineValue"]
+        return sorted(d["delta"] for d in patch["varianceDrivers"])
+
+    assert drivers(25) == [-25, 25]
+    assert drivers(10) == [-10, 10]
+    assert drivers(0) == []
+
+
+@pytest.mark.parametrize("price", [9, 30])
+def test_a_variance_breakdown_uses_one_revision_for_the_whole_and_its_parts(live_stack, monkeypatch, price):
+    table = pa.table({"id": [1, 2, 3], "desk": ["A", "A", "B"], "pnl": [1, 20, 2]})
+    _, source, snapshots, _, _, broker = live_stack(table)
+    baseline = snapshots.capture_snapshot("trades")
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("pnl", "max", "high")])
+    sub, _ = broker.subscribe(spec=spec, viewport=ViewportWindow(), baseline_id=baseline.snapshot_id)
+    query = sub.live_query
+    with monkeypatch.context() as patched:
+        patched.setattr(query, "refresh_deferred", lambda **_: None)
+        source.apply_mutation_batch("trades", [{"id": 2, "pnl": 3}, {"id": 3, "pnl": price}],
+                                    mode="update", key_fields=["id"])
+        frame = broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
+        total = frame["grandTotalPatch"]["high"]
+        assert total["value"] == max(20, price)
+        assert total["syncing"] == (price < 20)
+        assert not total.get("varianceDrivers")
+    settled(query)
+    frame = broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
+    total = frame["grandTotalPatch"]["high"]
+    assert total["value"] == price and not total["syncing"]
+    assert sorted(d["delta"] for d in total["varianceDrivers"]) == [-17, price - 2]
+
+
+@pytest.mark.parametrize("initial", [11, 111])
+def test_the_grand_total_in_compare_counts_an_empty_selection(live_stack, initial):
+    table = pa.table({"id": [1], "desk": ["A"], "v": [initial]})
+    adapter, source, snapshots, _, _, broker = live_stack(table)
+    baseline = snapshots.capture_snapshot("trades")
+    spec = PivotSpec("trades", rows=["desk"], filters=[{"field": "v", "op": ">", "value": 99}],
+                     measures=[Measure("v", "count", "n"), Measure("v", "sum", "s")])
+    sub, snapshot = broker.subscribe(spec=spec, viewport=ViewportWindow(10, 20), baseline_id=baseline.snapshot_id)
+    total = snapshot["grandTotal"]
+    for amount in (120, 11, 111):
+        source.apply_mutation_batch("trades", [{"id": 1, "v": amount}], mode="update", key_fields=["id"])
+        frame = broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
+        assert frame["type"] == "PATCH"
+        total.update({key: patch["value"] for key, patch in frame["grandTotalPatch"].items()})
+        with adapter.controller.con.con.cursor() as cursor:
+            expected = cursor.execute("SELECT count(v), sum(v) FROM trades WHERE v > 99").fetchone()
+        assert (total["n"], total["s"]) == expected
+
+
+def test_changed_only_shows_changes_that_cancel_out_in_an_open_group(live_stack):
+    _, source, snapshots, _, _, broker = live_stack(_base_trades_table())
+    baseline = snapshots.capture_snapshot("trades")
+    source.apply_mutation_batch("trades", [{"id": 1, "pnl": 125}, {"id": 2, "pnl": 175}],
+                                mode="update", key_fields=["id"])
+    spec = PivotSpec("trades", rows=["desk", "book"], measures=[Measure("pnl", "sum", "s")])
+    sub, snapshot = broker.subscribe(spec=spec, viewport=ViewportWindow(changed_only=True), baseline_id=baseline.snapshot_id)
+    assert {row["_path"]: row["_delta"]["s"] for row in snapshot["rows"]} == {
+        "Equities|||Index": -25, "Equities|||StatArb": 25}
+    closed = broker.modify_viewport(sub.subscription_id, ViewportWindow(expanded_paths=(), changed_only=True))
+    assert closed["rows"] == []
+
+
+def test_the_row_count_follows_groups_outside_the_window(live_stack):
+    _, source, _, _, _, broker = live_stack(_base_trades_table())
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("pnl", "sum", "s")])
+    sub, snapshot = broker.subscribe(spec=spec, viewport=ViewportWindow(0, 0))
+    assert snapshot["rowCount"] == 2
+    for desk, count in (("Zinc", 3), ("Rates", 2)):
+        source.apply_mutation_batch("trades", [{"id": 4, "desk": desk}], mode="update", key_fields=["id"])
+        frame = broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)
+        assert frame["type"] in ("PATCH", "SNAPSHOT")
+        assert frame["rowCount"] == count
+        assert broker.poll_updates(sub.subscription_id, ack_seq=sub.event_seq)["type"] == "HEARTBEAT"
+
+
+def test_live_deltas_keep_every_digit_of_a_decimal(live_stack):
+    amount = Decimal("12345678901234567890123456789012.123456")
+    table = pa.table({"id": [1], "desk": ["A"], "amount": pa.array([amount], type=pa.decimal128(38, 6))})
+    _, source, _, _, _, broker = live_stack(table)
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("amount", "sum", "s")])
+    sub, snapshot = broker.subscribe(spec=spec, viewport=ViewportWindow())
+    source.apply_mutation_batch("trades", [{"id": 1, "amount": 0}], mode="update", key_fields=["id"])
+    frame = broker.poll_updates(sub.subscription_id, ack_seq=snapshot["seq"])
+    assert decode_wire_value(frame["cellPatches"][0]["tickDelta"]) == amount.copy_negate()
+    assert decode_wire_value(frame["grandTotalPatch"]["s"]["tickDelta"]) == amount.copy_negate()
+    assert compute_measure_diff(None, amount, agg="sum", diff_status="removed").delta == amount.copy_negate()
+
+
+@pytest.mark.parametrize("order", ["magnitude", "delta", "abs_delta"])
+def test_row_order_uses_the_full_precision_of_a_decimal(live_stack, order):
+    amounts = [Decimal("-12345678901234567890123456789012.123451"), Decimal("-12345678901234567890123456789012.123452")]
+    table = pa.table({"id": [1, 2], "desk": ["A", "B"], "amount": pa.array(amounts, type=pa.decimal128(38, 6))})
+    _, source, snapshots, _, _, broker = live_stack(table)
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("amount", "sum", "s")])
+    if order == "magnitude":
+        window = ViewportWindow(sort_specs=({"field": "s", "order": "desc", "absoluteSort": True},))
+        _, frame = broker.subscribe(spec=spec, viewport=window)
+    else:
+        baseline = snapshots.capture_snapshot("trades")
+        source.apply_mutation_batch("trades", [{"id": 1}, {"id": 2}], mode="delete", key_fields=["id"])
+        window = ViewportWindow(sort_by_variance=("s", order, True))
+        _, frame = broker.subscribe(spec=spec, viewport=window, baseline_id=baseline.snapshot_id)
+    assert [row["desk"] for row in frame["rows"]] == ["B", "A"]
+
+
+def test_changed_only_includes_a_cent_in_a_trillion(live_stack):
+    table = pa.table({"id": [1], "desk": ["A"], "pnl": [1e12]})
+    _, source, snapshots, _, _, broker = live_stack(table)
+    baseline = snapshots.capture_snapshot("trades")
+    source.apply_mutation_batch("trades", [{"id": 1, "pnl": 1e12 + 0.01}], mode="update", key_fields=["id"])
+    spec = PivotSpec("trades", rows=["desk"], measures=[Measure("pnl", "sum", "s")])
+    _, frame = broker.subscribe(spec=spec, viewport=ViewportWindow(changed_only=True), baseline_id=baseline.snapshot_id)
+    row, = frame["rows"]
+    assert row["_diffStatus"] == "modified"
+    assert row["s"] == 1e12 + 0.01
+    assert row["_delta"]["s"] == row["s"] - 1e12
+
+
 # 20 & 21. Exact Decimal128 precision + CanonicalPathCodec delimiters/NULLs/types
 def test_decimal128_mixed_precision_and_canonical_path_codec():
     val1 = Decimal("123456789012345678.123456")
@@ -800,9 +1015,9 @@ def test_snapshot_resource_exhaustion_rollback_no_orphans():
             cdc_bytes=512 * 1024,
         )
     )
-    _, source, snapshots, _, _, _ = _make_stack(_base_trades_table(), resource_governor=tiny_gov)
+    adapter, source, snapshots, _, _, _ = _make_stack(_base_trades_table(), resource_governor=tiny_gov)
     source.apply_mutation_batch("trades", [{"id": 1, "pnl": 101.0}], mode="update", key_fields=["id"])
-    raw_con = source._raw_duckdb()
+    raw_con = adapter.controller.con.con
     tables_before = {r[0] for r in raw_con.execute("SHOW TABLES").fetchall()}
 
     with pytest.raises(ResourceExhaustedError):
@@ -816,14 +1031,15 @@ def test_snapshot_resource_exhaustion_rollback_no_orphans():
 
 # 23. Concurrent schema evolution invalidates stale state and bumps queryEpoch
 def test_concurrent_schema_evolution_invalidates_and_bumps_query_epoch():
-    _, source, _, _, _, broker = _make_stack(_base_trades_table())
+    adapter, source, _, _, _, broker = _make_stack(_base_trades_table())
     spec = PivotSpec(table="trades", rows=["desk"], measures=[Measure(field="pnl", agg="sum", alias="pnl_sum")])
     sub, snap = broker.subscribe(spec=spec, viewport=ViewportWindow())
     initial_epoch = snap["queryEpoch"]
 
-    # Alter schema on DuckDB and notify schema change
-    source._raw_duckdb().execute("ALTER TABLE trades ADD COLUMN desk_tier VARCHAR DEFAULT 'Core'")
-    source.notify_schema_change("trades")
+    # Alter schema on DuckDB and say that the table changed
+    adapter.controller.con.con.execute("ALTER TABLE trades ADD COLUMN desk_tier VARCHAR DEFAULT 'Core'")
+    source.notify_changed("trades")
+    caught_up(sub.live_query)
 
     upd = broker.poll_updates(sub.subscription_id, ack_seq=snap["seq"])
     assert upd["type"] == "SNAPSHOT"
@@ -831,28 +1047,14 @@ def test_concurrent_schema_evolution_invalidates_and_bumps_query_epoch():
     assert upd["schemaVersion"] != snap["schemaVersion"]
 
 
-# 24, 25, 26. Multi-process file-backed DuckDB guard, honest capability tiers, & Redis failure recovery
-def test_single_owner_guard_capability_tiers_and_redis_reconcile(tmp_path):
-    db_file = tmp_path / "owned.duckdb"
-    a1 = create_tanstack_adapter(backend_uri=f"duckdb:///{db_file}")
-    a1.controller.load_data_from_arrow("t", _base_trades_table())
-    s1 = VersionedSourceAdapter(a1.controller)
+# 24, 25, 26. Multi-process file-backed DuckDB guard & Redis failure recovery
+def test_single_owner_guard_and_redis_reconcile(tmp_path):
+    a1 = create_tanstack_adapter(backend_uri=f"duckdb:///{tmp_path / 'owned.duckdb'}")
     try:
         with pytest.raises(DuckDBSingleOwnerError):
-            VersionedSourceAdapter(a1.controller)
+            VersionedSourceAdapter(a1.controller, distributed_runtime=object())
     finally:
-        s1.close()
         a1.controller.close()
-
-    # Honest SourceChangeProvider capability tiers
-    provider = SourceChangeProvider()
-    cap_ext = provider.resolve_capabilities("ext_tbl", backend_name="postgres", managed_local_duckdb=False)
-    assert cap_ext.tier == SourceCapabilityTier.TIER_4_PERIODIC_REFRESH
-    assert cap_ext.supports_exact_row_deltas is False
-
-    provider.register_change_token_provider("token_tbl", lambda _t: "snap-42")
-    cap_tok = provider.resolve_capabilities("token_tbl", backend_name="snowflake", managed_local_duckdb=False, supports_time_travel=True)
-    assert cap_tok.tier == SourceCapabilityTier.TIER_2_CHANGE_TOKEN
 
     # Redis publish failure does not corrupt sourceRevision and recovers on reconcile
     class _FailingRedisClient:
@@ -871,18 +1073,18 @@ def test_single_owner_guard_capability_tiers_and_redis_reconcile(tmp_path):
             self.settings = type("S", (), {"key_prefix": "test"})()
 
     dist = _FakeDist()
-    a2 = create_tanstack_adapter()
+    a2 = create_tanstack_adapter(f":memory:{uuid.uuid4().hex}")
     a2.controller.load_data_from_arrow("redis_trades", _base_trades_table())
     s2 = VersionedSourceAdapter(a2.controller, distributed_runtime=dist)
     b = s2.apply_mutation_batch("redis_trades", [{"id": 1, "pnl": 111.0}], mode="update", key_fields=["id"])
-    assert b.source_revision == 1
-    assert "redis_trades" in s2._pending_redis_reconciliations
+    assert b.source_revision == 2
+    assert dist.client.events == []
 
     dist.client.fail = False
     recovered = s2.reconcile_pending_observations()
     assert recovered == ["redis_trades"]
     assert len(dist.client.events) == 1
-    s2.close()
+    assert s2.reconcile_pending_observations() == []
 
 
 # 27 & 28. Post-formula Margin % pp diff + Top-3 PnL Explain drivers + Admission policy downgrade
@@ -927,16 +1129,16 @@ def test_baseline_post_formula_margin_pp_pnl_explain_and_admission():
     assert z.delta == 0.0
     assert z.pct_delta is None
 
-    # Admission policy downgrade when max_incremental_bytes is tiny
+    # A view that has no room in memory is read by each screen
     tiny_coord = ReactiveQueryCoordinator(
         coordinator._controller,
         source,
         snapshots,
         coordinator._comparison_service,
-        max_incremental_bytes_per_query=1,  # forces QUERY_ONLY_DIFF
+        max_incremental_bytes_per_query=1,
     )
     q_downgraded = tiny_coord.acquire_live_query(spec)
-    assert q_downgraded.strategy == ExecutionStrategy.QUERY_ONLY_DIFF
+    assert (q_downgraded.mode, q_downgraded.groups) == ("visible_reload", {})
 
 
 # 29 & 30. FastAPI HTTP/SSE endpoints + Dash same-origin fast-lane endpoint

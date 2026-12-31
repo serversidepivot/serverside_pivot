@@ -32,7 +32,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from types import MappingProxyType
+from types import MappingProxyType, MethodType
 from typing import Any, Callable, Dict, FrozenSet, Iterable, Iterator, List, Mapping, Optional, Tuple
 from uuid import UUID
 
@@ -56,6 +56,7 @@ __all__ = [
     "unguarded_table",
     "require_proven_path",
     "row_scoped",
+    "running_an_expression",
     "scope_values",
     "scoped_execution",
     "submit_with_scope",
@@ -65,6 +66,11 @@ __all__ = [
 
 class ScopeError(PermissionError, RequestRejected):
     """Base class: every scope failure is an authorization failure, never evidence of an unhealthy backend."""
+
+    code = "authorization_denied"
+
+    def answer(self) -> Dict[str, Any]:
+        return {"code": self.code, "reasons": []}  # the reason stays on the server
 
 
 class UnscopedAccessError(ScopeError):
@@ -120,10 +126,22 @@ _EMPTY_SCOPE = ScopeContext(grants=MappingProxyType({}))
 _CURRENT: contextvars.ContextVar[ScopeContext] = contextvars.ContextVar(  # noqa: B039
     "pivot_scope_context", default=_EMPTY_SCOPE
 )
+_RUNS_AN_EXPRESSION: contextvars.ContextVar[bool] = contextvars.ContextVar("pivot_runs_an_expression", default=False)
 
 
 def current_scope() -> ScopeContext:
     return _CURRENT.get()
+
+
+@contextlib.contextmanager
+def running_an_expression() -> Iterator[None]:
+    """While Ibis runs an expression, which many of its backends do with their own ``raw_sql``. The tables in it got
+    their scope when it was written: the guard refuses only SQL that somebody wrote as text."""
+    token = _RUNS_AN_EXPRESSION.set(True)
+    try:
+        yield
+    finally:
+        _RUNS_AN_EXPRESSION.reset(token)
 
 
 # --------------------------------------------------------------------- predicate
@@ -254,7 +272,7 @@ class _ConnectionGuard:
         return apply_scope(name, self.raw_table(name, *args, **kwargs), protected=self.protected)
 
     def _check_sql(self, query: Any) -> None:
-        if not self.protected:
+        if not self.protected or _RUNS_AN_EXPRESSION.get():
             return
         text = str(query or "").lower()
         hits = [t for t in self.protected if re.search(rf"(?<![a-z0-9_]){re.escape(t)}(?![a-z0-9_])", text)]
@@ -272,8 +290,8 @@ class _ConnectionGuard:
         return self._raw_raw_sql(query, *args, **kwargs)
 
     def cover(self, view: Any) -> None:
-        """Hold another cursor of the same database to this connection's raw-SQL rule."""
-        native = view.raw_sql
+        """Hold another connection of the same database to this one's raw-SQL rule."""
+        native = MethodType(type(view).raw_sql, view)
 
         def raw_sql(query: Any, *args: Any, **kwargs: Any) -> Any:
             self._check_sql(query)

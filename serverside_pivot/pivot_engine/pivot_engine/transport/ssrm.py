@@ -55,6 +55,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+from ..answer_limits import row_count
 from ..core.identity import CanonicalPathCodec, CanonicalScalarCodec
 from ..core.ir import DetailQuery, MeasureRef, PivotQuery, Predicate, PredicateGroup, SortKey, Window
 from ..core.rejection import RequestRejected
@@ -63,8 +64,8 @@ __all__ = ["GROUP_AUTO_COLUMN_ID", "ID_FIELD", "LABELS_FIELD", "SsrmOptions", "S
            "encode_groups", "encode_records", "filter_predicates", "json_value", "plan_request",
            "read_filter_values", "read_rows", "type_families"]
 
-# Server-owned row security of one request: column families → (predicates, the fields they protect).
-Security = Callable[[Mapping[str, str]], Tuple[Tuple[Any, ...], Tuple[str, ...]]]
+# Server-owned row security of one request: column families → predicates.
+Security = Callable[[Mapping[str, str]], Tuple[Any, ...]]
 MAX_FILTER_VALUES = 10_000
 _JS_SAFE_INTEGER = 2**53 - 1
 
@@ -462,14 +463,14 @@ def filter_predicates(filter_model: Any, families: Mapping[str, str], options: S
 # --------------------------------------------------------------------- request → IR
 
 
-def _window(request: Mapping[str, Any]) -> Tuple[int, Optional[int]]:
+def _window(request: Mapping[str, Any]) -> Tuple[int, int]:
     start, end = request.get("startRow"), request.get("endRow")
     if start is None and end is None:
-        return 0, None
+        return 0, row_count(None)
     start, end = _Json.integer(start, "startRow"), _Json.integer(end, "endRow")
     if start < 0 or end < start:
         raise _invalid("startRow/endRow must satisfy 0 <= startRow <= endRow.")
-    return start, end - start
+    return start, row_count(end - start)
 
 
 def _sort_items(sort_model: Any) -> List[Tuple[str, bool, bool]]:
@@ -486,14 +487,14 @@ def _sort_items(sort_model: Any) -> List[Tuple[str, bool, bool]]:
 
 
 def plan_request(request: Any, *, dataset: str, families: Mapping[str, str],
-                 server_filters: Sequence[Any] = (), protected_fields: Sequence[str] = (),
+                 server_filters: Sequence[Any] = (),
                  column_members: Optional[Sequence[Tuple[Any, ...]]] = None,
                  options: SsrmOptions = SsrmOptions()) -> SsrmPlan:
     """Map one ``IServerSideGetRowsRequest``.
 
-    ``server_filters`` are the server-owned row-security predicates; client filters on
-    ``protected_fields`` are dropped, exactly as for the product's own requests. In pivot mode,
-    ``column_members`` is the ordered column catalog (``exec.column_members``) of the same query.
+    ``server_filters`` are the server-owned row-security predicates; a record must satisfy them and the
+    grid's own filters. In pivot mode, ``column_members`` is the ordered column catalog
+    (``exec.column_members``) of the same query.
     """
     request = _Json.obj(request, "the request")
     grid = _Grid(request, families, options, dataset)
@@ -502,10 +503,7 @@ def plan_request(request: Any, *, dataset: str, families: Mapping[str, str],
         raise _invalid("groupKeys must be no longer than rowGroupCols.")
     rows = tuple(g.source for g in grid.groups)
     path = tuple(_group_key(k, families[rows[i]]) for i, k in enumerate(keys))
-    protected = set(protected_fields)
-    client = tuple(p for p in filter_predicates(request.get("filterModel"), families, options, grid=grid)
-                   if not (_fields_of(p) & protected))
-    filters = (*client, *server_filters)
+    filters = (*filter_predicates(request.get("filterModel"), families, options, grid=grid), *server_filters)
     offset, limit = _window(request)
     pivot = request.get("pivotMode") is True
     sort_items = _sort_items(request.get("sortModel"))
@@ -580,12 +578,6 @@ def _pivot_fields(members: Sequence[Tuple[Any, ...]], values: Sequence[_Bound],
         raise SsrmRequestError("ssrm_ambiguous_pivot_member",
                                "two pivot members print the same text; their columns cannot be told apart.")
     return fields, cells
-
-
-def _fields_of(p: Any) -> Set[str]:
-    if isinstance(p, PredicateGroup):
-        return set().union(*(_fields_of(i) for i in p.items))
-    return {p.field}
 
 
 def _sort(sort_items: Sequence[Tuple[str, bool, bool]], grid: _Grid, values: Mapping[str, str],
@@ -719,8 +711,8 @@ def type_families(relation: Any) -> Dict[str, str]:
     return {name: type_family(dtype) for name, dtype in relation.schema().items()}
 
 
-def _no_security(_: Mapping[str, str]) -> Tuple[Tuple[Any, ...], Tuple[str, ...]]:
-    return (), ()
+def _no_security(_: Mapping[str, str]) -> Tuple[Any, ...]:
+    return ()
 
 
 def _typed(read: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
@@ -740,13 +732,11 @@ def _typed(read: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _dataset_families(resolve: Callable[[str], Any], dataset: str) -> Dict[str, str]:
-    from ibis.common.exceptions import TableNotFound
-
     from ..backends.table_catalog import DatasetNotRegisteredError
 
     try:
         return type_families(resolve(dataset))
-    except (TableNotFound, DatasetNotRegisteredError):
+    except DatasetNotRegisteredError:
         raise SsrmRequestError("ssrm_unknown_dataset", f"dataset {dataset!r} is not loaded on the server.") from None
 
 
@@ -762,14 +752,14 @@ def read_rows(request: Any, resolve: Callable[[str], Any], *, dataset: str,
 
     def read() -> Dict[str, Any]:
         families = _dataset_families(resolve, dataset)
-        server, protected = security(families)
+        server = security(families)
         key = tuple(options.record_keys.get(dataset, ()))
         if any(k not in families for k in key):
             raise ValueError(f"SsrmOptions.record_keys[{dataset!r}] names a column the dataset does not have.")
 
         def plan(members: Optional[Sequence[Tuple[Any, ...]]]) -> SsrmPlan:
             return plan_request(request, dataset=dataset, families=families, server_filters=server,
-                                protected_fields=protected, column_members=members, options=options)
+                                column_members=members, options=options)
 
         first = plan(())
         if first.kind == "records":
@@ -801,16 +791,13 @@ def read_filter_values(request: Any, resolve: Callable[[str], Any], *, dataset: 
         fld = grid.field_of(column)
         if fld is None:
             raise SsrmRequestError("ssrm_unknown_column", f"column {column!r} is not in the dataset.")
-        server, protected = security(families)
-        hidden = set(protected)
-        client = tuple(p for p in filter_predicates(body.get("filterModel"), families, options, skip=fld, grid=grid)
-                       if not (_fields_of(p) & hidden))
+        client = filter_predicates(body.get("filterModel"), families, options, skip=fld, grid=grid)
         raw_limit, raw_offset = body.get("limit"), body.get("offset")
         search = _Json.optional_text(body.get("search"), "search")
         limit = MAX_FILTER_VALUES if raw_limit is None else max(0, min(_Json.integer(raw_limit, "limit"),
                                                                        MAX_FILTER_VALUES))
         offset = 0 if raw_offset is None else max(0, _Json.integer(raw_offset, "offset"))
-        query = DistinctQuery(dataset, fld, filters=(*client, *server), search=search or None,
+        query = DistinctQuery(dataset, fld, filters=(*client, *security(families)), search=search or None,
                               window=Window(offset, limit))
         values, total = core.distinct_values(query, resolve)
         return {"values": [json_value(v) for v in values], "total": int(total)}

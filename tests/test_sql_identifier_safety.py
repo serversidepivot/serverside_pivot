@@ -5,6 +5,7 @@ import pyarrow as pa
 
 from pivot_engine.backends.ibis_backend import IbisBackend
 from pivot_engine import PivotController
+from pivot_engine.live.changes import ChangeLog
 from pivot_engine.util.sql_builder import quote_ident
 
 
@@ -33,7 +34,8 @@ def test_quote_ident_escapes_embedded_quotes():
     assert quote_ident(INJECTED_COLUMN) == '"x""); DROP TABLE victim; --"'
 
 
-def test_controller_arrow_fallback_treats_table_name_as_identifier():
+def test_controller_arrow_fallback_treats_table_name_as_identifier(monkeypatch):
+    monkeypatch.setattr(PivotController, "changes", ChangeLog())
     connection = duckdb.connect(":memory:")
     connection.execute("CREATE TABLE victim(x INTEGER)")
     controller = PivotController.__new__(PivotController)

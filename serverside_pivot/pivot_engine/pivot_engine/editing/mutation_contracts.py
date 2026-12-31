@@ -17,8 +17,12 @@ class MutationController(Protocol):
     @property
     def backend_capabilities(self) -> BackendCapabilities: ...
 
-    def mutation_transaction(self) -> AbstractContextManager[Any]:
-        """Keep the transaction on the worker thread performing the writes."""
+    def mutation_transaction(self, table_name: str) -> AbstractContextManager[Any]:
+        """Around the writes to one table. Keep the transaction on the worker thread performing them."""
+        ...
+
+    def mutation_statement(self, table_name: str) -> AbstractContextManager[Any]:
+        """Around one statement that writes to a table and commits by itself."""
         ...
 
     def get_table_columns(self, table_name: str) -> list[str]: ...

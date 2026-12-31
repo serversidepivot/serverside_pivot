@@ -12,7 +12,7 @@ derived measures still partition by the real parent, as in the flat view.
 # ruff: noqa: S608
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import ibis
 
@@ -57,11 +57,12 @@ def _partition(keys: Sequence[str], alias: str) -> str:
 
 
 def sql(query: PivotQuery, depth: int, tables: Dict[int, str], block_schema: Any, *,
-        defaults: Dict[Any, Any], member_key_tables: Dict[Tuple[int, str], str],
+        defaults: Dict[Any, Any], signs: Mapping[int, int], member_key_tables: Dict[Tuple[int, str], str],
         restricted: bool, source_schema: Any = None) -> str:
     """The sibling rows of ``depth`` (restricted to ``$parents_<depth>`` when ``restricted``).
 
-    ``tables`` maps a depth to its block's table reference; depth 0 reads the depth-1 block.
+    ``tables`` maps a depth to its block's table reference; depth 0 reads the depth-1 block. ``signs``: as in
+    :func:`native_view.sql`.
     """
     q = query
     quote = lf.quote
@@ -83,25 +84,24 @@ def sql(query: PivotQuery, depth: int, tables: Dict[int, str], block_schema: Any
     order: List[str] = []
     plain_sorted: Set[str] = set()
     joined_mk: Set[Tuple[int, str]] = set()
+    shares = q.shares()
+
+    def by_measure(idx: int, s: Any, value: str) -> List[str]:
+        return nv.measure_order(s, shares.get(s.field), value, f"n.{quote(s.field)}", signs.get(idx, 1), num[s.field])
+
     for idx, s in enumerate(q.sort if depth else ()):
         own_level = not flat and s.field == q.rows[depth - 1]
         if s.field in measures and s.member is not None:
             m = measures[s.field]
-            member = " AND ".join(
-                f"b.{quote(col)} IS NOT DISTINCT FROM CAST($sm{idx}_{j} AS {nv.dtype(block_schema[col])})"
-                for j, col in enumerate(q.columns)) or "TRUE"
-            cell_where = [f"b.{quote(DEPTH)} = {depth}", f"b.{quote(lf.CELL)}", member]
             ctes.append(f"sc{idx} AS (SELECT " + ", ".join([*(f"b.{quote(k)}" for k in keys),  # nosec B608
                                                              f"b.{quote(s.field)} AS __cv", "TRUE AS __hit"])
-                        + f" FROM {source} b WHERE " + " AND ".join(cell_where) + ")")
+                        + f" FROM {source} b WHERE b.{quote(DEPTH)} = {depth} AND b.{quote(lf.CELL)}"
+                        + f" AND {nv.in_member(q.columns, idx, 'b', block_schema)})")
             joins.append(f"LEFT JOIN sc{idx} ON {_match(keys, 'n', f'sc{idx}')}")
             fallback = nv._cell_fallback(m, q, defaults, idx, "n")
-            value = f"CASE WHEN sc{idx}.__hit IS NULL THEN {fallback} ELSE sc{idx}.__cv END"
-            order.append(nv._order_term(value, desc=s.desc, absolute=s.absolute, nulls_first=s.nulls_first,
-                                        dtype=num[s.field]))
+            order += by_measure(idx, s, f"CASE WHEN sc{idx}.__hit IS NULL THEN {fallback} ELSE sc{idx}.__cv END")
         elif s.field in measures:
-            order.append(nv._order_term(f"n.{quote(s.field)}", desc=s.desc, absolute=s.absolute,
-                                        nulls_first=s.nulls_first, dtype=num[s.field]))
+            order += by_measure(idx, s, f"n.{quote(s.field)}")
         elif s.by and s.field in q.rows and (flat or own_level):
             level = q.rows.index(s.field) + 1
             ref = member_key_tables.get((level, s.by))
@@ -136,7 +136,11 @@ def sql(query: PivotQuery, depth: int, tables: Dict[int, str], block_schema: Any
 
     if q.derived:
         siblings = _partition(parent_keys, "o")
-        grand = f"(SELECT {{of}} FROM {tables[1]} g WHERE g.{quote(DEPTH)} = 0 AND NOT g.{quote(lf.CELL)})"  # nosec B608
+
+        def grand(alias: str) -> str:
+            return (f"(SELECT g.{quote(alias)} FROM {tables[1]} g "  # nosec B608
+                    f"WHERE g.{quote(DEPTH)} = 0 AND NOT g.{quote(lf.CELL)})")
+
         parent_of = sorted({d.of for d in q.derived if d.func == "percent_of_parent"})
         derived_join = ""
         if parent_of and depth >= 2 and not flat:
@@ -156,14 +160,13 @@ def sql(query: PivotQuery, depth: int, tables: Dict[int, str], block_schema: Any
                 val = (f"CASE WHEN {den} IS NULL OR {den} = 0 THEN {number(d.null_value)} "
                        f"ELSE {v}::DOUBLE / {den}::DOUBLE END")
             elif d.func == "percent_of_total":
-                den = grand.format(of=f"g.{quote(d.of)}")
+                den = grand(d.of)
                 val = f"CASE WHEN {den} IS NULL OR {den} = 0 THEN NULL ELSE {v}::DOUBLE / {den}::DOUBLE END"
             elif d.func == "percent_of_parent":
                 if depth == 0 or (flat and depth >= 2):  # no visible parent (REQ-AGG-007)
                     val = "NULL"
                 else:
-                    den = (grand.format(of=f"g.{quote(d.of)}") if depth == 1
-                           else f"pp.{quote('__pp_' + d.of)}")
+                    den = grand(d.of) if depth == 1 else f"pp.{quote('__pp_' + d.of)}"
                     val = f"{v}::DOUBLE / NULLIF({den}::DOUBLE, 0)"
             elif d.func in {"rank", "dense_rank"}:
                 direction = "DESC" if d.desc else "ASC"
@@ -200,12 +203,14 @@ def sql(query: PivotQuery, depth: int, tables: Dict[int, str], block_schema: Any
 
 
 def identity_query(query: PivotQuery, depth: int) -> PivotQuery:
-    """What a sibling table's contents depend on, besides its block and dataset revision."""
+    """What a sibling table's contents depend on, besides its block and dataset revision. A share only orders them."""
     from dataclasses import replace
 
     from ..ir import Window
 
+    sorted_by = {s.field for s in query.sort}
     return replace(query, expanded=None, collapsed=frozenset(), window=Window(), column_members=(),
+                   measures=tuple(m if m.alias in sorted_by else replace(m, share=None) for m in query.measures),
                    subtotals="none" if is_flat(query, depth) else "before")
 
 

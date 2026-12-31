@@ -249,7 +249,7 @@ export function createMeasureConfig(
         const memberAgg = member
             ? String(member.agg || member.aggregation || '').toLowerCase()
             : '';
-        return valConfigs.find((config) => {
+        const found = valConfigs.find((config) => {
             if (!config || typeof config !== 'object') return false;
 
             const configKey = getValKey(config);
@@ -259,6 +259,8 @@ export function createMeasureConfig(
             }
             return String(config.label || '') === rowLabelText;
         }) || null;
+        // The server gives the value itself on such a row; only the browser engine, which names the measure, a share.
+        return found && found.windowFn && !rowData._measureId ? { ...found, windowFn: null } : found;
     };
 
     const buildMeasureHeaderStyle = (config: InteropValue) => {

@@ -10,8 +10,9 @@ from typing import Any, FrozenSet, Mapping, NoReturn, Optional
 
 from ..core.authority.scope import names_no_rows
 from ..core.identity import CanonicalScalarCodec
-from ..security_events import log_authorization_denied
+from ..security_events import log_authorization_denied, principal_subject
 from .contracts import RuntimeContractError
+from .table_rules import TableRules
 
 
 class RuntimeDatasetAuthorizationError(RuntimeContractError, PermissionError):
@@ -65,7 +66,8 @@ def _scope_values(value: Any) -> tuple[Any, ...]:
 
 
 def _scope_fingerprint(table: str, field_values: Mapping[str, tuple[Any, ...]]) -> str:
-    """Create a stable cache/ticket scope identity without exposing values."""
+    """Create a stable cache/ticket scope identity without exposing values. Values of two types are two rights: a date
+    is not its text."""
     canonical = {
         "table": str(table),
         "fields": [
@@ -74,7 +76,7 @@ def _scope_fingerprint(table: str, field_values: Mapping[str, tuple[Any, ...]]) 
         ],
     }
     encoded = json.dumps(
-        canonical, sort_keys=True, separators=(",", ":"), default=str
+        canonical, sort_keys=True, separators=(",", ":"), default=lambda value: [type(value).__name__, str(value)]
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -117,7 +119,6 @@ class RowSecurityPolicy:
         )
 
     def grant(self, *, table: str, principal: Any) -> "RowScopeGrant":
-        subject = str(getattr(principal, "id", None) or "anonymous")
         if self.mode == _ROW_SECURITY_GLOBAL:
             field_values: Mapping[str, tuple[Any, ...]] = MappingProxyType({})
         else:
@@ -132,7 +133,7 @@ class RowSecurityPolicy:
             field_values = MappingProxyType(values)
         return RowScopeGrant(
             table=str(table),
-            subject=subject,
+            subject=principal_subject(principal),
             field_values=field_values,
             scope_fingerprint=_scope_fingerprint(str(table), field_values),
         )
@@ -148,6 +149,11 @@ class RowScopeGrant:
     scope_fingerprint: str
     dataset_parameters: Optional[Mapping[str, Any]] = field(default=None, repr=False)
 
+    @property
+    def right(self) -> str:
+        """The rows that this grant opens: the same text for the same right, whatever the dataset parameters."""
+        return _scope_fingerprint(self.table, self.field_values)
+
     def with_dataset_parameters(self, values: Mapping[str, Any]) -> RowScopeGrant:
         """Bind typed SQL values to this grant's cache identity in deterministic order."""
         if self.dataset_parameters is not None:
@@ -158,13 +164,25 @@ class RowScopeGrant:
                        dataset_parameters=MappingProxyType(dict(values)))
 
     def apply_to_filters(self, filters: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+        """``filters`` and this right. A column that has both must satisfy both: a filter only narrows a right."""
         scoped = dict(filters or {})
-        for field, values in self.field_values.items():
-            scoped[field] = {
+        for column, values in self.field_values.items():
+            right = {
                 "type": "eq" if len(values) == 1 else "in",
                 "value": values[0] if len(values) == 1 else list(values),
+                "caseSensitive": True,
             }
+            own = scoped.get(column)
+            if own is None or own == "":
+                scoped[column] = right
+            elif own != right and not _is_narrowed_by(own, {"field": column, **right}):
+                scoped[column] = {"operator": "AND", "conditions": [own, {"field": column, **right}]}
         return scoped
+
+
+def _is_narrowed_by(own: Any, right: Mapping[str, Any]) -> bool:
+    """True if a filter holds ``right`` already, beside a condition of its own."""
+    return isinstance(own, Mapping) and str(own.get("operator")).upper() == "AND" and right in own.get("conditions", ())
 
 
 @dataclass(frozen=True)
@@ -222,15 +240,12 @@ class RuntimeDatasetAuthorizer:
         })
 
     A missing table entry (including an entirely empty policy) is denied.
-    ``"*"`` may be used deliberately for a server-wide rule.
+    ``"*"`` may be used deliberately for a server-wide rule. It covers the tables
+    without an entry of their own; a request names a listed table as the policy does.
     """
 
     def __init__(self, table_permissions: Optional[Mapping[str, Any]] = None) -> None:
-        self._table_permissions = {
-            str(table).strip(): DatasetTableAccess.from_value(access)
-            for table, access in (table_permissions or {}).items()
-            if str(table).strip()
-        }
+        self._rules = TableRules(table_permissions, DatasetTableAccess.from_value)
 
     @staticmethod
     def _role(principal: Any) -> str:
@@ -266,13 +281,14 @@ class RuntimeDatasetAuthorizer:
                 operation=normalized_operation,
                 reason="unsupported_operation",
             )
-        access = self._table_permissions.get(normalized_table) or self._table_permissions.get("*")
+        access = self._rules.of(normalized_table)
         if access is None:
             self._deny(
                 principal=principal,
                 table=normalized_table,
                 operation=normalized_operation,
-                reason="dataset_not_configured",
+                reason=("listed_under_another_name" if self._rules.may_be_listed(normalized_table)
+                        else "dataset_not_configured"),
                 message="This dataset is not authorized for the current principal.",
             )
         if self._role(principal) not in access.roles:

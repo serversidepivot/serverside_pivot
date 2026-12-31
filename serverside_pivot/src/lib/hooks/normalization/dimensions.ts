@@ -342,6 +342,14 @@ export const getCustomDimensionLabel = (customDimensions: InteropValue[], field:
     return match && match.name ? match.name : '';
 };
 
+export const getReportHeaderLabel = (reportDef: InteropValue) => {
+    const root = reportDef && typeof reportDef === 'object' ? reportDef.root : null;
+    if (!root || typeof root !== 'object') return 'Lines';
+    if (root.label && root.label.trim()) return root.label.trim();
+    if (root.field && root.field.trim()) return formatDisplayLabel(root.field);
+    return 'Lines';
+};
+
 export const formatCustomAwareFieldLabel = (field: InteropValue, customDimensions: InteropValue[] = []) => (
     getCustomDimensionLabel(customDimensions, field) || formatDisplayLabel(field)
 );

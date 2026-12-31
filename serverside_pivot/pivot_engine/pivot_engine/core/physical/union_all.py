@@ -12,6 +12,7 @@ column per measure alias, and ``__depth`` (0 = grand total).  Presence is
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
@@ -37,6 +38,10 @@ __all__ = ["AggregateProvider", "DEPTH", "LevelAggregate", "ORD", "Restriction",
 # restriction keeps (``Level.parent_restriction``; None = every record).
 Restriction = Optional[Tuple[Tuple[str, ...], FrozenSet[Tuple[Any, ...]]]]
 LevelAggregate = Callable[[Sequence[str], Restriction], Any]
+# (keys, restriction, cell sort entries) -> relation with ``keys`` + ``__cell<number of keys>_<n>`` per entry ``n``:
+# its measure in its column member (one row without keys). An entry is (n, the sort key, its member).
+CellValues = Callable[[Sequence[str], Restriction, Sequence[Any]], Any]
+
 
 @dataclass
 class AggregateProvider:
@@ -47,7 +52,7 @@ class AggregateProvider:
     eligible: Any
     aggregate: LevelAggregate
     member_min: Callable[[Sequence[str], Restriction, str, str], Any]
-    cell_values: Callable[[Sequence[str], Restriction, Sequence[Any]], Any]
+    cell_values: CellValues
 
 
 _CMP = {
@@ -650,9 +655,11 @@ def tree(
         union = union.filter((union[DEPTH] <= depth) | ~descendants)
     union, ancestor = (union, {}) if q.subtotals == "none" else _with_ancestor_measures(union, parts, plan)
     union, member_key = _with_member_keys(union, source, plan, provider)
-    union, cell_sort = _with_cell_sorts(union, source, plan, provider)
+    cell_values = _cell_values(source, plan) if provider is None else provider.cell_values
+    union, cell_sort = _with_cell_sorts(union, cell_values, plan)
+    union, totals = _with_sort_totals(union, parts[0], cell_values, plan)
     if q.subtotals == "none":
-        flat = _flat_order(union, plan, member_key, cell_sort)
+        flat = _flat_order(union, plan, member_key, cell_sort, totals)
         return _with_derived(union, flat, plan) if q.derived else (union, flat)
     order: List[Any] = []
     for i, k in enumerate(q.rows, start=1):
@@ -661,11 +668,12 @@ def tree(
         order.append(below if q.subtotals == "before" else below.desc())
         dimension_sorted = magnitude_tied = False
         for n, (field, desc, is_measure, absolute, nulls_first) in enumerate(plan.sort):
-            if is_measure and (i, n) in cell_sort:  # REQ-SORT-004: the ancestor's value in one column member
-                value = union[cell_sort[(i, n)]]
-            elif is_measure:
-                value = union[ancestor[(i, field)]]
-            elif field == k and k in member_key:  # REQ-SORT-003: the member's key; ties by member value
+            if is_measure:  # the ancestor's value, over all columns or in one column member (REQ-SORT-004)
+                own = union[ancestor[(i, field)]]
+                value = union[cell_sort[(i, n)]] if (i, n) in cell_sort else own
+                order += _measure_terms(union, plan, n, value, own, totals)
+                continue
+            if field == k and k in member_key:  # REQ-SORT-003: the member's key; ties by member value
                 value = union[member_key[k]]
             elif field == k:
                 value, dimension_sorted = union[k], True
@@ -808,18 +816,32 @@ def sort_terms(value: Any, *, desc: bool, absolute: bool, nulls_first: bool) -> 
     return [_null_rank(value, nulls_first), *(k.desc() if desc else k.asc() for k in keys)]
 
 
+def _measure_terms(union: Any, plan: LogicalPlan, n: int, value: Any, own: Any, totals: Dict[int, str]) -> List[Any]:
+    """The order terms of the measure entry ``n``: by ``value``, or by the share it is shown as (REQ-SORT-007).
+    ``own``: the node's value over all columns; ``totals``: :func:`_with_sort_totals`."""
+    s = plan.query.sort[n]
+    if s.member is not None and plan.query.shares().get(s.field) == "row":
+        value = value.cast("float64") / own.cast("float64").nullif(0.0)
+    if n not in totals:
+        return sort_terms(value, desc=s.desc, absolute=s.absolute, nulls_first=s.nulls_first)
+    total = union[totals[n]]
+    ways = [(total != 0, s.desc)] if s.absolute else [(total > 0, s.desc), (total < 0, not s.desc)]
+    return [term for counts, desc in ways for term in sort_terms(
+        ibis.ifelse(counts, value, ibis.null().cast(value.type())),
+        desc=desc, absolute=s.absolute, nulls_first=s.nulls_first)]
+
+
 def _flat_order(union: Any, plan: LogicalPlan, member_key: Dict[str, str],
-                cell_sort: Dict[Tuple[int, int], str]) -> List[Any]:
+                cell_sort: Dict[Tuple[int, int], str], totals: Dict[int, str]) -> List[Any]:
     """REQ-LAYOUT-002: leaves ordered by the sort entries in precedence, then every row dimension; grand total last."""
     leaf = len(plan.rows)
     order: List[Any] = [(union[DEPTH] == 0).ifelse(1, 0)]
     for n, (field, desc, is_measure, absolute, nulls_first) in enumerate(plan.sort):
-        if is_measure and (leaf, n) in cell_sort:
-            value = union[cell_sort[(leaf, n)]]
-        elif field in member_key:
-            value = union[member_key[field]]
-        else:
-            value = union[field]
+        if is_measure:
+            value = union[cell_sort[(leaf, n)]] if (leaf, n) in cell_sort else union[field]
+            order += _measure_terms(union, plan, n, value, union[field], totals)
+            continue
+        value = union[member_key[field]] if field in member_key else union[field]
         order += sort_terms(value, desc=desc, absolute=absolute, nulls_first=nulls_first)
     ordered = {field for field, _d, is_measure, _a, _nf in plan.sort if not is_measure and field not in member_key}
     tied = {field for field, _d, is_measure, absolute, _nf in plan.sort
@@ -880,6 +902,21 @@ _UNITS = {"d": 1.0, "w": 7.0, "m": 30.4375, "y": 365.25}
 _MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 
+def days_of_tenor(text: str) -> Optional[float]:
+    """:func:`tenor_days` of one text, without a database."""
+    tenor = re.match(TENOR_PATTERN, text)
+    if tenor and tenor[2].lower() in _UNITS:
+        return float(tenor[1]) * _UNITS[tenor[2].lower()]
+    iso = re.match(ISO_PATTERN, text)
+    if iso:
+        year, month, day = (float(part) for part in iso.groups())
+        return (year - 1970.0) * 365.25 + (month - 1.0) * 30.4375 + day
+    named = re.match(MONTH_YEAR_PATTERN, text)
+    if named and named[1].lower()[:3] in _MONTHS:
+        return (float(named[2]) - 1970.0) * 365.25 + _MONTHS.index(named[1].lower()[:3]) * 30.4375
+    return None
+
+
 def tenor_days(text: Any) -> Any:
     """REQ-SORT-005: days of a tenor (1D, 2W, 6M, 1Y), else of an ISO date, else of a month-year; else NULL."""
     def group(pattern: str, i: int) -> Any:
@@ -900,52 +937,66 @@ def tenor_days(text: Any) -> Any:
     return ibis.cases((tenor.notnull(), tenor), (year.notnull(), iso), (month_year.notnull(), month_year), else_=null)
 
 
-def _with_cell_sorts(
-    union: Any, source: Any, plan: LogicalPlan, provider: Optional[AggregateProvider] = None,
-) -> Tuple[Any, Dict[Tuple[int, int], str]]:
-    """Attach, per level i, a measure's value within one column member for each cell sort entry (REQ-SORT-004).
+def _cell_values(source: Any, plan: LogicalPlan) -> CellValues:
+    """Conditional aggregates over the nodes' records, so a member outside the returned column window orders
+    exactly like one inside it."""
+    schema = source.schema()
+    measures = {m.alias: m for m in plan.query.measures}
 
-    A conditional aggregate over the node's records, so a member outside the
-    returned column window orders exactly like one inside it.
-    """
+    def values(keys: Sequence[str], restriction: Restriction, entries: Sequence[Any]) -> Any:
+        records = restrict(source, restriction, schema)
+        cells = {f"__cell{len(keys)}_{n}": _lower(
+            measures[s.field], records, plan, keys,
+            _member_condition(records, schema, plan.query.columns, tuple(member)), tuple(member))
+            for n, s, member in entries}
+        return records.group_by(list(keys)).aggregate(**cells) if keys else records.aggregate(**cells)
+
+    return values
+
+
+def _with_cell_sorts(union: Any, cell_values: CellValues, plan: LogicalPlan) -> Tuple[Any, Dict[Tuple[int, int], str]]:
+    """Attach, per level i, a measure's value within one column member for each cell sort entry (REQ-SORT-004)."""
     names: Dict[Tuple[int, int], str] = {}
     q = plan.query
     entries = [(n, s, s.member) for n, s in enumerate(q.sort) if s.member is not None]
     if not entries:
         return union, names
-    schema = source.schema()
-    measures = {m.alias: m for m in q.measures}
     levels = {level.depth: level for level in plan.levels}
     deepest = max(levels, default=0)
     for i in range(1, len(plan.rows) + 1):
         if q.subtotals == "none" and i != len(plan.rows):
             continue
         keys = list(plan.rows[:i])
-        if provider is not None:
-            for n, _s, _member in entries:
-                names[(i, n)] = f"__cell{i}_{n}"
-            if i > deepest:
-                union = union.mutate(**{names[(i, n)]: ibis.null().cast(union[s.field].type())
-                                        for n, s, _member in entries})
-                continue
-            lookup = provider.cell_values(keys, _level_restriction(levels, i), entries)
-            aggregates = {names[(i, n)]: lookup[names[(i, n)]] for n, _s, _member in entries}
-        else:
-            records = restrict(source, _level_restriction(levels, i), schema)
-            aggregates = {}
-            for n, s, member in entries:
-                names[(i, n)] = f"__cell{i}_{n}"
-                condition = _member_condition(records, schema, q.columns, tuple(member))
-                aggregates[names[(i, n)]] = _lower(measures[s.field], records, plan, keys, condition, tuple(member))
-            if i > deepest:  # no row at depth >= i: the value orders nothing
-                union = union.mutate(**{name: ibis.null().cast(value.type()) for name, value in aggregates.items()})
-                continue
-            lookup = records.group_by(keys).aggregate(**aggregates)
+        added = {n: f"__cell{i}_{n}" for n, _s, _member in entries}
+        names.update({(i, n): name for n, name in added.items()})
+        if i > deepest:  # no row at depth >= i: the value orders nothing
+            union = union.mutate(**{added[n]: ibis.null().cast(union[s.field].type()) for n, s, _member in entries})
+            continue
+        lookup = cell_values(keys, _level_restriction(levels, i), entries)
         lookup = lookup.select(**{f"__canc{i}_{j}": lookup[k] for j, k in enumerate(keys)},
-                               **{name: lookup[name] for name in aggregates})
+                               **{name: lookup[name] for name in added.values()})
         predicates = _lookup_predicates(union, lookup, keys, f"__canc{i}_")
         joined = union.left_join(lookup, predicates)
-        union = joined.select(*[joined[c] for c in union.columns], *[joined[name] for name in aggregates])
+        union = joined.select(*[joined[c] for c in union.columns], *[joined[name] for name in added.values()])
+    return union, names
+
+
+def _with_sort_totals(union: Any, grand: Any, cell_values: CellValues, plan: LogicalPlan) -> Tuple[Any, Dict[int, str]]:
+    """Attach, for each entry that orders by a share of a total, that total (REQ-SORT-007). ``grand``: the grand
+    total's row."""
+    names: Dict[int, str] = {}
+    shares = plan.query.shares()
+    for n, s in enumerate(plan.query.sort):
+        share = shares.get(s.field)
+        if share not in {"total", "column"}:
+            continue
+        if share == "column" and s.member is not None:
+            names[n], total = f"__cell0_{n}", cell_values((), None, [(n, s, s.member)])
+        else:
+            names[n] = f"__total{n}"
+            total = grand.select(**{names[n]: grand[s.field]})
+        joined = union.cross_join(total)
+        union = joined.select(*[joined[c] for c in union.columns], joined[names[n]])
     return union, names
 
 

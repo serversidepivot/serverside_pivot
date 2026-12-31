@@ -7,8 +7,8 @@ through ``transport.core_bridge``; the controller exposes the stable
 ``run_pivot*`` / export / drill-through façades over it.
 """
 from collections.abc import Sequence
-from contextlib import AbstractContextManager, nullcontext
-from typing import Optional, Any, Dict, List, Mapping, Tuple, Union, Callable, Generator
+from contextlib import contextmanager, nullcontext
+from typing import Optional, Any, Dict, Iterable, Iterator, List, Mapping, Tuple, Union, Callable, Generator
 import copy
 import decimal
 import logging
@@ -33,6 +33,7 @@ from .editing.mutation_executor import DatabaseMutationExecutor
 from .execution_locks import TableExecutionLockRegistry
 from .export_executor import PivotExportExecutor
 from .lifecycle import get_task_manager
+from .live.changes import ChangeLog, Write, changes_of
 from .query_execution_service import PivotQueryExecutor, spec_fingerprint
 from .resource_governor import ResourceGovernor, ResourceLimits, get_worker_resource_governor
 from .streaming.streaming_processor import IncrementalMaterializedViewManager, StreamAggregationProcessor
@@ -75,6 +76,7 @@ class ScalablePivotController:
 
             distributed_runtime = distributed_runtime_from_env()
         self.distributed_runtime = distributed_runtime
+        self.before_close: Callable[[], None] = lambda: None  # ends what reads in the background
         self.resource_governor = resource_governor or (
             ResourceGovernor(resource_limits) if resource_limits is not None
             else get_worker_resource_governor()
@@ -111,6 +113,7 @@ class ScalablePivotController:
                 raise
             logging.getLogger(__name__).warning("Could not connect to database backend via Ibis: %s", e)
             self.backend = IbisBackend(connection_uri="duckdb://:memory:", **self._ibis_options)
+        self._own_backend = self.backend  # it stays open when a table of another connection is registered
         self.con: Any = self.backend.con
         self.catalog = IbisTableCatalog(self.con, registered_only=registered_only)
         self.backend_capabilities: BackendCapabilities = (
@@ -123,7 +126,9 @@ class ScalablePivotController:
             if self.distributed_runtime is not None
             else None
         )
-        self.cache_coordinator = CacheCoordinator(generation_guard=generation_guard)
+        self._followed: Tuple[Optional[ChangeLog], int] = (None, 0)  # the changes that the caches know of
+        self.cache_coordinator = CacheCoordinator(
+            generation_guard=generation_guard, follow_changes=self.follow_changes)
         if generation_guard is not None:
             self.cache = GenerationGuardedCache(self.cache, generation_guard)
         # Every invalidation of a core tier (local or from another process) bumps the epoch under this
@@ -144,8 +149,9 @@ class ScalablePivotController:
             owner="controller",
             key_dimensions=("dataset", "spec_fingerprint", "scope_fingerprint"),
             size_getter=lambda: {"bytes": self.core_cache.used_bytes("result")},
-            invalidator=lambda event: self._invalidate_core(
-                lambda: self.core_cache.invalidate(dataset=event.table, tiers=("result",))),
+            invalidator=lambda event: self._drop_table(
+                event, lambda: self.core_cache.datasets("result"),
+                lambda name: self.core_cache.invalidate(dataset=name, tiers=("result",))),
         )
         self._oracle_ttls: Dict[str, float] = {}
         self._oracle_deadlines: Dict[str, float] = {}
@@ -187,7 +193,8 @@ class ScalablePivotController:
             CORE_CATALOG_NAMESPACE, owner="controller",
             key_dimensions=("dataset", "revision", "scope_fingerprint", "filters", "columns", "order"),
             size_getter=lambda: {"bytes": self.catalog_store.cache.used_bytes("catalog")},
-            invalidator=lambda event: self._invalidate_core(lambda: self.catalog_store.invalidate(event.table)),
+            invalidator=lambda event: self._drop_table(
+                event, lambda: self.catalog_store.datasets(), lambda name: self.catalog_store.invalidate(name)),
         )
 
         self.level_store: Any = None
@@ -205,8 +212,8 @@ class ScalablePivotController:
                 owner="controller",
                 key_dimensions=("dataset", "level_meaning", "scope_fingerprint", "revision"),
                 size_getter=lambda: {"bytes": self.level_store.cache.used_bytes("level") if self.level_store else 0},
-                invalidator=lambda event: self._invalidate_core(
-                    lambda: self.level_store.invalidate(event.table) if self.level_store else None),
+                invalidator=lambda event: self.level_store and self._drop_table(
+                    event, lambda: self.level_store.datasets(), lambda name: self.level_store.invalidate(name)),
             )
 
     def _make_cache(self, cache: Union[str, Any], cache_ttl: int, cache_options: Dict[str, Any]) -> Any:
@@ -253,13 +260,49 @@ class ScalablePivotController:
         if self.level_store is not None:
             self._invalidate_core(self.level_store.invalidate)
 
+    def _drop_table(self, event: Any, held: Callable[[], Iterable[str]], drop: Callable[[Optional[str]], Any]) -> None:
+        """Drop what a core tier holds of the tables of ``event``: under each of their names, and for each query or
+        view that shows their rows."""
+        if event.tables is None:
+            self._invalidate_core(lambda: drop(event.table))  # no read that began before this stores its result
+            if event.table is None or event.event == "oracle_ttl":  # the age limit of one dataset, not a change
+                return
+            tables = self.catalog.tables_shown(event.table)
+        else:
+            self._invalidate_core(lambda: None)
+            tables = event.tables
+        for name in held():
+            if name != event.table and self.catalog.shows(name, tables):
+                drop(name)
+
     def _invalidate_core(self, drop: Callable[[], Any]) -> None:
         with self._core_epoch_lock:
             self._core_epoch += 1
             drop()
 
+    @property
+    def changes(self) -> ChangeLog:
+        """What changed in the database, through this adapter or another one of the process."""
+        return changes_of(self.con)
+
+    def follow_changes(self) -> None:
+        """Drop what is cached of the tables that changed since the last call. It runs before each lookup, so a change
+        made through another adapter shows at once here too."""
+        changes, (followed, number) = self.changes, self._followed
+        if followed is changes and number == changes.number:
+            return
+        # No lock: two threads can both do this, and each has then dropped everything before its own lookup.
+        changed = changes.changed_since(number if followed is changes else None)
+        if changed.redefined is None or changed.redefined:
+            self.catalog.invalidate_tables(changed.redefined)
+        if changed.tables is None or changed.tables:
+            self.cache_coordinator.invalidate(
+                event="data_changed", reason="change_log", tables=changed.tables, local=True)
+        self._followed = changes, changed.number
+
     def core_epoch(self) -> int:
         """The current core cache epoch: capture it before a read, pass it when storing the result."""
+        self.follow_changes()
         with self._core_epoch_lock:
             return self._core_epoch
 
@@ -277,6 +320,7 @@ class ScalablePivotController:
         return self.cached_core_value(key_for("result", str(spec.table), spec_fingerprint(spec)))
 
     def cached_core_value(self, key: CacheKey) -> Any:
+        self.follow_changes()
         entry = self.core_cache.get(key)
         if entry is None or time.monotonic() - entry[0] > self._core_result_ttl:
             return None
@@ -306,18 +350,21 @@ class ScalablePivotController:
         return result
 
     def close(self) -> None:
-        """Release the controller's caches and backend connection."""
+        """End the live views, and release the controller's caches and backend connection."""
+        self.before_close()
         self.clear_cache()
         if self._oracle_backend and self.level_store is not None:
             self.level_store.backend.disconnect()
         if hasattr(self.backend, "close"):
             self.backend.close()
+        self._own_backend.close()
 
     # ------------------------------------------------------------- data host
 
     def resolve_table(self, table_name: str) -> Any:
         """The table expression for ``table_name``, scoped by the active grant (REQ-SEC-001)."""
         self.catalog.set_backend(self.con)
+        self.follow_changes()
         return self.catalog.resolve_table(table_name)
 
     def _get_table_schema(self, table_name: str) -> Any:
@@ -329,6 +376,7 @@ class ScalablePivotController:
     def table_schema(self, table_name: str) -> Tuple[Any, List[str]]:
         """(schema, column names) of a table: catalog metadata only, no rows are read."""
         self.catalog.set_backend(self.con)
+        self.follow_changes()
         return self.catalog.get_schema_and_columns(table_name)
 
     def get_table_columns(self, table_name: str) -> List[str]:
@@ -356,6 +404,9 @@ class ScalablePivotController:
             self._init_core_stores()
         self.backend = replacement
         self.catalog.set_backend(self.con)
+        replaced, _ = self._followed
+        if replaced is not None and replaced is not self.changes:
+            replaced.renamed(None, self.catalog)
         self.backend_capabilities = getattr(self.backend, "capabilities", None) or resolve_backend_capabilities(self.con)
         if self.incremental_view_manager is not None:
             self.incremental_view_manager = IncrementalMaterializedViewManager(self.con)
@@ -419,6 +470,7 @@ class ScalablePivotController:
         self._oracle_ttls[table_name] = self._core_result_ttl if oracle_level_ttl is None else oracle_level_ttl
         self._oracle_deadlines.pop(table_name, None)
         self._data_changed(table_name, "register_ibis_table")
+        self.changes.renamed(table_name, self.catalog)
         return table_expr
 
     def register_oracle_table(
@@ -468,21 +520,24 @@ class ScalablePivotController:
 
     def load_data_from_arrow(self, table_name: str, arrow_table: pa.Table, register_checkpoint: bool = True) -> None:
         """Create (or replace) ``table_name`` from an Arrow table."""
-        if hasattr(self.backend, "load_arrow_table"):
-            self.backend.load_arrow_table(table_name, arrow_table)
-        elif hasattr(self.con, "create_table"):
-            # DuckDB cursors can observe the gap between Ibis's DROP and RENAME
-            # even though the native connection has a single writer. Commit the
-            # whole replacement before releasing ownership and invalidating.
-            transaction = self.backend.transaction() if self._uses_duckdb_ibis() else nullcontext()
-            with exclusive(self.con), transaction:
-                self.con.create_table(table_name, arrow_table, overwrite=True)
-        else:
-            quoted_table_name = quote_ident(table_name)
-            self.con.execute(f"DROP TABLE IF EXISTS {quoted_table_name}")
-            self.con.execute(f"CREATE TABLE {quoted_table_name} AS SELECT * FROM arrow_table")  # nosec B608
-        self.catalog.invalidate(table_name)
-        self._data_changed(table_name, "load_data_from_arrow")
+        with self.changes.writing(table_name, self.catalog, redefines=True) as write:
+            if hasattr(self.backend, "load_arrow_table"):
+                with write.committing():
+                    self.backend.load_arrow_table(table_name, arrow_table)
+            elif hasattr(self.con, "create_table"):
+                # DuckDB cursors can observe the gap between Ibis's DROP and RENAME
+                # even though the native connection has a single writer. Commit the
+                # whole replacement before releasing ownership and invalidating.
+                transaction = self._transaction(write) if self._uses_duckdb_ibis() else write.committing()
+                with exclusive(self.con), transaction:
+                    self.con.create_table(table_name, arrow_table, overwrite=True)
+            else:
+                quoted_table_name = quote_ident(table_name)
+                with write.committing():
+                    self.con.execute(f"DROP TABLE IF EXISTS {quoted_table_name}")
+                    self.con.execute(f"CREATE TABLE {quoted_table_name} AS SELECT * FROM arrow_table")  # nosec B608
+            self.catalog.invalidate(table_name)
+            self._data_changed(table_name, "load_data_from_arrow")
 
     def _data_changed(self, table_name: str, reason: str) -> None:
         if hasattr(self.cache, "clear"):
@@ -498,9 +553,6 @@ class ScalablePivotController:
     def execution_lock_metrics_snapshot(self, table_name: Optional[str] = None) -> Dict[str, Any]:
         """Expose per-table queue contention to runtime profiling consumers."""
         return self.execution_locks.snapshot(table_name)
-
-    def _sync_controller_cache_generation(self) -> int:
-        return self.cache_coordinator.sync_generation()
 
     # ----------------------------------------------------------------- reads
 
@@ -733,10 +785,27 @@ class ScalablePivotController:
 
     # --------------------------------------------------------------- editing
 
-    def mutation_transaction(self) -> AbstractContextManager[Any]:
-        """Use the active backend's transaction when it supports one."""
-        backend = self.backend
-        return backend.transaction() if backend and hasattr(backend, "transaction") else nullcontext()
+    @contextmanager
+    def _transaction(self, write: Write) -> Iterator[None]:
+        """A transaction of the active backend, if it has any. Its commit and the entry in the change log are one step."""
+        if isinstance(self.backend, IbisBackend):
+            with self.backend.transaction(write.committing):
+                yield
+        else:
+            with write.committing(), getattr(self.backend, "transaction", nullcontext)():
+                yield
+
+    @contextmanager
+    def mutation_transaction(self, table_name: str) -> Iterator[None]:
+        """Around the statements of a write to ``table_name``. The live views of the table learn of it at the end."""
+        with self.changes.writing(table_name, self.catalog) as write, self._transaction(write):
+            yield
+
+    @contextmanager
+    def mutation_statement(self, table_name: str) -> Iterator[None]:
+        """Around one statement that writes to ``table_name`` and commits by itself."""
+        with self.changes.writing(table_name, self.catalog) as write, write.committing():
+            yield
 
     def _matching_rows(self, table_name: str, key_columns: Dict[str, Any]) -> Any:
         filtered = self.resolve_table(table_name)

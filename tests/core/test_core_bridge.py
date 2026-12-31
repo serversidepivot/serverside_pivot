@@ -55,6 +55,12 @@ def test_parametric_measures_and_count_star():
                           MeasureRef("k", "count", None))
 
 
+def test_only_a_number_is_a_share():  # REQ-AGG-011
+    q = spec_to_query(spec(measures=[Measure(field=field, agg="max", alias=f"{field}_max", window_func="percent_of_row")
+                                     for field in ("v", "r")]), True, SCHEMA)
+    assert [measure.share for measure in q.measures] == ["row", None]
+
+
 def test_dimension_filters_groups_and_coercion():
     q = spec_to_query(spec(filters=[
         {"field": "v", "op": ">", "value": "2"},
@@ -110,7 +116,7 @@ def test_expansion_paths_are_coerced_and_filtered():
           measures=[Measure(field="v", agg="sum", alias="m", window_func="rank")]), "derived measure with column pivot"),
     (dict(measures=[Measure(field="v", agg="sum", alias="m", null_handling="as_zero")]), "null handling 'as_zero'"),
     (dict(filters=[{"field": "zz", "op": "=", "value": 1}]), "filter on unknown field 'zz'"),
-    (dict(filters=[{"field": "v", "op": "=", "value": "abc"}]), "value 'abc' is not a integer"),
+    (dict(filters=[{"field": "v", "op": "=", "value": "abc"}]), "value 'abc' is not a number"),
     (dict(filters=[{"op": "OR", "conditions": [{"field": "v_sum", "op": ">", "value": 1},
                                                {"field": "r", "op": "=", "value": "A"}]}]), "compound measure filter"),
     (dict(rows=["r", "zz"]), "unknown row fields ['zz']"),

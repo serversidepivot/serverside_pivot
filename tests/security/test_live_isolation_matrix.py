@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict
 
@@ -10,11 +11,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from pivot_engine.runtime import PivotRuntimeService
+from pivot_engine.runtime import PivotRuntimeService, RuntimeDatasetAuthorizer, RuntimeMutationAuthorizer
 from pivot_engine.runtime.http_transport import register_runtime_http_transport
 from pivot_engine.tanstack_adapter import create_tanstack_adapter
 
-from .isolation_fixtures import TABLE, claims_authorizer, leaks, tenant_table
+from .isolation_fixtures import TABLE, claims_authorizer, leaks, live_endpoints, tenant_table
 from .test_tenant_isolation_matrix import _rows_from
 
 
@@ -40,7 +41,7 @@ SUBSCRIPTION_ACTIONS = {
     "subscribe", "poll", "sync", "stream_sync", "ack", "modify_viewport", "set_baseline",
     "update_options", "pause", "resume", "unfreeze", "set_pause_mode", "freeze",
     "unsubscribe", "capture_baseline", "capture_snapshot", "delete_baseline",
-    "clear_baseline", "list_baselines", "push_changes", "capabilities", "set_cadence",
+    "clear_baseline", "list_baselines", "set_cadence", "explain",
 }
 
 
@@ -81,14 +82,13 @@ def test_subscription_action_registry_is_covered():
 
     from pivot_engine.runtime.subscription_service import RuntimeSubscriptionService
 
-    source = inspect.getsource(RuntimeSubscriptionService.handle_command)
+    body = inspect.getsource(RuntimeSubscriptionService._dispatch_command)
     import re
 
-    body = source.split("raise ValueError")[0]
     actions = set(re.findall(r'act == "([a-z_]+)"', body))
     for group in re.findall(r"act in \{([^}]*)\}", body):
         actions |= set(re.findall(r'"([a-z_]+)"', group))
-    assert actions <= SUBSCRIPTION_ACTIONS, f"unclassified actions: {sorted(actions - SUBSCRIPTION_ACTIONS)}"
+    assert actions == SUBSCRIPTION_ACTIONS, f"to classify or to remove: {sorted(actions ^ SUBSCRIPTION_ACTIONS)}"
 
 
 def test_subscribe_snapshot_is_scoped():
@@ -137,10 +137,85 @@ def test_baseline_capture_compare_and_list_are_scoped():  # REQ-LIVE-SEC-001
     assert deleted.status_code >= 400 or deleted.json().get("deleted") is False, "tenant B deleted tenant A's baseline"
 
 
-def test_push_changes_requires_mutation_policy():
+@pytest.mark.parametrize("elsewhere", [{"externalTable": "salaries"}, {"timeTravelToken": "yesterday"}])
+def test_the_baseline_of_a_viewer_is_the_pivots_own_table(elsewhere):  # REQ-LIVE-SEC-001
     env = _Env()
-    r = env.cmd(ALICE, "push_changes", {"rows": [{"id": "n5", "tenant": "B", "amount": 1}], "keyFields": ["id"], "mode": "update"})
-    assert r.status_code == 403
+    env.adapter.controller.load_data_from_arrow("salaries", tenant_table())
+    refused = env.cmd(ALICE, "capture_baseline", elsewhere)
+    assert 400 <= refused.status_code < 500 and "capture_baseline(..., external_table=...)" in refused.text
+    assert env.cmd(ALICE, "list_baselines").json()["snapshots"] == []
+
+
+ANN = _P("ann", attributes={"tenant": "A"})  # another viewer with the rights of ALICE
+
+
+@pytest.fixture
+def shared():
+    """Two tables with the same columns; everyone may read ``sales``, only an administrator ``salaries``."""
+    adapter = create_tanstack_adapter(f":memory:{uuid.uuid4().hex}")
+    for table in (TABLE, "salaries"):
+        adapter.controller.load_data_from_arrow(table, tenant_table())
+    everyone = {"roles": {"viewer"}, "operations": {"read"}, "rowSecurity": {"mode": "global"}}
+    signed_in = {"user": ALICE}
+    hosts = live_endpoints(adapter, RuntimeDatasetAuthorizer({
+        TABLE: everyone, "salaries": {**everyone, "roles": {"administrator"}}}), lambda: signed_in["user"])
+
+    def send(host, user, action, payload=None):
+        signed_in["user"] = user
+        return hosts[host](TABLE, action, payload, STATE)
+
+    yield adapter, send
+    adapter.controller.close()
+
+
+HOSTS = pytest.mark.parametrize("host", ["fastapi", "dash"])
+
+
+@HOSTS
+def test_a_baseline_stays_with_its_table(shared, host):  # REQ-LIVE-SEC-001
+    """Named in a request about another table, it does not exist: the screen drops it and goes on without one."""
+    adapter, send = shared
+    other = adapter.capture_baseline("salaries", label="end of month").snapshot_id
+    live = send(host, ALICE, "subscribe")[1]["subscriptionId"]
+    for action, payload in (("subscribe", {}), ("set_baseline", {"subscriptionId": live}), ("delete_baseline", {})):
+        status, answer = send(host, ALICE, action, {**payload, "baselineId": other})
+        assert (status, answer["type"]) == (410, "ERROR"), action
+    assert [kept.snapshot_id for kept in adapter.get_streaming_stack()["snapshot_provider"].list_snapshots("salaries")] == [other]
+
+
+@HOSTS
+def test_a_baseline_is_deleted_by_the_user_who_captured_it(shared, host):  # REQ-LIVE-SEC-001
+    adapter, send = shared
+    of_the_application = adapter.capture_baseline(TABLE, label="close").snapshot_id
+    of_alice = send(host, ALICE, "capture_baseline", {"label": "mine"})[1]["snapshot"]["snapshotId"]
+    kept = {of_the_application, of_alice}
+    for baseline in kept:  # everyone with the same rights compares with it
+        status, answer = send(host, ANN, "subscribe", {"baselineId": baseline})
+        assert (status, answer["baselineId"]) == (200, baseline)
+        assert send(host, ANN, "unsubscribe", {"subscriptionId": answer["subscriptionId"]})[0] == 200
+        status, answer = send(host, ANN, "delete_baseline", {"baselineId": baseline})
+        assert (status, answer["type"], answer["code"]) == (422, "ERROR", "snapshot_not_owned")
+    assert {shown["snapshotId"] for shown in send(host, ANN, "list_baselines")[1]["snapshots"]} == kept
+
+    assert send(host, ALICE, "delete_baseline", {"baselineId": of_alice})[1]["deleted"] is True
+    assert adapter.get_streaming_stack()["snapshot_provider"].delete_snapshot(of_the_application)
+    assert send(host, ANN, "list_baselines")[1]["snapshots"] == []
+
+
+@HOSTS
+@pytest.mark.parametrize("mode", ["insert", "upsert", "update", "delete", "replace"])
+def test_rows_are_pushed_by_server_code_only(host, mode):
+    """A viewer edits through the update and transaction requests, which check the rows, the columns and the operation."""
+    adapter = create_tanstack_adapter(f":memory:{uuid.uuid4().hex}")
+    adapter.controller.load_data_from_arrow(TABLE, tenant_table())
+    policy = RuntimeDatasetAuthorizer({TABLE: {
+        "roles": {"viewer"}, "operations": {"read", "mutate"}, "rowSecurity": {"mode": "claims", "claims": {"tenant": "tenant"}}}})
+    edits = RuntimeMutationAuthorizer({TABLE: {"roles": {"viewer"}}})
+    send = live_endpoints(adapter, policy, lambda: ALICE, mutations=edits)[host]
+    payload = {"mode": mode, "keyFields": ["id"], "rows": [{"id": "n0", "tenant": "A", "amount": 5}]}
+    assert send(TABLE, "push_changes", payload, STATE)[0] == 422
+    assert adapter.controller.con.con.cursor().execute(f"SELECT * FROM {TABLE}").to_arrow_table().equals(tenant_table())
+    adapter.controller.close()
 
 
 def test_sse_stream_initial_frame_is_scoped(monkeypatch):

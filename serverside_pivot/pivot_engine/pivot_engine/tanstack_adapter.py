@@ -9,11 +9,13 @@ import logging
 import math
 import os
 import re
+import threading
 import time
 import json
 import weakref
 from collections import Counter, OrderedDict
 from dataclasses import replace
+from functools import partial
 import hashlib
 from .viewport_plan import ColumnMembers, ViewportLayout, ViewportRead, hierarchy_paths
 from .adapter_viewport_cache import AdapterViewportCache, AdapterViewportKeyBuilder
@@ -21,27 +23,25 @@ from .scalable_pivot_controller import ScalablePivotController
 from .editing import EditDomainService, TransactionAdapterMixin
 from .types.pivot_spec import PivotSpec, Measure, MeasureAxisConfig
 from .security import User, apply_rls_to_spec
+from .security_events import principal_subject
 from .core.authority.scope import row_scoped
 from .formula_mixin import FormulaEngineMixin
 from .hierarchy_rows import (
     GRAND_TOTAL_ID,
     GRAND_TOTAL_PATH,
+    ROW_META_KEYS,
     finalize_hierarchy_rows,
     is_hierarchy_grand_total,
 )
+from .lifecycle import close_all, close_dropped
 from .types.tanstack import TanStackOperation, TanStackRequest, TanStackResponse
+from .transport.filters import view_filters
 from .transport.request_mapper import TanStackRequestMapper
 from .transport.response_mapper import TanStackResponseMapper
 from .column_layout import (
     LayoutRevisionStore, PivotColumnIdentity, catalog_from_pivot_values, resolve_column_layout,
 )
 
-
-# Row metadata (never a data column). _rowKey is the canonical typed identity (REQ-ID-001).
-ROW_META_KEYS = frozenset({
-    "_id", "_path", "_isTotal", "_level", "_expanded", "_parentPath", "_has_children", "_is_expanded",
-    "depth", "_depth", "uuid", "subRows", "_pathFields", "_rowKey", "_sourceRow",
-})
 
 _adapter_logger = logging.getLogger("pivot_engine.adapter")
 _FORMULA_IDENTIFIER_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\b")
@@ -103,11 +103,6 @@ def _has_case_variant_siblings(rows: Any) -> bool:
     return False
 
 
-def _close_all(*resources: Any) -> None:
-    for resource in resources:
-        resource.close()
-
-
 class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
     """Direct TanStack adapter that bypasses REST API and connects to controller"""
 
@@ -146,6 +141,8 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         self._request_mapper = TanStackRequestMapper()
         self._response_mapper = TanStackResponseMapper()
         self._layout_revisions = LayoutRevisionStore()
+        self._streaming_lock = threading.Lock()  # requests run in several threads, and there is one stack
+        self._streaming_stack: Optional[Dict[str, Any]] = None
 
     @property
     def _local_cache_generation(self) -> int:
@@ -268,7 +265,15 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         scoped_filters = apply_filters(dict(request.filters or {}))
         if not isinstance(scoped_filters, dict):
             raise ValueError("Row grant produced invalid request filters.")
-        return replace(request, filters=scoped_filters)
+        columns_of = request.columns_of
+        if columns_of is not None:
+            columns_of = TanStackPivotAdapter._request_with_row_scope(columns_of, row_scope)
+        return replace(request, filters=scoped_filters, columns_of=columns_of)
+
+    def _scoped_spec(self, request: "TanStackRequest", user: Optional[User], row_scope: Any) -> PivotSpec:
+        """What ``request`` asks for, under the rights of its viewer."""
+        spec = self.convert_tanstack_request_to_pivot_spec(request)
+        return apply_rls_to_spec(spec, user, row_scope=row_scope) if user else spec
 
     def _center_column_catalog_cache_key(self, request: "TanStackRequest") -> str:
         return self._viewport_keys.center_column_catalog_key(request)
@@ -352,24 +357,6 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             col_end,
             needs_col_schema,
             include_grand_total,
-            requested_center_ids,
-        )
-
-    def _row_block_cache_key(
-        self,
-        request: "TanStackRequest",
-        block_index: int,
-        expanded_paths: Union[List[List[str]], bool, None],
-        col_start: int,
-        col_end: Optional[int],
-        requested_center_ids: Optional[List[str]],
-    ) -> str:
-        return self._viewport_keys.row_block_key(
-            request,
-            block_index,
-            expanded_paths,
-            col_start,
-            col_end,
             requested_center_ids,
         )
 
@@ -468,6 +455,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             )
         )
 
+        key = self._viewport_keys.row_block_keys(request, expanded_paths, col_start, col_end, requested_center_ids)
         for block_index in range(start_block, end_block + 1):
             block_start = block_index * _ROW_BLOCK_SIZE
             block_end = block_start + _ROW_BLOCK_SIZE - 1
@@ -486,14 +474,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
                 continue
             self._locked_cache_store(
                 self._row_block_cache,
-                self._row_block_cache_key(
-                    request,
-                    block_index,
-                    expanded_paths,
-                    col_start,
-                    col_end,
-                    requested_center_ids,
-                ),
+                key(block_index),
                 {
                     "rows": block_rows[:expected_rows],
                     "total_rows": response.total_rows,
@@ -523,18 +504,9 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         end_block = max(int(end_row), int(start_row or 0)) // _ROW_BLOCK_SIZE
         entries: Dict[int, Dict[str, Any]] = {}
         missing_blocks: List[int] = []
+        key = self._viewport_keys.row_block_keys(request, expanded_paths, col_start, col_end, requested_center_ids)
         for block_index in range(start_block, end_block + 1):
-            entry = self._locked_cache_lookup(
-                self._row_block_cache,
-                self._row_block_cache_key(
-                    request,
-                    block_index,
-                    expanded_paths,
-                    col_start,
-                    col_end,
-                    requested_center_ids,
-                ),
-            )
+            entry = self._locked_cache_lookup(self._row_block_cache, key(block_index))
             if entry is None:
                 missing_blocks.append(block_index)
                 continue
@@ -1115,9 +1087,8 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             "column_sort_options": spec.column_sort_options or {},
             "order_measure": vars(order_measure) if order_measure is not None else None,
         }).encode("utf-8")).hexdigest()
-        principal = getattr(user, "id", None) or getattr(user, "user_id", None)
         owner_scope = hashlib.sha256(self._stable_json({
-            "principal": principal,
+            "principal": principal_subject(user),
             "filters": spec.filters,
             "table": spec.table,
         }).encode("utf-8")).hexdigest()
@@ -1145,9 +1116,8 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
     ) -> "TanStackResponse":
         """Use the viewport's server order for a full hierarchy export."""
         scoped_request = self._request_with_row_scope(request, row_scope)
-        spec = self.convert_tanstack_request_to_pivot_spec(scoped_request)
-        if user:
-            spec = apply_rls_to_spec(spec, user, row_scope=row_scope)
+        scoped_request = scoped_request.columns_of or scoped_request
+        spec = self._scoped_spec(scoped_request, user, row_scope)
         if not spec.columns or not spec.pivot_config or not spec.pivot_config.enabled:
             return response
         discovered = await self._discover_pivot_column_values(spec)
@@ -1621,26 +1591,6 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         """Convert TanStack request to PivotSpec format"""
         return self._request_mapper.convert_tanstack_request_to_pivot_spec(request)
 
-        # Extract grouping columns as hierarchy
-
-        # Extract measure columns
-
-        # Convert TanStack sorting to PivotSpec sorting.
-        # The hierarchy column has id="hierarchy" in the frontend but the backend
-        # needs the actual first row dimension field name.
-
-        # Inject default sort specs for custom dimensions with explicit order settings.
-        # Only injected when: user hasn't already sorted by that field AND the
-        # dimension is actually present in the current grouping (avoids carrying
-        # unnecessary hidden sort-key columns through unrelated queries).
-
-        # Handle pagination
-
-        # Parse column_cursor from global_filter
-
-    def _map_tanstack_operator(self, tanstack_op: str) -> str:
-        return self._request_mapper._map_tanstack_operator(tanstack_op)
-
     def convert_pivot_result_to_tanstack_format(
         self,
         pivot_result: Any,
@@ -1925,29 +1875,11 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         spec = self.convert_tanstack_request_to_pivot_spec(request)
 
         # 2. The payload's own filters (the node path is read by the core from rowPath/rowFields)
-        payload_filters_raw = dict(drill_payload.get("filters", {}) or {})
+        payload_filters = view_filters(drill_payload.get("filters"), search_in=spec.rows)
         row_path = drill_payload.get("row_path") or drill_payload.get("rowPath") or ""
         row_fields = drill_payload.get("row_fields") or drill_payload.get("pathFields") or []
         if not isinstance(row_fields, list):
             row_fields = []
-
-        # Convert frontend filter format to pivot engine format
-        # This mirrors logic in convert_tanstack_request_to_pivot_spec
-        def _convert_drill_filters(raw_filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-            converted: List[Dict[str, Any]] = []
-            for field_name, filter_obj in (raw_filters or {}).items():
-                if not isinstance(filter_obj, dict):
-                    continue
-                conditions = filter_obj["conditions"] if "conditions" in filter_obj else [filter_obj]
-                for cond in conditions:
-                    converted.append(
-                        {
-                            "field": field_name,
-                            "op": self._map_tanstack_operator(cond.get("type", "eq")),
-                            "value": cond.get("value"),
-                        }
-                    )
-            return converted
 
         page = max(int(drill_payload.get("page", 0) or 0), 0)
         page_size_raw = drill_payload.get(
@@ -1965,7 +1897,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         # 3. The core answers (dict with 'rows' and 'total_rows')
         result = await self._drill_routed(
             spec,
-            _convert_drill_filters(payload_filters_raw),
+            payload_filters,
             drill_payload,
             limit=page_size,
             offset=page * page_size,
@@ -2096,10 +2028,17 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             target_paths = [["__ALL__"]]
 
 
+        members = None  # of the pivot columns: found among the records of the request, unless they are of another one
+        if request.columns_of is not None:
+            entries, members = await self._discover_pivot_columns(
+                self._scoped_spec(request.columns_of, user, row_scope))
+            pivot_spec = replace(pivot_spec, pivot_config=replace(
+                pivot_spec.pivot_config, materialized_column_values=[entry["_col_key"] for entry in entries]))
+
         # The whole visible tree (no window), from the core.
         hierarchy_view = await self._hierarchy_view_routed(
             pivot_spec, target_paths, 0, None,
-            include_grand_total=False,
+            include_grand_total=False, column_members=members,
         )
         tanstack_result = self.convert_pivot_result_to_tanstack_format(
             hierarchy_view.get("rows", []), request
@@ -2192,16 +2131,6 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             include_source_rows=include_source_rows,
         ))
 
-    @staticmethod
-    def _subtotal_order(request: TanStackRequest) -> str:
-        """Use one visible ordering for both viewport pages and ordinal lookups."""
-        mode = str(request.layout_mode or "").strip().lower()
-        if mode == "tabular" and request.show_subtotal_footers:
-            return "after"
-        if request.grouping and (mode == "tabular" or (not mode and request.include_subtotals is False)):
-            return "none"
-        return "before"
-
     @row_scoped
     async def handle_virtual_scroll_request(
         self,
@@ -2231,7 +2160,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             spec = self.convert_tanstack_request_to_pivot_spec(request)
             if user:
                 spec = apply_rls_to_spec(spec, user, row_scope=row_scope)
-            layout = self._subtotal_order(request)
+            layout = request.subtotal_position
             paths = [["__ALL__"]] if expanded_paths is True else (expanded_paths or [])
             index = await run_core_read(self.controller, spec.table, lambda resolve: core_row_location(
                 resolve, spec, paths, request.locate_path, layout,
@@ -2273,7 +2202,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             block = await self._reuse_viewport_blocks(read)
             if block is not None:
                 return block
-        if self._has_formula_sort(request):
+        if self._has_column_formula_sort(request):
             return await self._formula_viewport(read)
         return await self._hierarchy_viewport(read)
 
@@ -2345,6 +2274,9 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         )
 
     async def _reuse_viewport_blocks(self, read: ViewportRead) -> Optional[TanStackResponse]:
+        if read.end_row is None or read.end_row - read.start_row >= _ROW_BLOCK_SIZE * _ROW_BLOCK_CACHE_SIZE:
+            return None  # an export of every row: more than the cache holds
+
         def assemble() -> Optional[TanStackResponse]:
             return self._assemble_cached_row_block_window(
                 read.request, read.start_row, read.end_row, read.expanded_paths,
@@ -2394,11 +2326,6 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         start_row, end_row = read.start_row, read.end_row
         include_grand_total = read.include_grand_total
         formula_path_started_at = time.perf_counter()
-        target_paths = expanded_paths or []
-        requires_hierarchy_materialization = bool(request.grouping) and (
-            expanded_paths is True
-            or any(isinstance(path, list) and path for path in target_paths)
-        )
         full_response = (
             await self.handle_hierarchical_request(
                 request,
@@ -2406,7 +2333,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
                 user=user,
                 row_scope=row_scope,
             )
-            if requires_hierarchy_materialization
+            if request.grouping
             else await self.handle_request(
                 request, user=user, row_scope=row_scope
             )
@@ -2426,7 +2353,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         formula_pinned_ids = [
             column["id"] for column in formula_layout_columns
             if isinstance(column, dict)
-            and column.get("layoutId") in request.pinned_column_ids
+            and column.get("layoutId") in read.columns_request.pinned_column_ids
         ]
         full_rows = list(full_response.data or [])
         grand_total_row = None
@@ -2482,7 +2409,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         }, extra=getattr(full_response, "profile", None))
 
     def _viewport_layout(
-        self, read: ViewportRead, values: list[dict[str, Any]], spec_in: PivotSpec,
+        self, read: ViewportRead, values: list[dict[str, Any]], spec_in: PivotSpec, columns_spec: PivotSpec,
     ) -> ViewportLayout:
         request, user = read.request, read.user
         col_start, col_end = read.col_start, read.col_end
@@ -2490,12 +2417,12 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         if not values:
             return ViewportLayout(spec_in)
         resolved_layout = self._resolve_pivot_column_layout(
-            values, spec_in, request, user,
+            values, columns_spec, read.columns_request, user,
         )
         center_ids = [column.cell_id for column in resolved_layout.columns]
         layout_map = {column.cell_id: column for column in resolved_layout.columns}
         layout_rev = resolved_layout.revision
-        pinned_id_set = set(request.pinned_column_ids)
+        pinned_id_set = set(read.columns_request.pinned_column_ids)
         pinned_cids = [
             column.cell_id for column in resolved_layout.columns
             if column.layout_id in pinned_id_set
@@ -2514,8 +2441,11 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             ))
         spec_out = spec_in
         if spec_in.pivot_config is not None:
+            named = window_center_ids
+            if named is None and request.columns_of is not None:
+                named = center_ids  # these rows can lack some of them, and the core finds only what they have
             mat_vals = self._materialized_pivot_values_for_window(
-                window_center_ids,
+                named,
                 request,
                 center_ids,
             )
@@ -2529,9 +2459,10 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         return ViewportLayout(spec_out, center_ids, layout_map, pinned_cids, layout_rev)
 
     async def _read_viewport(
-        self, read: ViewportRead, pivot_spec: PivotSpec, order: str,
+        self, read: ViewportRead, pivot_spec: PivotSpec, columns_spec: PivotSpec, order: str,
         stages: Dict[str, Optional[float]],
     ) -> Tuple[ViewportLayout, Dict[str, Any]]:
+        """The rows of ``pivot_spec``, with the pivot columns that ``columns_spec`` has: mostly the same one."""
         target_paths = hierarchy_paths(read.expanded_paths, order)
         request = read.request
         start_row, end_row = read.start_row, read.end_row
@@ -2552,7 +2483,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             and pivot_spec.pivot_config.enabled
         ):
             column_catalog_started_at = time.perf_counter()
-            local_cat_key = self._pivot_column_catalog_cache_key(pivot_spec)
+            local_cat_key = self._pivot_column_catalog_cache_key(columns_spec)
             cached_catalog = self._locked_cache_lookup(
                 self._pivot_column_catalog_cache, local_cat_key
             )
@@ -2574,7 +2505,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
                 def _fused_discover_and_view(resolve: Callable[[str], Any]) -> Tuple[
                     ViewportLayout, Dict[str, Any], float,
                 ]:
-                    d_vals, d_members = core_column_catalog_members(resolve, pivot_spec)
+                    d_vals, d_members = core_column_catalog_members(resolve, columns_spec)
                     self._locked_cache_store(
                         self._pivot_column_catalog_cache,
                         local_cat_key,
@@ -2583,7 +2514,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
                         ttl_seconds=_LOCAL_CACHE_TTL_SECONDS,
                     )
                     cat_done = time.perf_counter()
-                    resolved = self._viewport_layout(read, d_vals, pivot_spec)
+                    resolved = self._viewport_layout(read, d_vals, pivot_spec, columns_spec)
                     h_view = core_hierarchy_view(
                         resolve,
                         resolved.spec,
@@ -2612,9 +2543,9 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
                     discovered_values = list(cached_catalog["values"])
                     catalog_members = cached_catalog["members"]
                 else:
-                    discovered_values, catalog_members = await self._discover_pivot_columns(pivot_spec)
+                    discovered_values, catalog_members = await self._discover_pivot_columns(columns_spec)
                 column_catalog_finished_at = time.perf_counter()
-                layout = self._viewport_layout(read, discovered_values, pivot_spec)
+                layout = self._viewport_layout(read, discovered_values, pivot_spec, columns_spec)
 
         pivot_spec = layout.spec
         if hierarchy_view is None:
@@ -2670,9 +2601,6 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
                     isinstance(c, dict)
                     and (
                         c.get("isFormula")
-                        or c.get("windowFn")
-                        or c.get("window_fn")
-                        or c.get("pivotWindowFn")
                         or FormulaEngineMixin._is_measure_formula_column(c)
                     )
                     for c in _req_cols
@@ -2700,11 +2628,11 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
     async def _hierarchy_viewport(self, read: ViewportRead) -> TanStackResponse:
         request = read.request
         started = time.perf_counter()
-        spec = self.convert_tanstack_request_to_pivot_spec(request)
+        spec = columns_spec = self._scoped_spec(request, read.user, read.row_scope)
+        if request.columns_of is not None:
+            columns_spec = self._scoped_spec(request.columns_of, read.user, read.row_scope)
         stages = {"pivotSpecMs": self._profile_ms(started, time.perf_counter())}
-        if read.user:
-            spec = apply_rls_to_spec(spec, read.user, row_scope=read.row_scope)
-        layout, view = await self._read_viewport(read, spec, self._subtotal_order(request), stages)
+        layout, view = await self._read_viewport(read, spec, columns_spec, request.subtotal_position, stages)
         result = self._project_viewport(read, view, stages)
         started = time.perf_counter()
         response = self._apply_col_windowing(
@@ -2838,39 +2766,7 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         if callable(refresh):
             refresh(table_name)
 
-        # Convert the filters from the request format to the spec format
-        pivot_filters = []
-        if filters:
-            for field_name, filter_obj in filters.items():
-                if not isinstance(filter_obj, dict) or field_name == column_id:
-                    continue
-
-                if "conditions" in filter_obj and "operator" in filter_obj:
-                    conditions = []
-                    for cond in filter_obj["conditions"]:
-                        conditions.append(
-                            {
-                                "field": field_name,
-                                "op": self._map_tanstack_operator(
-                                    cond.get("type", "eq")
-                                ),
-                                "value": cond.get("value"),
-                            }
-                        )
-                    if conditions:
-                        pivot_filters.append(
-                            {"op": filter_obj["operator"], "conditions": conditions}
-                        )
-                else:
-                    pivot_filters.append(
-                        {
-                            "field": field_name,
-                            "op": self._map_tanstack_operator(
-                                filter_obj.get("type", "eq")
-                            ),
-                            "value": filter_obj.get("value"),
-                        }
-                    )
+        pivot_filters = view_filters(filters, without=column_id)
 
         try:
             limit = max(1, min(int(limit), 500))
@@ -2937,21 +2833,14 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
     # ========== Live Streaming & Baseline Diff Facade ==========
 
     def get_streaming_stack(self) -> Dict[str, Any]:
-        """Lazily initialize and return the 5-component streaming & diff stack.
+        """The parts that serve the live views and baselines of this adapter. They are made at the first call.
 
-        Once the application has asked for it, the stack and its baselines live as long
-        as this adapter. Runtime services that share it close only their own subscriptions.
+        They live as long as this adapter. A runtime service has viewers of its own, and ends only those when it closes.
         """
-        stack = getattr(self, "_streaming_stack", None)
-        if stack is None:
-            stack = self._create_streaming_stack()
-        if getattr(self, "_owned_streaming_stack", None) is not stack:
-            self._owned_streaming_stack = stack
-            # Not the broker: a runtime service may have made it, and it leads back to this adapter.
-            weakref.finalize(
-                self, _close_all, stack["coordinator"], stack["snapshot_provider"], stack["source_adapter"]
-            )
-        return stack
+        with self._streaming_lock:
+            if self._streaming_stack is None:
+                self._streaming_stack = self._create_streaming_stack()
+            return self._streaming_stack
 
     def _create_streaming_stack(self) -> Dict[str, Any]:
         from .diff.baseline_comparison_service import BaselineComparisonService
@@ -2971,15 +2860,68 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             snapshot_provider=snapshot_provider,
             coordinator=coordinator,
         )
-        stack = {
+        self.controller.before_close = partial(close_all, broker, coordinator, snapshot_provider)
+        weakref.finalize(self, close_dropped, broker, coordinator, snapshot_provider)
+        return {
             "source_adapter": source_adapter,
             "snapshot_provider": snapshot_provider,
             "comparison_service": comparison_service,
             "coordinator": coordinator,
             "broker": broker,
         }
-        self._streaming_stack = stack
-        return stack
+
+    def configure_live(
+        self,
+        table: str,
+        *,
+        mode: str = "auto",
+        refresh_interval: float = 5,
+        max_staleness: float = 60,
+        change_token: Optional[Callable[..., Any]] = None,
+        max_concurrent_reads: Optional[int] = None,
+        max_reads_per_minute: Optional[int] = None,
+    ) -> None:
+        """Choose how the open pivots of ``table`` follow its data. Call it before or while they are open.
+
+        ``mode``: ``"exact"`` applies every committed change to the totals and refuses a view that cannot be
+        kept so. ``"refresh"`` reads the view again and sends the differences. ``"auto"`` picks per view.
+
+        ``refresh_interval`` and ``max_staleness`` are seconds: how often the table is looked at while it
+        changes, and the longest time between two looks while it does not. ``change_token`` is a function that returns a
+        value which is different after every change of the table; the view is read only when it differs. The
+        limits hold for this server process. By default a remote database gets 2 reads at a time and 60 a
+        minute, and a local DuckDB one read at a time.
+        """
+        self.get_streaming_stack()["coordinator"].configure(
+            table, mode=mode, refresh_interval=refresh_interval, max_staleness=max_staleness,
+            change_token=change_token, max_concurrent_reads=max_concurrent_reads,
+            max_reads_per_minute=max_reads_per_minute,
+        )
+
+    def notify_changed(self, table: str) -> None:
+        """Say that ``table`` was written outside this engine: its open pivots are read again now.
+
+        Call it from server code after the write is committed. Several close calls cost one read.
+        """
+        self.get_streaming_stack()["source_adapter"].notify_changed(table)
+
+    def explain_live(self, table: str, pivot_spec: Any, *, row_scope: Any = None) -> Dict[str, Any]:
+        """How a pivot of ``table`` is kept up to date, why, and what would make it exact. No row is read.
+
+        ``pivot_spec`` is a ``PivotSpec``, the same in a dictionary, or the ``rowFields``, ``colFields``,
+        ``valConfigs`` and ``filters`` of the component. ``row_scope`` is the grant of the viewer to explain it
+        for. The answer is for the server's administrator: it has the number of viewers and the last error.
+        """
+        from .runtime.subscription_service import build_pivot_spec_from_subscription_state
+
+        if isinstance(pivot_spec, PivotSpec):
+            spec = pivot_spec.copy()
+        elif {"rowFields", "colFields", "valConfigs"} & pivot_spec.keys():
+            spec = build_pivot_spec_from_subscription_state(table, pivot_spec)
+        else:
+            spec = PivotSpec.from_dict(dict(pivot_spec))
+        spec.table = table
+        return self.get_streaming_stack()["coordinator"].explain(spec, row_scope=row_scope, administrator=True)
 
     def push_stream_changes(
         self,
@@ -3006,9 +2948,12 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
         principal: Any = None,
         row_scope: Any = None,
         external_table: Optional[str] = None,
-        time_travel_token: Optional[str] = None,
     ):
-        """Capture an immutable T0 baseline snapshot governed by ResourceGovernor."""
+        """Capture an immutable T0 baseline snapshot governed by ResourceGovernor.
+
+        :param external_table: a table of yours that holds the rows to compare with. The server makes a copy of
+            ``table`` by itself only in DuckDB.
+        """
         snapshot_provider = self.get_streaming_stack()["snapshot_provider"]
         return snapshot_provider.capture_snapshot(
             table,
@@ -3018,7 +2963,6 @@ class TanStackPivotAdapter(TransactionAdapterMixin, FormulaEngineMixin):
             kind="baseline",
             ttl_seconds=ttl_seconds,
             external_table=external_table,
-            time_travel_token=time_travel_token,
         )
 
     @row_scoped

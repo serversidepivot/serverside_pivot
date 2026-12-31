@@ -3,6 +3,7 @@ import type { ClientCoreResult } from '../core/clientCoreRuntime';
 type JsonObject = { [key: string]: unknown };
 import { filterDatasetRows } from './duckdbWasmExecutor';
 import { gridPathKey, readGridPathKey, readRowKey, type RowKeyMember } from '../rowIdentity';
+import { tenorDays, tenorOrder } from './tenors';
 import type {
     AggregatedCellMetrics,
     ClientExecutedDataset,
@@ -271,17 +272,26 @@ export function evaluateSafeFormula(
     }
 }
 
-function parseTenorScore(val: unknown): number | null {
-    if (typeof val !== 'string') return null;
-    const m = val.trim().toUpperCase().match(/^(\d+(?:\.\d+)?)\s*(ON|TN|SN|D|W|M|Y)$/);
-    if (!m) return null;
-    const n = Number(m[1]);
-    const unit = m[2];
-    if (unit === 'ON' || unit === 'TN' || unit === 'SN' || unit === 'D') return n;
-    if (unit === 'W') return n * 7;
-    if (unit === 'M') return n * 30;
-    if (unit === 'Y') return n * 365;
-    return null;
+/** REQ-SORT-005: only a column of texts is ordered as tenors. Any other one is ordered by its values. */
+export function tenorsOfTexts(rules: NormalizedSortRule[], records: Array<{ [key: string]: unknown }>): NormalizedSortRule[] {
+    const holdsTexts = (field: string) => (
+        typeof records.find((record) => record[field] !== null && record[field] !== undefined)?.[field] === 'string');
+    return rules.map((rule) => (
+        rule.tenors && (rule.sortKeyField || !holdsTexts(rule.id)) ? { ...rule, tenors: undefined } : rule));
+}
+
+/** The order of two rows by `rules`, 0 if none of them tells the rows apart. */
+export function compareByRules(
+    aRow: { [key: string]: unknown },
+    bRow: { [key: string]: unknown },
+    rules: readonly NormalizedSortRule[],
+    naturalSort?: boolean
+): number {
+    for (const rule of rules) {
+        const order = compareRowValues(aRow, bRow, rule, naturalSort);
+        if (order !== 0) return order;
+    }
+    return 0;
 }
 
 function compareRowValues(
@@ -302,12 +312,13 @@ function compareRowValues(
 
     const dir = rule.desc ? -1 : 1;
 
-    if (rule.sortType === 'tenor') {
-        const aScore = parseTenorScore(aRaw);
-        const bScore = parseTenorScore(bRaw);
-        if (aScore !== null && bScore !== null && aScore !== bScore) {
-            return (aScore - bScore) * dir;
-        }
+    if (rule.tenors) { // a member that is no tenor comes last in both directions
+        const aDays = tenorDays(aRaw);
+        const bDays = tenorDays(bRaw);
+        if (aDays === bDays) return 0;
+        if (aDays === null) return 1;
+        if (bDays === null) return -1;
+        return (aDays - bDays) * dir;
     }
 
     const aNum = typeof aRaw === 'number' ? aRaw : Number(aRaw);
@@ -437,7 +448,7 @@ function buildUnbalancedGroupTree(
     return convertMap(rootMap);
 }
 
-function buildGroupTreeLevel(
+export function buildGroupTreeLevel(
     rows: Array<{ [key: string]: unknown }>,
     rowFields: string[],
     depth: number,
@@ -474,7 +485,7 @@ function buildGroupTreeLevel(
     return nodes;
 }
 
-function getMeasureSuffix(vc: NormalizedValConfig): string {
+export function getMeasureSuffix(vc: NormalizedValConfig): string {
     if (vc.id && vc.id.trim()) return vc.id.trim();
     if (vc.agg === 'formula') return `${vc.field}_formula`;
     return `${vc.field}_${vc.agg}`;
@@ -498,7 +509,7 @@ function formulaNames(
     return names;
 }
 
-function computeAggregatedRecord(
+export function computeAggregatedRecord(
     groupRows: Array<{ [key: string]: unknown }>,
     plan: LogicalPivotPlan,
     colCombinations: string[],
@@ -635,7 +646,59 @@ function hasWindowFunctions(plan: LogicalPivotPlan): boolean {
     return plan.valConfigs.some((vc) => typeof vc.windowFn === 'string' && Boolean(vc.windowFn.trim()));
 }
 
+/** The columns of a measure. With column fields the last two are that of the whole row and its other name. */
+export function columnsOf(vc: NormalizedValConfig, plan: LogicalPivotPlan, colCombinations: string[]): string[] {
+    const suffix = getMeasureSuffix(vc);
+    return plan.colFields.length === 0 ? [suffix] : [
+        ...colCombinations.map((colPrefix) => `${colPrefix}_${suffix}`), `__RowTotal__${suffix}`, `__RowTotal____${suffix}`,
+    ];
+}
+
+/** The column that has a measure for the whole of a row. */
+export function columnOfWholeRow(vc: NormalizedValConfig, plan: LogicalPivotPlan): string {
+    const suffix = getMeasureSuffix(vc);
+    return plan.colFields.length === 0 || (vc.agg === 'formula' && vc.formulaScope === 'columns') ? suffix : `__RowTotal__${suffix}`;
+}
+
+/** A column that is shown as a share (REQ-AGG-011); `own` is that of its measure over all columns. */
+interface ShareColumn { id: string; own: string; isOwn: boolean; share: 'total' | 'column' | 'row' }
+
+export function shareColumns(plan: LogicalPivotPlan, colCombinations: string[]): ShareColumn[] {
+    return plan.valConfigs.flatMap((vc): ShareColumn[] => {
+        const { share } = vc;
+        if (!share) return [];
+        const own = columnOfWholeRow(vc, plan);
+        return columnsOf(vc, plan, colCombinations).map((id, i) => ({
+            id, own, isOwn: plan.colFields.length === 0 || i >= colCombinations.length, share,
+        }));
+    });
+}
+
+/**
+ * A row with its shares, of which there is none if the total is missing or zero. A text or a date stays as it is.
+ * `totals`: the grand total's values. `toOrder`: what puts the row in the order of its shares (REQ-SORT-007); every row
+ * is the whole of itself, so its own share would not order it, but its value does.
+ */
+export function inShares(row: { [key: string]: unknown }, columns: ShareColumn[], totals: { [key: string]: unknown }, toOrder = false) {
+    if (columns.length === 0) return row;
+    const number = (value: unknown) => (value === null || value === undefined || value === '' ? NaN : Number(value));
+    const shown = { ...row };
+    for (const { id, own, isOwn, share } of columns) {
+        const value = number(row[id]);
+        if (!Number.isFinite(value) || (toOrder && isOwn && share === 'row')) continue;
+        const whole = number(share === 'row' ? row[own] : totals[share === 'column' ? id : own]);
+        shown[id] = Number.isFinite(whole) && whole !== 0 ? value / whole : null;
+    }
+    return shown;
+}
+
 const SIBLING_WINDOWS = new Set(['rank', 'dense_rank', 'cumulative', 'running_avg', 'moving_avg']);
+
+/** The window function of a measure that places a row among its siblings, if it has one. */
+export function siblingWindow(vc: NormalizedValConfig): string | undefined {
+    const name = (vc.windowFn || '').trim().toLowerCase();
+    return SIBLING_WINDOWS.has(name) ? name : undefined;
+}
 
 /** Rows under the same parent, in display order. */
 function siblingGroups(rows: Array<{ [key: string]: unknown }>): Array<Array<{ [key: string]: unknown }>> {
@@ -675,78 +738,56 @@ function applySiblingWindow(rows: Array<{ [key: string]: unknown }>, key: string
     });
 }
 
-/** `totals` holds the grand total's values, which the percentages need when its row is hidden. */
-function applyWindowFunctions(
+/** `totals` holds the grand total's values, which the shares need when its row is hidden. */
+export function applyWindowFunctions(
     rows: Array<{ [key: string]: unknown }>,
     grandTotalRow: { [key: string]: unknown } | null,
     totals: { [key: string]: unknown } | null,
     plan: LogicalPivotPlan,
     colCombinations: string[]
 ): void {
-    const windowConfigs = plan.valConfigs.filter((vc) => typeof vc.windowFn === 'string' && vc.windowFn.trim());
-    if (windowConfigs.length === 0) return;
+    if (!hasWindowFunctions(plan)) return;
 
     const allTargetRows = grandTotalRow ? [...rows, grandTotalRow] : rows;
-    // The rows change below, so the divisors come from a copy.
-    const divisors = { ...(totals ?? grandTotalRow ?? {}) };
-    const divisor = (value: unknown): number => (value === null || value === undefined ? NaN : Number(value));
-    const share = (value: unknown, by: number): number | null => {
-        if (value === null || value === undefined || !Number.isFinite(Number(value))) return null;
-        return Number.isFinite(by) && by !== 0 ? Number(value) / by : 0;
+    const shares = shareColumns(plan, colCombinations);
+    // The rows change below, so what they are shares of comes from a copy.
+    const wholes = { ...(totals ?? grandTotalRow ?? {}) };
+    if (shares.length > 0) allTargetRows.forEach((row) => Object.assign(row, inShares(row, shares, wholes)));
+
+    for (const vc of plan.valConfigs) {
+        const fn = siblingWindow(vc);
+        if (!fn) continue;
+        for (const group of [...siblingGroups(rows), ...(grandTotalRow ? [[grandTotalRow]] : [])]) {
+            for (const key of columnsOf(vc, plan, colCombinations)) applySiblingWindow(group, key, fn);
+        }
+    }
+
+    if (!plan.showRowTotals) dropRowTotals(allTargetRows, plan);
+}
+
+/** Without the figures of whole rows, which were only computed for others. */
+export function dropRowTotals(rows: Array<{ [key: string]: unknown }>, plan: LogicalPivotPlan): void {
+    for (const row of rows) {
+        for (const vc of plan.valConfigs) {
+            delete row[`__RowTotal__${getMeasureSuffix(vc)}`];
+            delete row[`__RowTotal____${getMeasureSuffix(vc)}`];
+        }
+    }
+}
+
+/** The row of the grand total. It shows its name in the column `labelled`. */
+export function grandTotalRowOf(metrics: { [key: string]: unknown }, labelled?: string): { [key: string]: unknown } {
+    return {
+        ...metrics,
+        _id: 'Grand Total',
+        ...(labelled ? { [labelled]: 'Grand Total' } : {}),
+        _path: '__grand_total__',
+        depth: 0,
+        _isTotal: true,
+        __isGrandTotal__: true,
+        _has_children: false,
+        _is_expanded: false,
     };
-
-    for (const vc of windowConfigs) {
-        const rawFn = (vc.windowFn || '').trim().toLowerCase();
-        const fn = rawFn === 'percent_of_total' ? 'percent_of_grand_total' : rawFn;
-        const suffix = getMeasureSuffix(vc);
-
-        if (SIBLING_WINDOWS.has(fn)) {
-            const keys = plan.colFields.length === 0
-                ? [suffix]
-                : [...colCombinations.map((colPrefix) => `${colPrefix}_${suffix}`), `__RowTotal__${suffix}`];
-            for (const group of [...siblingGroups(rows), ...(grandTotalRow ? [[grandTotalRow]] : [])]) {
-                for (const key of keys) applySiblingWindow(group, key, fn);
-                if (plan.colFields.length > 0) {
-                    for (const row of group) row[`__RowTotal____${suffix}`] = row[`__RowTotal__${suffix}`];
-                }
-            }
-            continue;
-        }
-
-        if (plan.colFields.length === 0) {
-            if (fn === 'percent_of_col' || fn === 'percent_of_grand_total') {
-                for (const row of allTargetRows) row[suffix] = share(row[suffix], divisor(divisors[suffix]));
-            }
-            continue;
-        }
-
-        const totalColKey = `__RowTotal__${suffix}`;
-        const grandTotalDenom = divisor(divisors[totalColKey]);
-
-        for (const row of allTargetRows) {
-            const rowDenom = divisor(row[totalColKey]);
-            for (const colPrefix of colCombinations) {
-                const cellKey = `${colPrefix}_${suffix}`;
-                if (fn === 'percent_of_row') row[cellKey] = share(row[cellKey], rowDenom);
-                else if (fn === 'percent_of_col') row[cellKey] = share(row[cellKey], divisor(divisors[cellKey]));
-                else if (fn === 'percent_of_grand_total') row[cellKey] = share(row[cellKey], grandTotalDenom);
-            }
-            if (fn === 'percent_of_row' || fn === 'percent_of_col' || fn === 'percent_of_grand_total') {
-                const total = share(row[totalColKey], fn === 'percent_of_row' ? rowDenom : grandTotalDenom);
-                row[totalColKey] = total;
-                row[`__RowTotal____${suffix}`] = total;
-            }
-        }
-    }
-
-    if (plan.colFields.length > 0 && !plan.showRowTotals) {
-        for (const row of allTargetRows) {
-            for (const vc of plan.valConfigs) {
-                delete row[`__RowTotal__${getMeasureSuffix(vc)}`];
-                delete row[`__RowTotal____${getMeasureSuffix(vc)}`];
-            }
-        }
-    }
 }
 
 function buildPivotVisibleRows(
@@ -814,15 +855,15 @@ function buildPivotVisibleRows(
         return rowObj;
     };
 
+    const grandMetrics = (plan.includeGrandTotal || hasWindowFunctions(plan)) && executed.filteredRows.length > 0
+        ? computeAggregatedRecord(executed.filteredRows, metricPlan, colCombinations, formulaErrors)
+        : null;
+    const shares = shareColumns(plan, colCombinations);
     const sortNodeList = (nodes: HierarchyGroupNode[], recordsMap: Map<HierarchyGroupNode, { [key: string]: unknown }>) => {
+        const toOrder = new Map(nodes.map((node) => [node, inShares(recordsMap.get(node)!, shares, grandMetrics ?? {}, true)]));
         nodes.sort((a, b) => {
-            const aRec = recordsMap.get(a)!;
-            const bRec = recordsMap.get(b)!;
-            for (const rule of plan.sorting) {
-                const cmp = compareRowValues(aRec, bRec, rule, plan.sortOptions.naturalSort);
-                if (cmp !== 0) return cmp;
-            }
-            return String(a.label).localeCompare(String(b.label), undefined, {
+            const order = compareByRules(toOrder.get(a)!, toOrder.get(b)!, plan.sorting, plan.sortOptions.naturalSort);
+            return order || String(a.label).localeCompare(String(b.label), undefined, {
                 numeric: plan.sortOptions.naturalSort,
                 sensitivity: 'base',
             });
@@ -887,26 +928,7 @@ function buildPivotVisibleRows(
         walkNodes(rootNodes);
     }
 
-    let grandTotalRow: { [key: string]: unknown } | null = null;
-    const grandMetrics = (plan.includeGrandTotal || hasWindowFunctions(plan)) && executed.filteredRows.length > 0
-        ? computeAggregatedRecord(executed.filteredRows, metricPlan, colCombinations, formulaErrors)
-        : null;
-    if (plan.includeGrandTotal && grandMetrics) {
-        grandTotalRow = {
-            ...grandMetrics,
-            _id: 'Grand Total',
-            _path: '__grand_total__',
-            depth: 0,
-            _isTotal: true,
-            __isGrandTotal__: true,
-            _has_children: false,
-            _is_expanded: false,
-        };
-        if (plan.rowFields.length > 0) {
-            grandTotalRow[plan.rowFields[0]] = 'Grand Total';
-        }
-    }
-
+    const grandTotalRow = plan.includeGrandTotal && grandMetrics ? grandTotalRowOf(grandMetrics, plan.rowFields[0]) : null;
     applyWindowFunctions(visibleRows, grandTotalRow, grandMetrics, plan, colCombinations);
 
     return { rows: visibleRows, grandTotalRow };
@@ -963,7 +985,8 @@ export function computePivotGroups(
 
 function resolveTreeSortRules(
     plan: LogicalPivotPlan,
-    tc: { [key: string]: unknown }
+    tc: { [key: string]: unknown },
+    records: Array<{ [key: string]: unknown }>
 ): NormalizedSortRule[] {
     if (plan.sorting && plan.sorting.length > 0) {
         return plan.sorting;
@@ -979,13 +1002,14 @@ function resolveTreeSortRules(
     const rawDir = typeof tc.sortDir === 'string'
         ? tc.sortDir
         : (typeof tc.sort_dir === 'string' ? tc.sort_dir : 'asc');
-    return [{
+    return tenorsOfTexts([{
         id: resolvedId,
         desc: rawDir.trim().toLowerCase() === 'desc',
         absoluteSort: Boolean(tc.absoluteSort ?? tc.absolute_sort),
         sortType: typeof tc.sortType === 'string' ? tc.sortType : undefined,
         sortKeyField: typeof tc.sortKeyField === 'string' ? tc.sortKeyField : undefined,
-    }];
+        tenors: tenorOrder(resolvedId, undefined, tc.sortType),
+    }], records);
 }
 
 function buildTreeVisibleRows(
@@ -995,7 +1019,8 @@ function buildTreeVisibleRows(
 ): { rows: Array<{ [key: string]: unknown }>; grandTotalRow: { [key: string]: unknown } | null } {
     const metricPlan = withWindowTotals(plan);
     const tc = plan.treeConfig || {};
-    const effectiveTreeSorting = resolveTreeSortRules(plan, tc);
+    const effectiveTreeSorting = resolveTreeSortRules(plan, tc, executed.filteredRows);
+    const shares = shareColumns(plan, executed.colCombinations);
     const rawSourceType = typeof tc.sourceType === 'string' ? tc.sourceType.toLowerCase() : '';
     const mode = typeof tc.mode === 'string' ? tc.mode.toLowerCase() : (rawSourceType || 'adjacency');
     const showGrandTotal = Boolean(
@@ -1106,6 +1131,12 @@ function buildTreeVisibleRows(
             return out;
         };
 
+        const rootRows = showGrandTotal || hasWindowFunctions(plan)
+            ? rootKeys.flatMap((key) => collectRowsForPathNode(nodeMap.get(key)!))
+            : [];
+        const grandMetrics = rootRows.length > 0
+            ? computeAggregatedRecord(rootRows, metricPlan, executed.colCombinations, formulaErrors)
+            : null;
         const visibleRows: Array<{ [key: string]: unknown }> = [];
         const walkPathTree = (keys: string[], depth: number) => {
             const entries = keys
@@ -1129,20 +1160,17 @@ function buildTreeVisibleRows(
                         _has_children: hasChildren,
                         _is_expanded: expanded,
                     };
-                    return { entry, hasChildren, expanded, rec };
+                    return { entry, hasChildren, expanded, rec, toOrder: inShares(rec, shares, grandMetrics ?? {}, true) };
                 });
 
             if (effectiveTreeSorting.length > 0) {
-                entries.sort((a, b) => {
-                    for (const rule of effectiveTreeSorting) {
-                        const cmp = compareRowValues(a.rec, b.rec, rule, plan.sortOptions.naturalSort);
-                        if (cmp !== 0) return cmp;
-                    }
-                    return a.entry.label.localeCompare(b.entry.label, undefined, {
+                entries.sort((a, b) => (
+                    compareByRules(a.toOrder, b.toOrder, effectiveTreeSorting, plan.sortOptions.naturalSort)
+                    || a.entry.label.localeCompare(b.entry.label, undefined, {
                         numeric: plan.sortOptions.naturalSort,
                         sensitivity: 'base',
-                    });
-                });
+                    })
+                ));
             }
 
             for (const item of entries) {
@@ -1155,30 +1183,8 @@ function buildTreeVisibleRows(
 
         walkPathTree(rootKeys, 0);
 
-        let grandTotalRow: { [key: string]: unknown } | null = null;
-        let grandMetrics: { [key: string]: unknown } | null = null;
-        if ((showGrandTotal || hasWindowFunctions(plan)) && rootKeys.length > 0) {
-            const rootRows: Array<{ [key: string]: unknown }> = [];
-            for (const rk of rootKeys) {
-                const entry = nodeMap.get(rk);
-                if (entry) rootRows.push(...collectRowsForPathNode(entry));
-            }
-            if (rootRows.length > 0) {
-                grandMetrics = computeAggregatedRecord(rootRows, metricPlan, executed.colCombinations, formulaErrors);
-                if (showGrandTotal) grandTotalRow = {
-                    ...aggregateTreeFallbackFields(rootRows),
-                    ...grandMetrics,
-                    _id: 'Grand Total',
-                    hierarchy: 'Grand Total',
-                    _path: '__grand_total__',
-                    depth: 0,
-                    _isTotal: true,
-                    __isGrandTotal__: true,
-                    _has_children: false,
-                    _is_expanded: false,
-                };
-            }
-        }
+        const grandTotalRow = showGrandTotal && grandMetrics
+            ? grandTotalRowOf({ ...aggregateTreeFallbackFields(rootRows), ...grandMetrics }, 'hierarchy') : null;
         applyWindowFunctions(visibleRows, grandTotalRow, grandMetrics, plan, executed.colCombinations);
         return { rows: visibleRows, grandTotalRow };
     }
@@ -1218,6 +1224,12 @@ function buildTreeVisibleRows(
         return acc;
     };
 
+    const rootRows = showGrandTotal || hasWindowFunctions(plan)
+        ? (childrenByParent.get('__ROOT__') || []).flatMap(collectSubtreeRows)
+        : [];
+    const grandMetrics = rootRows.length > 0
+        ? computeAggregatedRecord(rootRows, metricPlan, executed.colCombinations, formulaErrors)
+        : null;
     const visibleRows: Array<{ [key: string]: unknown }> = [];
     const walkAdjacency = (parentKey: string, parentPath: string[], depth: number) => {
         const kids = childrenByParent.get(parentKey) || [];
@@ -1242,20 +1254,19 @@ function buildTreeVisibleRows(
                 _has_children: hasChildren,
                 _is_expanded: expanded,
             };
-            return { idStr, labelStr, pathParts, hasChildren, expanded, rec };
+            return {
+                idStr, labelStr, pathParts, hasChildren, expanded, rec, toOrder: inShares(rec, shares, grandMetrics ?? {}, true),
+            };
         });
 
         if (effectiveTreeSorting.length > 0) {
-            entries.sort((a, b) => {
-                for (const rule of effectiveTreeSorting) {
-                    const cmp = compareRowValues(a.rec, b.rec, rule, plan.sortOptions.naturalSort);
-                    if (cmp !== 0) return cmp;
-                }
-                return a.labelStr.localeCompare(b.labelStr, undefined, {
+            entries.sort((a, b) => (
+                compareByRules(a.toOrder, b.toOrder, effectiveTreeSorting, plan.sortOptions.naturalSort)
+                || a.labelStr.localeCompare(b.labelStr, undefined, {
                     numeric: plan.sortOptions.naturalSort,
                     sensitivity: 'base',
-                });
-            });
+                })
+            ));
         }
 
         for (const entry of entries) {
@@ -1268,94 +1279,9 @@ function buildTreeVisibleRows(
 
     walkAdjacency('__ROOT__', [], 0);
 
-    let grandTotalRow: { [key: string]: unknown } | null = null;
-    let grandMetrics: { [key: string]: unknown } | null = null;
-    if (showGrandTotal || hasWindowFunctions(plan)) {
-        const rootKids = childrenByParent.get('__ROOT__') || [];
-        const allRootRows: Array<{ [key: string]: unknown }> = [];
-        for (const rootKid of rootKids) {
-            allRootRows.push(...collectSubtreeRows(rootKid));
-        }
-        if (allRootRows.length > 0) {
-            grandMetrics = computeAggregatedRecord(allRootRows, metricPlan, executed.colCombinations, formulaErrors);
-            if (showGrandTotal) grandTotalRow = {
-                ...grandMetrics,
-                _id: 'Grand Total',
-                hierarchy: 'Grand Total',
-                _path: '__grand_total__',
-                depth: 0,
-                _isTotal: true,
-                __isGrandTotal__: true,
-                _has_children: false,
-                _is_expanded: false,
-            };
-        }
-    }
-
+    const grandTotalRow = showGrandTotal && grandMetrics ? grandTotalRowOf(grandMetrics, 'hierarchy') : null;
     applyWindowFunctions(visibleRows, grandTotalRow, grandMetrics, plan, executed.colCombinations);
     return { rows: visibleRows, grandTotalRow };
-}
-
-function buildReportVisibleRows(
-    executed: ClientExecutedDataset,
-    plan: LogicalPivotPlan,
-    formulaErrors: { [key: string]: string }
-): { rows: Array<{ [key: string]: unknown }>; grandTotalRow: { [key: string]: unknown } | null } {
-    const reportDef = plan.reportDef || {};
-    const rootLevel = (reportDef.root && typeof reportDef.root === 'object')
-        ? (reportDef.root as { [key: string]: unknown })
-        : (Array.isArray(reportDef.levels) && reportDef.levels[0] && typeof reportDef.levels[0] === 'object'
-            ? (reportDef.levels[0] as { [key: string]: unknown })
-            : reportDef);
-    const field = typeof rootLevel.field === 'string' && rootLevel.field.trim()
-        ? rootLevel.field.trim()
-        : (plan.rowFields[0] || '');
-
-    if (!field) {
-        return buildPivotVisibleRows(executed, plan, formulaErrors);
-    }
-
-    const baseResult = buildPivotVisibleRows(executed, { ...plan, rowFields: [field] }, formulaErrors);
-    const topN = Number.isFinite(Number(rootLevel.topN)) ? Math.max(1, Number(rootLevel.topN)) : null;
-    const rows = topN ? baseResult.rows.slice(0, topN) : baseResult.rows;
-    const formatObj = (rootLevel.format && typeof rootLevel.format === 'object')
-        ? (rootLevel.format as { [key: string]: unknown })
-        : null;
-    const labelPrefix = typeof rootLevel.labelPrefix === 'string'
-        ? rootLevel.labelPrefix
-        : (formatObj && typeof formatObj.labelPrefix === 'string' ? formatObj.labelPrefix : '');
-
-    for (const row of rows) {
-        const rawLabel = String(row._id ?? '');
-        row._reportDisplayLabel = labelPrefix ? `${labelPrefix}${rawLabel}` : rawLabel;
-        if (formatObj) {
-            row._reportFormat = formatObj;
-        }
-    }
-
-    if (Boolean(rootLevel.includeOther ?? rootLevel.include_other) && topN && baseResult.rows.length > topN) {
-        const otherRows = baseResult.rows.slice(topN);
-        const otherRecord: { [key: string]: unknown } = {
-            _id: 'Other',
-            hierarchy: 'Other',
-            _reportDisplayLabel: 'Other',
-            _path: '__other__',
-            depth: 0,
-            _has_children: false,
-            _is_expanded: false,
-            __isOther__: true,
-        };
-        for (const r of otherRows) {
-            for (const [k, v] of Object.entries(r)) {
-                if (k.startsWith('_') || k === field || k === 'hierarchy') continue;
-                if (typeof v === 'number' && Number.isFinite(v)) {
-                    otherRecord[k] = (typeof otherRecord[k] === 'number' ? Number(otherRecord[k]) : 0) + v;
-                }
-            }
-        }
-        rows.push(otherRecord);
-    }
-    return { rows, grandTotalRow: baseResult.grandTotalRow };
 }
 
 function buildFlatTableVisibleRows(
@@ -1364,13 +1290,7 @@ function buildFlatTableVisibleRows(
 ): { rows: Array<{ [key: string]: unknown }>; grandTotalRow: { [key: string]: unknown } | null } {
     const sorted = executed.filteredRows.slice();
     if (plan.sorting.length > 0) {
-        sorted.sort((a, b) => {
-            for (const rule of plan.sorting) {
-                const cmp = compareRowValues(a, b, rule, plan.sortOptions.naturalSort);
-                if (cmp !== 0) return cmp;
-            }
-            return 0;
-        });
+        sorted.sort((a, b) => compareByRules(a, b, plan.sorting, plan.sortOptions.naturalSort));
     }
     const rows = sorted.map((row, idx) => ({
         ...row,
@@ -1554,7 +1474,7 @@ function computeColorScaleStats(
     let tableMax: number | null = null;
 
     for (const row of rows) {
-        if (row._isTotal || row.__isGrandTotal__ || row.__isSubtotal__) continue;
+        if (row._isTotal || row.__isGrandTotal__ || row.__isSubtotal__ || row._isOther) continue;
         for (const colId of centerColumns) {
             const raw = row[colId];
             const num = typeof raw === 'number' ? raw : Number(raw);
@@ -1657,15 +1577,14 @@ export class ClientResponsePostProcessor {
     }
 
     public static buildVisibleTree(
-        plan: LogicalPivotPlan,
+        requested: LogicalPivotPlan,
         executed: ClientExecutedDataset
     ): ClientVisibleTree {
+        const plan = { ...requested, sorting: tenorsOfTexts(requested.sorting, executed.filteredRows) };
         const formulaErrors: Record<string, string> = {};
         let built: ClientVisibleTree;
         if (plan.viewMode === 'tree') {
             built = buildTreeVisibleRows(executed, plan, formulaErrors);
-        } else if (plan.viewMode === 'report') {
-            built = buildReportVisibleRows(executed, plan, formulaErrors);
         } else if (plan.viewMode === 'table') {
             built = buildFlatTableVisibleRows(executed, plan);
         } else {

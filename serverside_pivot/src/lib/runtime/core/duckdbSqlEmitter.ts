@@ -412,6 +412,13 @@ function levels(query: PivotQuery): Level[] {
     return out;
 }
 
+/** REQ-AGG-011: a value as a share of `of`; NULL where that is missing, zero or not finite. */
+function shareSql(value: string, of: string): string {
+    const whole = `CAST(${of} AS DOUBLE)`;
+    const share = `CAST(${value} AS DOUBLE) / NULLIF(${whole}, 0)`;
+    return `CASE WHEN isfinite(${whole}) AND isfinite(${share}) THEN ${share} END`;
+}
+
 function nullSafeJoin(left: string, right: string, keys: string[], rightKeys?: string[]): string {
     return keys.map((k, i) => `${left}.${quoteIdent(k)} IS NOT DISTINCT FROM ${right}.${quoteIdent((rightKeys || keys)[i])}`).join(' AND ');
 }
@@ -654,10 +661,11 @@ export function emitPivotSql(query: PivotQuery, options: EmitOptions): string {
     const outCols = [...rows, ...value, DEPTH].map(quoteIdent).join(', ');
     ctes.push(`__tree AS (${levelList.map((l) => `SELECT ${outCols} FROM ${partNames[l.depth]}`).join(' UNION ALL ')})`);
 
-    // Measures sorted on: attach each level-i ancestor's value (REQ-SORT-001).
+    // Measures sorted on: attach each level-i ancestor's value (REQ-SORT-001). A cell that is a share of its row needs it too.
     const sort: SortEntry[] = query.sort || [];
-    const aliases = new Set(query.measures.map((m) => m.alias));
-    const sortedMeasures = [...new Set(sort.filter((s) => !rows.includes(s.field) && aliases.has(s.field)).map((s) => s.field))];
+    const shares = new Map(query.measures.map((m) => [m.alias, m.share]));
+    const ofTotal = (alias: string) => `(SELECT ${quoteIdent(alias)} FROM ${partNames[0]})`;
+    const sortedMeasures = [...new Set(sort.filter((s) => !rows.includes(s.field) && shares.has(s.field)).map((s) => s.field))];
     let tree = '__tree';
     if (sortedMeasures.length) {
         const joins: string[] = [];
@@ -716,18 +724,38 @@ export function emitPivotSql(query: PivotQuery, options: EmitOptions): string {
         tree = '__keyed';
     }
     const order: string[] = [];
+    // REQ-SORT-006: NULLS FIRST puts the entry's NULLs before every value.
+    const orderBy = (expr: string, s: SortEntry, desc = Boolean(s.desc)) => {
+        const key = s.absolute ? `abs(${expr})` : expr;
+        order.push(`(${key} IS NULL) ${s.nullsFirst ? 'DESC' : 'ASC'}`, `${key} ${desc ? 'DESC' : 'ASC'}`);
+    };
+    /** A measure at level `i`. REQ-SORT-007: one that is shown as a share is ordered by the share. */
+    const orderByMeasure = (s: SortEntry, n: number, i: number) => {
+        const inMember = Array.isArray(s.member);
+        const own = quoteIdent(`__sort${i}_${s.field}`);
+        const value = inMember ? quoteIdent(`__cell${i}_${n}`) : own;
+        const share = shares.get(s.field);
+        if (share === undefined || (share === 'row' && !inMember)) { orderBy(value, s); return; }
+        if (share === 'row') { orderBy(`CAST(${value} AS DOUBLE) / NULLIF(CAST(${own} AS DOUBLE), 0)`, s); return; }
+        const whole = share === 'column' && inMember
+            ? `(SELECT ${levelAggregate(query, query.measures.find((m) => m.alias === s.field) as Measure,
+                memberCondition(query.columns || [], s.member as unknown[], columns), columns, [], s.member as unknown[])} FROM ${source})`
+            : ofTotal(s.field);
+        // Divided by a negative total, the largest value is the least share; without a total no row has one.
+        if (s.absolute) orderBy(`CASE WHEN ${whole} <> 0 THEN ${value} END`, s);
+        else {
+            orderBy(`CASE WHEN ${whole} > 0 THEN ${value} END`, s);
+            orderBy(`CASE WHEN ${whole} < 0 THEN ${value} END`, s, !s.desc);
+        }
+    };
     if (query.subtotals === 'none') { // REQ-LAYOUT-002: sort entries in precedence, then the row dimensions; grand total last
         const leaf = rows.length;
         order.push(`(CASE WHEN ${DEPTH} = 0 THEN 1 ELSE 0 END) ASC`);
         const ordered = new Set<string>();
         sort.forEach((s, n) => {
-            let expr: string;
-            if (!rows.includes(s.field) && Array.isArray(s.member)) expr = quoteIdent(`__cell${leaf}_${n}`);
-            else if (!rows.includes(s.field)) expr = quoteIdent(`__sort${leaf}_${s.field}`);
-            else if (typeof s.by === 'string' || typeof s.semantic === 'string') expr = quoteIdent(`__key${rows.indexOf(s.field) + 1}`);
-            else { expr = quoteIdent(s.field); if (!s.absolute) ordered.add(s.field); }
-            if (s.absolute) expr = `abs(${expr})`;
-            order.push(`(${expr} IS NULL) ${s.nullsFirst ? 'DESC' : 'ASC'}`, `${expr} ${s.desc ? 'DESC' : 'ASC'}`);
+            if (!rows.includes(s.field)) orderByMeasure(s, n, leaf);
+            else if (typeof s.by === 'string' || typeof s.semantic === 'string') orderBy(quoteIdent(`__key${rows.indexOf(s.field) + 1}`), s);
+            else { orderBy(quoteIdent(s.field), s); if (!s.absolute) ordered.add(s.field); }
         });
         rows.forEach((k) => { if (!ordered.has(k)) order.push(`(${quoteIdent(k)} IS NULL) ASC`, `${quoteIdent(k)} ASC`); });
     }
@@ -737,14 +765,10 @@ export function emitPivotSql(query: PivotQuery, options: EmitOptions): string {
         order.push(`(CASE WHEN ${DEPTH} >= ${i} THEN 1 ELSE 0 END) ${query.subtotals === 'after' ? 'DESC' : 'ASC'}`);
         let dimensionSorted = false;
         sort.forEach((s, n) => {
-            let expr: string;
-            if (!rows.includes(s.field) && Array.isArray(s.member)) expr = quoteIdent(`__cell${i}_${n}`);
-            else if (!rows.includes(s.field)) expr = quoteIdent(`__sort${i}_${s.field}`);
-            else if (s.field === k && (typeof s.by === 'string' || typeof s.semantic === 'string')) expr = quoteIdent(`__key${i}`); // ties: member value
-            else if (s.field === k) { expr = quoteIdent(k); dimensionSorted = true; } else return;
-            if (s.absolute) expr = `abs(${expr})`;
-            // REQ-SORT-006: NULLS FIRST puts the entry's NULLs before every value
-            order.push(`(${expr} IS NULL) ${s.nullsFirst ? 'DESC' : 'ASC'}`, `${expr} ${s.desc ? 'DESC' : 'ASC'}`);
+            if (!rows.includes(s.field)) orderByMeasure(s, n, i);
+            else if (s.field !== k) return;
+            else if (typeof s.by === 'string' || typeof s.semantic === 'string') orderBy(quoteIdent(`__key${i}`), s); // ties: member value
+            else { orderBy(quoteIdent(k), s); dimensionSorted = true; }
         });
         if (!dimensionSorted) order.push(`(${quoteIdent(k)} IS NULL) ASC`, `${quoteIdent(k)} ASC`);
     });
@@ -756,7 +780,16 @@ export function emitPivotSql(query: PivotQuery, options: EmitOptions): string {
         return options.temporalText && column && (column.family === 'date' || column.family === 'timestamp')
             ? `${temporalTextSql(ident, column)} AS ${ident}` : ident;
     });
-    const finalCols = [...rowOutput, ...[...valueColumns(query), DEPTH].map(quoteIdent)].join(', ');
+    const inShares = new Map(query.measures.flatMap(({ alias, share }): Array<[string, string]> => {
+        if (!share) return [];
+        const names = [alias, ...(query.columnMembers || []).map((_member, j) => cellName(j, alias))];
+        return names.map((name) => [name, share === 'row' ? quoteIdent(alias) : ofTotal(share === 'column' ? name : alias)]);
+    }));
+    const valueOutput = valueColumns(query).map((name) => {
+        const of = inShares.get(name);
+        return of === undefined ? quoteIdent(name) : `${shareSql(quoteIdent(name), of)} AS ${quoteIdent(name)}`;
+    });
+    const finalCols = [...rowOutput, ...valueOutput, quoteIdent(DEPTH)].join(', ');
     const window = query.window || {};
     // REQ-PAGE-006 children windows are a server read (the sibling index), not an emitted tree.
     if (window.parent !== undefined && window.parent !== null) throw new EmitterUnsupported('a children window');
@@ -815,7 +848,7 @@ export function emitPivotSql(query: PivotQuery, options: EmitOptions): string {
     });
     ctes.push(`__derived AS (SELECT o.*, ${derived.map((d, i) => `${exprs[i]} AS ${quoteIdent(d.alias)}`).join(', ')} FROM ${base})`);
     const resultFilters = (query.resultFilters || []).map(({ field, op, value }) => {
-        if (!rows.length || !['=', '!=', '<', '<=', '>', '>='].includes(op) || typeof value !== 'number'
+        if (!rows.length || !['=', '!=', '<', '<=', '>', '>='].includes(op) || typeof value !== 'number' || shares.get(field)
             || !Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER) {
             throw new EmitterUnsupported('invalid result filter');
         }

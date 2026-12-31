@@ -1,4 +1,5 @@
 import type { PivotRuntimeRow } from '../../runtime/runtimeDomains';
+import { canonicalRowKey } from '../../runtime/rowIdentity';
 import { useMemo, useCallback } from 'react';
 import type { useRowVirtualization } from './useRowVirtualization';
 import type { useViewportQueue } from './useViewportQueue';
@@ -45,12 +46,8 @@ export function useRenderedRows(
                 );
                 for (let i = 0; i < block.rows.length; i++) {
                     const row = block.rows[i];
-                    if (row && typeof row === 'object' && (blockPendingColumns || block.softStale)) {
-                        merged[offsetInMerged + i] = {
-                            ...row,
-                            ...(blockPendingColumns ? { __colPending: true } : {}),
-                            ...(block.softStale ? { __softStale: true } : {}),
-                        };
+                    if (row && typeof row === 'object' && blockPendingColumns) {
+                        merged[offsetInMerged + i] = { ...row, __colPending: true };
                     } else {
                         merged[offsetInMerged + i] = row;
                     }
@@ -134,7 +131,7 @@ export function useRenderedRows(
     );
 
     const patchRowsInCurrentEpoch = useCallback(
-        (patchesByRowKey: ReadonlyMap<string, PivotRuntimeRow>, sourceRevision: number | null = null, visibleRowKeys: Set<string> | null = null) => {
+        (patchesByRowKey: ReadonlyMap<string, PivotRuntimeRow>, rowKeyOf?: typeof canonicalRowKey) => {
             if (patchesByRowKey && typeof patchesByRowKey.get === 'function') {
                 const gtPatch = patchesByRowKey.get('__GRAND_TOTAL__') || patchesByRowKey.get('Grand Total');
                 if (gtPatch) {
@@ -143,7 +140,7 @@ export function useRenderedRows(
                     ));
                 }
             }
-            return patchRowsByKey(patchesByRowKey, sourceRevision, visibleRowKeys, stateEpoch);
+            return patchRowsByKey(patchesByRowKey, stateEpoch, rowKeyOf);
         },
         [patchRowsByKey, stateEpoch]
     );
