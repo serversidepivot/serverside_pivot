@@ -1,9 +1,8 @@
-"""The trading example alone on the page, in the website's red theme. record.mjs films it.
+"""The trading example alone on the page, in the red theme. record.mjs films it.
 
     python scripts/site/recording/app.py --port 8061
 """
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -17,14 +16,15 @@ from pivot_engine import RuntimeDatasetAuthorizer, register_pivot_app  # noqa: E
 from serverside_pivot import DashTanstackPivot  # noqa: E402
 
 GAIN = "#3DDC97"
-RED = json.loads((HERE / "red_theme.json").read_text(encoding="utf-8"))
+LOSS = "#FF7A8A"  # negative numbers in the red theme
 config = dict(trader._TRADER_PIVOT_CONFIG)
 config["id"] = "trader-recording"
 config["chartCanvasPanes"] = []
 config["conditionalFormatting"] = []
 config["expanded"] = {"Equities": True, "Equities|||Global Macro": True}
-config["viewState"] = {**config["viewState"], "chartPanelOpen": False, "themeOverrides": RED}
-config["valConfigs"] = [{**v, **({"sparkline": {**v["sparkline"], "color": GAIN, "positiveColor": GAIN, "negativeColor": RED["negativeText"]}} if "sparkline" in v else {})}
+config["viewState"] = {**config["viewState"], "chartPanelOpen": False}
+config["defaultTheme"] = "red"
+config["valConfigs"] = [{**v, **({"sparkline": {**v["sparkline"], "color": GAIN, "positiveColor": GAIN, "negativeColor": LOSS}} if "sparkline" in v else {})}
                         for v in config["valConfigs"]]
 config["diffConfig"] = {**config["diffConfig"], "explainCell": {"row": "Equities", "column": "1M_daily_pnl_sum", "rowLabel": "Equities", "columnLabel": "Daily PnL"}}
 config["style"] = {"height": "100vh", "width": "100%"}

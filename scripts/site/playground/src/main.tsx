@@ -4,14 +4,11 @@ import { ClientPivotTransport, PivotWorkspace } from 'serverside_pivot/react';
 
 import { cloud, gauss, random, type Row, sales, trading } from './data';
 import { firstLayout, MAX_ROWS, readFile } from './files';
-import red from '../../recording/red_theme.json';
 
 type Options = Omit<ComponentProps<typeof PivotWorkspace>, 'transport'>;
 interface Example { label: string; note: string; rows: () => Row[]; options: Options; live?: boolean }
 
-/** The website's red theme, shared with the recorded demo. Losses are amber, so red never reads as a loss. */
-// themeOverrides sits outside viewState: the pivot restores viewState after its first paint, which would show its default purple first.
-const look = { themeOverrides: red, viewState: { sidebarOpen: innerWidth > 1000, columnSizing: { hierarchy: 210 } } };
+const look = { defaultTheme: 'red', viewState: { sidebarOpen: innerWidth > 1000, columnSizing: { hierarchy: 210 } } };
 
 const EXAMPLES: Record<string, Example> = {
     trading: {
@@ -20,7 +17,7 @@ const EXAMPLES: Record<string, Example> = {
         live: true,
         rows: () => trading(),
         options: {
-            table: 'positions', defaultTheme: 'dark',
+            table: 'positions',
             rowFields: ['asset_class', 'desk', 'instrument'], colFields: ['region'],
             valConfigs: [
                 { field: 'exposure', agg: 'sum', label: 'Exposure', format: 'currency' },
@@ -37,7 +34,7 @@ const EXAMPLES: Record<string, Example> = {
         note: '20,000 simulated orders over eight quarters. Margin is a formula: ([revenue] - [cost]) / [revenue].',
         rows: () => sales(),
         options: {
-            table: 'orders', defaultTheme: 'dark',
+            table: 'orders',
             rowFields: ['segment', 'product'], colFields: ['quarter'],
             valConfigs: [
                 { field: 'revenue', agg: 'sum', label: 'Revenue', format: 'currency' },
@@ -54,7 +51,7 @@ const EXAMPLES: Record<string, Example> = {
         note: '20,000 simulated billing lines, by provider, service and team.',
         rows: () => cloud(),
         options: {
-            table: 'costs', defaultTheme: 'dark',
+            table: 'costs',
             rowFields: ['provider', 'service'], colFields: ['month'],
             valConfigs: [{ field: 'spend', agg: 'sum', label: 'Spend', format: 'currency' }],
             availableFieldList: ['provider', 'service', 'team', 'environment', 'month', 'spend', 'budget'],
@@ -144,7 +141,7 @@ function OwnFile() {
             onDrop={(event: DragEvent) => { event.preventDefault(); void open(event.dataTransfer.files[0]); }}>
             {state && layout
                 ? <Pivot key={`${state.name}:${state.ms}`} rows={state.rows} options={{
-                    table: 'your_file', defaultTheme: 'dark', rowFields: layout.rowFields, valConfigs: layout.valConfigs,
+                    table: 'your_file', rowFields: layout.rowFields, valConfigs: layout.valConfigs,
                     availableFieldList: layout.fields, ...look,
                 }} />
                 : <div className="pg-drop"><b>Drop a file here</b><span>It is read by this tab and never uploaded. The first {MAX_ROWS.toLocaleString('en-US')} rows are used.</span></div>}
